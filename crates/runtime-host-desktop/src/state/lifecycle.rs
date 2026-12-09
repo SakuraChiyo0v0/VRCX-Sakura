@@ -174,6 +174,7 @@ impl DesktopRuntimeHostState {
     }
 
     pub fn stop_for_application_exit(&self, reason: &str, flush_telemetry: impl FnOnce()) {
+        self.voice_chatbox.shutdown();
         self.desktop.desktop_widget.shutdown();
         self.runtime.stop_backend_runtime(reason);
         flush_telemetry();

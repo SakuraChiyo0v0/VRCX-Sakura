@@ -45,7 +45,7 @@
         "test:watch": "vitest",
         "build:licenses": "node ./scripts/generate-third-party-licenses.ts",
         "build": "vite build && npm run build:licenses",
-        "build:sakura:frontend": "vite build --mode sakura && npm run build:licenses"
+        "build:sakura:frontend": "vite build --mode sakura && npm run build:licenses -- --sakura"
     },
     "dependencies": {
         "@base-ui/react": "^1.9.0",

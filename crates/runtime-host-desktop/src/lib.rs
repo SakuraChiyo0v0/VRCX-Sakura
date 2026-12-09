@@ -51,6 +51,7 @@ mod social;
 mod startup_bootstrap;
 mod state;
 pub mod tray_shortcut;
+pub mod voice_chatbox;
 pub mod vr_overlay;
 
 pub use ancillary_snapshot::AncillaryRuntimeSnapshot;

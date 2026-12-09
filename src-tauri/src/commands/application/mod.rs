@@ -37,5 +37,6 @@ pub mod telemetry;
 pub mod translation;
 pub mod user_dialog_tab_counts;
 pub mod user_groups_overview;
+pub mod voice_chatbox;
 pub mod vr_overlay;
 pub mod vrc_status;

@@ -183,6 +183,7 @@ pub struct DesktopRuntimeHostState {
     data_dir: DesktopDataDirRuntime,
     profile_backup: DesktopProfileBackupRuntime,
     dataset_sync: crate::dataset_sync::DatasetSyncRuntime,
+    voice_chatbox: Arc<crate::voice_chatbox::VoiceChatbox>,
     external_api: ExternalApiRuntime,
     groups: DesktopGroupRuntime,
     social: DesktopSocialRuntime,
@@ -319,6 +320,30 @@ impl DesktopRuntimeHostState {
             &runtime.paths().app_data,
             dataset_app_version,
         );
+        let session = runtime.desktop_assembly().session().clone();
+        let voice_log = desktop.services.game_log_snapshot_handle();
+        let voice_sender = desktop.services.chatbox();
+        let voice_chatbox = Arc::new(crate::voice_chatbox::VoiceChatbox::new(
+            runtime.paths().app_data.join("voice-chatbox-settings.json"),
+            move || {
+                let snapshot = session.snapshot();
+                crate::voice_chatbox::VoiceContext {
+                    running: snapshot.is_game_running,
+                    game_started: snapshot.last_game_started_at,
+                    login_generation: snapshot.realtime_generation,
+                    location: {
+                        let room = voice_log.snapshot();
+                        (snapshot.is_game_running
+                            && room.ready
+                            && room.destination.is_empty()
+                            && !room.location.is_empty()
+                            && !room.started_at.is_empty())
+                        .then(|| (room.location.clone(), room.started_at.clone()))
+                    },
+                }
+            },
+            move |text| voice_sender.send_manual(text),
+        ));
         Ok(Self {
             runtime,
             game,
@@ -331,6 +356,7 @@ impl DesktopRuntimeHostState {
             data_dir: local.data_dir,
             profile_backup: local.profile_backup,
             dataset_sync,
+            voice_chatbox,
             external_api: remote.external_api,
             groups: remote.groups,
             social: remote.social,
@@ -477,6 +503,10 @@ impl DesktopRuntimeHostState {
 
     pub fn vrchat_config(&self) -> &VrchatConfigRuntime {
         &self.vrchat_config
+    }
+
+    pub fn voice_chatbox(&self) -> Arc<crate::voice_chatbox::VoiceChatbox> {
+        Arc::clone(&self.voice_chatbox)
     }
 
     pub fn chatbox(&self) -> Arc<crate::chatbox::ChatboxRuntime> {

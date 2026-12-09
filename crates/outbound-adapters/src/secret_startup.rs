@@ -6,6 +6,18 @@ use vrcx_0_application_core::{Error, Result};
 use vrcx_0_persistence::config::ConfigRepository;
 use vrcx_0_persistence::DatabaseService;
 
+pub fn seal_device_secret(plaintext: &str) -> Option<String> {
+    vrcx_0_persistence::secrets::seal_machine_secret(plaintext)
+}
+
+pub fn open_device_secret(sealed: &str) -> Option<String> {
+    use vrcx_0_persistence::secrets::{is_sealed_secret, open_secret};
+    is_sealed_secret(sealed)
+        .then(|| open_secret(sealed))
+        .flatten()
+        .filter(|value| !is_sealed_secret(value))
+}
+
 pub struct LocalSecretStartup {
     db: Arc<DatabaseService>,
     config: ConfigRepository,

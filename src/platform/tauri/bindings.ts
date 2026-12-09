@@ -145,6 +145,14 @@ export const commands = {
         __TAURI_INVOKE<void>('app__chatbox_typing_set', { typing }),
     appChatboxSamplesRender: (lines: ChatboxLinePreviewInput[]) =>
         __TAURI_INVOKE<string[]>('app__chatbox_samples_render', { lines }),
+    appVoiceChatboxSnapshot: () =>
+        __TAURI_INVOKE<VoiceSnapshot>('app__voice_chatbox_snapshot'),
+    appVoiceChatboxDevices: () =>
+        __TAURI_INVOKE<VoiceDevice[]>('app__voice_chatbox_devices'),
+    appVoiceChatboxSave: (settings: VoiceSettings, key: VoiceKeyUpdate) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_save', { settings, key }),
+    appVoiceChatboxSend: (id: number) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_send', { id }),
     appHeartRateStatusGet: () =>
         __TAURI_INVOKE<HeartRateStatus>('app__heart_rate_status_get'),
     appHeartRateConnectedSet: (connected: boolean) =>
@@ -8424,6 +8432,72 @@ export type UserTableContextOutput = {
 };
 
 export type JsonValue = unknown;
+
+export type VoiceDevice = {
+    id: string;
+    name: string;
+};
+
+export type VoiceIssue =
+    | 'unsupported'
+    | 'device_unavailable'
+    | 'recording_limit'
+    | 'no_speech'
+    | 'missing_key'
+    | 'invalid_key'
+    | 'rate_limited'
+    | 'timeout'
+    | 'service_rejected'
+    | 'invalid_response'
+    | 'service_unavailable'
+    | 'storage'
+    | 'invalid_settings'
+    | 'shortcut_unavailable'
+    | 'context_changed'
+    | 'chatbox_unavailable';
+
+export type VoiceKeyUpdate =
+    | { type: 'keep' }
+    | { type: 'replace'; value: string }
+    | { type: 'remove' };
+
+export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
+
+export type VoicePhase =
+    | 'idle'
+    | 'recording'
+    | 'transcribing'
+    | 'translating'
+    | 'preview';
+
+export type VoicePreview = {
+    id: number;
+    transcript: string;
+    translation: string | null;
+    sendText: string;
+    sent: boolean;
+};
+
+export type VoiceSettings = {
+    enabled?: boolean;
+    autoSend?: boolean;
+    translate?: boolean;
+    shortcut?: string;
+    deviceId?: string | null;
+    sourceLanguage?: VoiceLanguage;
+    targetLanguage?: VoiceLanguage;
+    speechModel?: string;
+    translationModel?: string;
+};
+
+export type VoiceSnapshot = {
+    supported: boolean;
+    phase: VoicePhase;
+    settings: VoiceSettings;
+    hasApiKey: boolean;
+    issue: VoiceIssue | null;
+    preview: VoicePreview | null;
+};
 
 export type VrOverlayRuntimeSnapshot = {
     enabled: boolean;

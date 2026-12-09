@@ -350,7 +350,10 @@ function readVendoredLicenseTexts(crateName: string): string[] {
     return [normalizeWhitespace(fs.readFileSync(licensePath, 'utf8'))];
 }
 
-function readCargoMetadata(filterPlatform?: string): CargoMetadata {
+function readCargoMetadata(
+    filterPlatform?: string,
+    sakura = false
+): CargoMetadata {
     const args = [
         'metadata',
         '--format-version',
@@ -361,6 +364,9 @@ function readCargoMetadata(filterPlatform?: string): CargoMetadata {
     if (filterPlatform) {
         args.push('--filter-platform', filterPlatform);
     }
+    if (sakura) {
+        args.push('--features', 'vrcx-0/sakura-build');
+    }
     const output = execFileSync('cargo', args, {
         encoding: 'utf8',
         maxBuffer: 1024 * 1024 * 64
@@ -368,14 +374,14 @@ function readCargoMetadata(filterPlatform?: string): CargoMetadata {
     return parseCargoMetadata(JSON.parse(output));
 }
 
-function readRustEntries(): ThirdPartyLicenseEntry[] {
+function readRustEntries(sakura: boolean): ThirdPartyLicenseEntry[] {
     if (!fs.existsSync(path.join(rootDir, 'Cargo.toml'))) {
         return [];
     }
 
     let metadata: CargoMetadata;
     try {
-        metadata = readCargoMetadata();
+        metadata = readCargoMetadata(undefined, sakura);
     } catch (error) {
         console.warn(
             `Skipping Rust dependency licenses (cargo unavailable): ${error instanceof Error ? error.message : String(error)}`
@@ -494,7 +500,7 @@ function main(): void {
         .map(normalizeFrontendEntry)
         .sort((left, right) => left.name.localeCompare(right.name));
     const bundledFontEntries = readBundledFontEntries(frontendEntries);
-    const rustEntries = readRustEntries();
+    const rustEntries = readRustEntries(process.argv.includes('--sakura'));
     const entries = [
         ...frontendEntries,
         ...bundledFontEntries,
