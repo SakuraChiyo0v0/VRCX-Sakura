@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use sqlx::{PgConnection, Row};
-use vrcx_0_sync_protocol::dataset::{event::WINDOW_NS, DatasetRecord};
+use vrcx_0_sync_protocol::dataset::DatasetRecord;
 
 use super::{decode_hash, Hash, PreparedMutation};
 use crate::StoreError;
@@ -48,8 +48,8 @@ impl<'a> Events<'a> {
             subjects.push(event.subject.as_slice());
             // A nearby member can belong to a group extending one full window
             // beyond the search range. Load those members too before matching.
-            starts.push(event.observed_at_ns.saturating_sub(2 * WINDOW_NS));
-            ends.push(event.observed_at_ns.saturating_add(2 * WINDOW_NS));
+            starts.push(event.observed_at_ns.saturating_sub(2 * event.window_ns));
+            ends.push(event.observed_at_ns.saturating_add(2 * event.window_ns));
         }
         if subjects.is_empty() {
             return Ok(events);
@@ -111,6 +111,7 @@ impl<'a> Events<'a> {
         batch: &[PreparedMutation<'_>],
     ) -> Option<Hash> {
         let event = change.event.as_ref()?;
+        let window = event.window_ns as u64;
         let source = change.mutation.source_id.as_deref()?;
         let nearby = self.by_subject.get(&event.subject)?;
 
@@ -120,8 +121,7 @@ impl<'a> Events<'a> {
                 .is_some_and(|record| record.row.row.is_some())
         };
         let near = |row: &&IndexedObservation| {
-            row.signature == event.signature
-                && row.time_ns.abs_diff(event.observed_at_ns) <= WINDOW_NS as u64
+            row.signature == event.signature && row.time_ns.abs_diff(event.observed_at_ns) <= window
         };
         let mut candidates = nearby.iter().filter(live).filter(near);
         let anchor = candidates.next()?;
@@ -140,8 +140,10 @@ impl<'a> Events<'a> {
         }
         let group_start = start.min(event.observed_at_ns);
         let group_end = end.max(event.observed_at_ns);
-        let between = |time| group_start < time && time < group_end;
-        if group_end.abs_diff(group_start) > WINDOW_NS as u64
+        // Equal timestamps cannot prove which of two different transitions
+        // came first, so preserve both observations at the boundary too.
+        let between = |time| (group_start..=group_end).contains(&time);
+        if group_end.abs_diff(group_start) > window
             || nearby
                 .iter()
                 .filter(live)
@@ -162,7 +164,7 @@ impl<'a> Events<'a> {
                     && end
                         .max(pending.observed_at_ns)
                         .abs_diff(start.min(pending.observed_at_ns))
-                        <= WINDOW_NS as u64
+                        <= window
             })
         {
             return None;

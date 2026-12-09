@@ -110,6 +110,8 @@ async fn response(response: Result<Response, reqwest::Error>) -> Result<Response
     let response = response.map_err(|error| {
         if error.is_timeout() {
             VoiceIssue::Timeout
+        } else if error.is_connect() {
+            VoiceIssue::NetworkUnavailable
         } else {
             VoiceIssue::ServiceUnavailable
         }

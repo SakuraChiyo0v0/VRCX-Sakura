@@ -9917,6 +9917,7 @@ dependencies = [
  "moka",
  "serde",
  "serde_json",
+ "sha2",
  "specta",
  "tokio",
  "tracing",

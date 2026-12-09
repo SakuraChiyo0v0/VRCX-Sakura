@@ -8447,6 +8447,7 @@ export type VoiceIssue =
     | 'invalid_key'
     | 'rate_limited'
     | 'timeout'
+    | 'network_unavailable'
     | 'service_rejected'
     | 'invalid_response'
     | 'service_unavailable'

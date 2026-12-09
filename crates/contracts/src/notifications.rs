@@ -136,12 +136,16 @@ pub struct AppNotification {
     pub message_params: BTreeMap<String, String>,
 }
 
+pub const APP_NOTIFICATION_SOURCE_HASH_PARAM: &str = "sourceEventHash";
+
 impl AppNotification {
     pub fn list_item(&self) -> NotificationListItemOutput {
         let data = json!({});
+        let mut message_params = self.message_params.clone();
+        message_params.remove(APP_NOTIFICATION_SOURCE_HASH_PARAM);
         let details = json!({
             "messageKey": self.message_key,
-            "messageParams": self.message_params,
+            "messageParams": message_params,
         });
         let group_key = notification_group_key(&NotificationGroupFacts {
             kind: &self.r#type,

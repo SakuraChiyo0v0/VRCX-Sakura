@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use vrcx_0_contracts::notifications::AppNotification;
+use vrcx_0_contracts::notifications::{AppNotification, APP_NOTIFICATION_SOURCE_HASH_PARAM};
 use vrcx_0_contracts::realtime::RealtimePersistenceBatch;
 use vrcx_0_contracts::vrchat_api::VrchatScope;
 use vrcx_0_core::OwnerId;
@@ -20,9 +20,13 @@ impl RealtimeHostRuntime {
         self: &Arc<Self>,
         generation: u64,
         session: &RealtimeSessionContext,
-        notification: AppNotification,
+        mut notification: AppNotification,
+        source_event_hash: String,
     ) {
         let projected = serde_json::to_value(notification.list_item()).unwrap_or(Value::Null);
+        notification
+            .message_params
+            .insert(APP_NOTIFICATION_SOURCE_HASH_PARAM.into(), source_event_hash);
         self.apply_notification_output(RealtimeNotificationOutput {
             owner_user_id: OwnerId::new(session.user_id.clone()),
             projection: RealtimeNotificationProjection {
@@ -73,7 +77,9 @@ mod tests {
     use crate::realtime::group_changes::{
         group_change_notification, GroupChange, GroupChangeEvent,
     };
-    use vrcx_0_contracts::notifications::NotificationListQueryInput;
+    use vrcx_0_contracts::notifications::{
+        NotificationListQueryInput, APP_NOTIFICATION_SOURCE_HASH_PARAM,
+    };
 
     #[test]
     fn app_notification_lands_in_its_table_and_the_projection(
@@ -89,9 +95,11 @@ mod tests {
                     group_id: "grp_1".into(),
                     change: GroupChange::Left,
                     received_at: "2026-10-30T00:00:00.000Z".into(),
+                    source_event_hash: "a".repeat(64),
                 },
                 &json!({ "name": "Club", "iconUrl": "https://example.test/icon.png" }),
             ),
+            "a".repeat(64),
         );
 
         let events = runtime.runtime().deps.event_bus.take_events_for_test();
@@ -106,6 +114,9 @@ mod tests {
             projected["details"]["messageKey"],
             "notifications.group_left"
         );
+        assert!(projected["details"]["messageParams"]
+            .get(APP_NOTIFICATION_SOURCE_HASH_PARAM)
+            .is_none());
 
         let rows = notification_list_query(
             runtime.database(),
@@ -122,6 +133,9 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].sender_user_id, "grp_1");
         assert_eq!(rows[0].details["messageKey"], "notifications.group_left");
+        assert!(rows[0].details["messageParams"]
+            .get(APP_NOTIFICATION_SOURCE_HASH_PARAM)
+            .is_none());
         Ok(())
     }
 }

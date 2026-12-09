@@ -58,6 +58,7 @@ impl RealtimeHostRuntime {
                 generation,
                 &session,
                 group_change_notification(&event, &group),
+                event.source_event_hash,
             );
         });
     }

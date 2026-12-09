@@ -159,6 +159,71 @@ async fn typed_dataset_can_replay_multiple_tables_and_verify_streamed_backups() 
 
     assert_backup_streams(&store, &pool, &workspace, &user_key).await;
     assert_event_observations(&store, &pool, &workspace).await;
+    assert_relationship_observations(&store, &workspace).await;
+}
+
+async fn assert_relationship_observations(store: &DatasetStore, workspace: &str) {
+    let make_table = || format!("usr_{}_friend_log_history", Uuid::new_v4().simple());
+    let relation = |table: &str, source: &str, second: &str, action: &str| {
+        let timestamp = format!("2026-12-09T03:00:{second}Z");
+        let row = serde_json::json!({
+            "created_at": timestamp,
+            "user_id": "same_friend",
+            "type": action,
+            "display_name": source,
+        });
+        let mut mutation = change(
+            table,
+            &format!("{timestamp}/{action}"),
+            Some(&row.to_string()),
+            0,
+        );
+        mutation.source_id = Some(source.into());
+        mutation
+    };
+
+    let table = make_table();
+    let head = store.head(workspace).await.unwrap();
+    let batch = [
+        relation(&table, "first", "00.100", "Unfriend"),
+        relation(&table, "second", "00.160", "Unfriend"),
+        relation(&table, "third", "02.100", "Unfriend"),
+        relation(&table, "fourth", "02.100000001", "Unfriend"),
+    ];
+    let outcomes = store.push(workspace, &batch).await.unwrap();
+    assert!(matches!(
+        outcomes.as_slice(),
+        [
+            DatasetPushResult::Applied(first),
+            DatasetPushResult::Coalesced(second),
+            DatasetPushResult::Coalesced(third),
+            DatasetPushResult::Applied(_)
+        ] if first == second && first == third
+    ));
+    assert_eq!(store.head(workspace).await.unwrap(), head + 2);
+
+    for reverse_time in ["10.130", "10.160"] {
+        let table = make_table();
+        let batch = [
+            relation(&table, "first", "10.100", "Unfriend"),
+            relation(&table, "second", "10.160", "Unfriend"),
+            relation(&table, "first", reverse_time, "Friend"),
+        ];
+        let outcomes = store.push(workspace, &batch).await.unwrap();
+        assert!(outcomes
+            .iter()
+            .all(|result| matches!(result, DatasetPushResult::Applied(_))));
+    }
+
+    let table = make_table();
+    let first = relation(&table, "first", "20.100", "Unfriend");
+    let reverse = relation(&table, "first", "20.130", "Friend");
+    store.push(workspace, &[first, reverse]).await.unwrap();
+    let next = relation(&table, "second", "20.160", "Unfriend");
+    assert!(matches!(
+        store.push(workspace, &[next]).await.unwrap().as_slice(),
+        [DatasetPushResult::Applied(_)]
+    ));
 }
 
 async fn assert_event_observations(store: &DatasetStore, pool: &PgPool, workspace: &str) {

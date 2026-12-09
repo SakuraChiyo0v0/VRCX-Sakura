@@ -67,6 +67,10 @@ fn location(db: &Connection, time: &str, world: &str) {
 }
 
 const TEST_FEED: &str = "usrSyncfixture_feed_gps";
+const TEST_FRIEND_LOG: &str = "usrSyncfixture_friend_log_history";
+const TEST_BIO_FEED: &str = "usrSyncfixture_feed_bio";
+const TEST_PROFILE_LOG: &str = "usrSyncfixture_self_profile_log";
+const TEST_GROUP_NOTIFICATIONS: &str = "usrSyncfixture_app_notification_log";
 
 fn friend_location(db: &Connection, time: &str) {
     db.execute(
@@ -74,6 +78,39 @@ fn friend_location(db: &Connection, time: &str) {
            (created_at,user_id,display_name,location,world_name,previous_location,time)
          VALUES(?1,'usr_friend','Friend','wrld_test:2','Test','wrld_test:1',0)",
         [time],
+    )
+    .unwrap();
+}
+
+fn profile_changes(db: &Connection, time: &str, name: &str) {
+    db.execute(
+        "INSERT INTO usrSyncfixture_friend_log_history
+           (created_at,type,user_id,display_name)
+         VALUES(?1,'Unfriend','usr_friend',?2)",
+        (time, name),
+    )
+    .unwrap();
+    for sql in [
+        "INSERT INTO usrSyncfixture_feed_bio
+           (created_at,user_id,bio,previous_bio)
+         VALUES(?1,'usr_friend','New bio','Old bio')",
+        "INSERT INTO usrSyncfixture_self_profile_log
+           (created_at,field,value,previous_value)
+         VALUES(?1,'bio','New bio','Old bio')",
+    ] {
+        db.execute(sql, [time]).unwrap();
+    }
+    let message_params = serde_json::json!({ "sourceEventHash": "a".repeat(64) }).to_string();
+    db.execute(
+        "INSERT INTO usrSyncfixture_app_notification_log
+           (id,created_at,type,subject_id,subject_name,message_key,message_params)
+         VALUES(?1,?2,'groupChange','grp_test',?3,'notifications.group_left',?4)",
+        (
+            format!("groupChange:grp_test:{time}"),
+            time,
+            name,
+            message_params,
+        ),
     )
     .unwrap();
 }
@@ -146,6 +183,8 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
     }
     friend_location(&first_sql, "2026-12-18T10:00:00.000Z");
     friend_location(&second_sql, "2026-12-18T10:00:08.000Z");
+    profile_changes(&first_sql, "2026-12-18T10:00:00.100Z", "Current name");
+    profile_changes(&second_sql, "2026-12-18T10:00:00.160Z", "Earlier name");
 
     let pre_remote = dataset::scan(&first_db).unwrap();
     assert!(
@@ -155,7 +194,9 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
     );
 
     location(&first_sql, "2026-12-18T10:00:00Z", "world_first");
-    location(&second_sql, "2026-12-18T10:01:00Z", "world_second");
+    // Import the same room log plus a separate rejoin six seconds later.
+    location(&second_sql, "2026-12-18T10:00:00Z", "world_first");
+    location(&second_sql, "2026-12-18T10:00:06Z", "world_first");
     vrcx_0_persistence::memos::memo_save_world(
         &first_db,
         "world_first".into(),
@@ -227,6 +268,24 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
         serde_json::from_str::<serde_json::Value>(&original).unwrap()["created_at"],
         "2026-12-18T10:00:08.000Z"
     );
+    for table in [
+        TEST_FRIEND_LOG,
+        TEST_BIO_FEED,
+        TEST_PROFILE_LOG,
+        TEST_GROUP_NOTIFICATIONS,
+    ] {
+        let original: String = journal
+            .query_row(
+                "SELECT source_row FROM event_aliases WHERE table_name=?1",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&original).unwrap()["created_at"],
+            "2026-12-18T10:00:00.160Z"
+        );
+    }
     drop(journal);
     friend_location(&second_sql, "2026-12-18T10:00:08.000000001Z");
     settle(&second).await;
@@ -253,6 +312,14 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
             ["2026-12-18T10:00:00.000Z", "2026-12-18T10:00:08.000000001Z"]
         );
         assert_eq!(count(db, TEST_FEED), 2);
+        for table in [
+            TEST_FRIEND_LOG,
+            TEST_BIO_FEED,
+            TEST_PROFILE_LOG,
+            TEST_GROUP_NOTIFICATIONS,
+        ] {
+            assert_eq!(count(db, table), 1, "{table}");
+        }
     }
 
     let left_snapshot = dataset::scan(&first_db).unwrap();

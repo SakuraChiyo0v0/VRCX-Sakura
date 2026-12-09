@@ -4,7 +4,7 @@ use super::transport::DatasetBackend;
 use vrcx_0_outbound_adapters::dataset_replica::{
     dependency_rank, ApplyReport, LocalDatasetReplica,
 };
-use vrcx_0_sync_protocol::dataset::event::{observation, WINDOW_NS};
+use vrcx_0_sync_protocol::dataset::event::observation;
 use vrcx_0_sync_protocol::dataset::{
     DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord, DatasetRow,
 };
@@ -504,7 +504,8 @@ fn valid_coalescence(mutation: &DatasetMutation, record: &DatasetRecord) -> bool
         || observation(&record.row).is_some_and(|canonical| {
             canonical.signature == source.signature
                 && canonical.subject == source.subject
-                && canonical.observed_at_ns.abs_diff(source.observed_at_ns) <= WINDOW_NS as u64
+                && canonical.observed_at_ns.abs_diff(source.observed_at_ns)
+                    <= source.window_ns as u64
         })
 }
 

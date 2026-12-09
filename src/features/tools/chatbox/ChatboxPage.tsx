@@ -103,6 +103,7 @@ export function ChatboxPage() {
                                 />
                             </div>
                             <div className="flex flex-col gap-3">
+                                <VoiceChatboxCard />
                                 <ChatboxPagesCard
                                     config={config}
                                     meta={meta}
@@ -123,7 +124,6 @@ export function ChatboxPage() {
                                     }
                                 />
                                 <ChatboxHeartRateCard />
-                                <VoiceChatboxCard />
                             </div>
                         </div>
                     </div>

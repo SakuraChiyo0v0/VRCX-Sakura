@@ -80,23 +80,21 @@ pub(super) mod native {
     use crate::voice_chatbox::VoiceDevice;
 
     pub(crate) fn devices() -> Result<Vec<VoiceDevice>, VoiceIssue> {
-        cpal::default_host()
+        let devices = cpal::default_host()
             .input_devices()
-            .map_err(|_| VoiceIssue::DeviceUnavailable)?
-            .map(|device| {
-                Ok(VoiceDevice {
-                    id: device
-                        .id()
-                        .map_err(|_| VoiceIssue::DeviceUnavailable)?
-                        .to_string(),
-                    name: device
-                        .description()
-                        .map_err(|_| VoiceIssue::DeviceUnavailable)?
-                        .name()
-                        .to_owned(),
-                })
+            .map_err(|_| VoiceIssue::DeviceUnavailable)?;
+        Ok(devices
+            .filter_map(|device| {
+                // An unreadable endpoint should not hide the other inputs.
+                let id = device.id().ok()?.to_string();
+                let name = device
+                    .description()
+                    .ok()
+                    .map(|details| details.name().trim().to_owned())
+                    .unwrap_or_default();
+                Some(VoiceDevice { id, name })
             })
-            .collect()
+            .collect())
     }
 
     pub(crate) fn record(

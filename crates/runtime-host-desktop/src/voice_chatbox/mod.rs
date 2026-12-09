@@ -115,6 +115,8 @@ pub enum VoiceIssue {
     RateLimited,
     #[error("voice service timed out")]
     Timeout,
+    #[error("could not connect to the voice service")]
+    NetworkUnavailable,
     #[error("voice service did not accept the request")]
     ServiceRejected,
     #[error("voice service returned an invalid response")]

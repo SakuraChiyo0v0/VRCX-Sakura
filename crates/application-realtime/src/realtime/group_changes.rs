@@ -1,4 +1,7 @@
+use std::fmt::Write;
+
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use vrcx_0_contracts::notifications::AppNotification;
 use vrcx_0_core::json::{scalar_text_array, JsonExt};
 use vrcx_0_core::realtime::RealtimeWsMessagePayload;
@@ -20,6 +23,7 @@ pub(crate) struct GroupChangeEvent {
     pub group_id: String,
     pub change: GroupChange,
     pub received_at: String,
+    pub source_event_hash: String,
 }
 
 pub(crate) fn group_change_event(
@@ -28,8 +32,10 @@ pub(crate) fn group_change_event(
     payload: &RealtimeWsMessagePayload,
 ) -> Option<GroupChangeEvent> {
     let content = payload.json.get("content")?;
-    let (group_id, change) = match event_kind {
-        RealtimeWsEventKind::GroupLeft => (content.trimmed_text("groupId"), GroupChange::Left),
+    let (group_id, kind, change) = match event_kind {
+        RealtimeWsEventKind::GroupLeft => {
+            (content.trimmed_text("groupId"), "left", GroupChange::Left)
+        }
         RealtimeWsEventKind::GroupMemberUpdated => {
             let member = content.get("member")?;
             if member.trimmed_text("userId") != owner_user_id {
@@ -37,6 +43,7 @@ pub(crate) fn group_change_event(
             }
             (
                 member.trimmed_text("groupId"),
+                "memberUpdated",
                 GroupChange::MemberUpdated {
                     role_ids: scalar_text_array(member.get("roleIds")),
                 },
@@ -50,6 +57,7 @@ pub(crate) fn group_change_event(
             }
             (
                 role.trimmed_text("groupId"),
+                "roleUpdated",
                 GroupChange::RoleUpdated { role_name },
             )
         }
@@ -58,10 +66,19 @@ pub(crate) fn group_change_event(
     if !group_id.starts_with("grp_") {
         return None;
     }
+    // Devices may resolve different display names from their group cache.
+    // Hash the received event instead of the locally rendered notification.
+    let mut source = serde_json::json!([kind, content]);
+    source.sort_all_objects();
+    let mut source_event_hash = String::with_capacity(64);
+    for byte in Sha256::digest(source.to_string()) {
+        write!(source_event_hash, "{byte:02x}").expect("writing to a String cannot fail");
+    }
     Some(GroupChangeEvent {
         group_id,
         change,
         received_at: payload.received_at.clone(),
+        source_event_hash,
     })
 }
 
@@ -143,6 +160,26 @@ mod tests {
     fn event(kind: &str, content: Value) -> Option<GroupChangeEvent> {
         let (event_kind, payload) = payload(kind, content);
         group_change_event("usr_me", &event_kind, &payload)
+    }
+
+    #[test]
+    fn role_notification_preserves_source_evidence_across_local_enrichment() {
+        let payload = |permission: &str| {
+            json!({ "role": {
+                "id": "grol_1", "groupId": "grp_1", "name": "Staff",
+                "permissions": [permission],
+            }})
+        };
+        let first = event("group-role-updated", payload("group-data-manage")).unwrap();
+        let mut second = first.clone();
+        second.received_at = "2026-10-30T00:00:00.060Z".into();
+        let other = event("group-role-updated", payload("group-invites-manage")).unwrap();
+        let first_notice = group_change_notification(&first, &json!({"name": "Club"}));
+        let second_notice = group_change_notification(&second, &Value::Null);
+        assert_ne!(first_notice.id, second_notice.id);
+        assert_ne!(first_notice.subject_name, second_notice.subject_name);
+        assert_eq!(first.source_event_hash, second.source_event_hash);
+        assert_ne!(first.source_event_hash, other.source_event_hash);
     }
 
     #[test]
