@@ -1,30 +1,50 @@
+import { isStaleMemoError } from '@/domain/entities/memoEditing';
 import {
     commands,
     type AvatarMemoOutput,
+    type MemoSaveResult,
     type UserMemoOutput,
     type UserNoteOutput,
     type WorldMemoOutput
 } from '@/platform/tauri/bindings';
+import { normalizePlatformError } from '@/platform/tauri/errors';
+import { invokeTauri } from '@/platform/tauri/invoke';
 
 interface SaveUserMemoInput {
     userId?: string;
     memo?: string;
+    expectedEditedAt?: string | null;
+    expectedMemo?: string;
 }
 
 interface SaveWorldMemoInput {
     worldId?: string;
     memo?: string;
+    expectedMemo?: string;
 }
 
 interface SaveAvatarMemoInput {
     avatarId?: string;
     memo?: string;
+    expectedMemo?: string;
 }
 
 type UserMemoListEntry = Pick<UserMemoOutput, 'userId' | 'memo'>;
 
 function normalizeEntityId(value?: string | null) {
     return value?.trim() ?? '';
+}
+
+function invokeCheckedMemoSave(
+    command: string,
+    args: Record<string, unknown>
+): Promise<MemoSaveResult> {
+    return invokeTauri<MemoSaveResult>(command, args).catch(
+        (error: unknown) => {
+            if (isStaleMemoError(error)) throw error;
+            throw normalizePlatformError(error);
+        }
+    );
 }
 
 function createEmptyUserMemo(userId = ''): UserMemoOutput {
@@ -84,7 +104,9 @@ async function getAllUserNotes(
 
 async function saveUserMemo({
     userId,
-    memo
+    memo,
+    expectedEditedAt,
+    expectedMemo
 }: SaveUserMemoInput): Promise<UserMemoOutput> {
     const normalizedUserId = normalizeEntityId(userId);
     if (!normalizedUserId) {
@@ -92,22 +114,18 @@ async function saveUserMemo({
     }
 
     const nextMemo = memo ?? '';
-    let result: UserMemoOutput;
-    if (!nextMemo) {
-        await commands.appMemoSaveUser(normalizedUserId, '');
-        result = createEmptyUserMemo(normalizedUserId);
-    } else {
-        const entry = await commands.appMemoSaveUser(
-            normalizedUserId,
-            nextMemo
-        );
-        result = {
-            userId: entry.entityId,
-            editedAt: entry.editedAt,
-            memo: entry.memo
-        };
-    }
-    return result;
+    const entry =
+        expectedEditedAt === undefined
+            ? await commands.appMemoSaveUser(normalizedUserId, nextMemo)
+            : await invokeCheckedMemoSave('app__memo_save_user_checked', {
+                  userId: normalizedUserId,
+                  memo: nextMemo,
+                  expectedEditedAt,
+                  expectedMemo: expectedMemo ?? null
+              });
+    return nextMemo
+        ? { userId: entry.entityId, editedAt: entry.editedAt, memo: entry.memo }
+        : createEmptyUserMemo(normalizedUserId);
 }
 
 async function getWorldMemo(worldId: string | null): Promise<WorldMemoOutput> {
@@ -124,7 +142,8 @@ async function getWorldMemo(worldId: string | null): Promise<WorldMemoOutput> {
 
 async function saveWorldMemo({
     worldId,
-    memo
+    memo,
+    expectedMemo
 }: SaveWorldMemoInput): Promise<WorldMemoOutput> {
     const normalizedWorldId = normalizeEntityId(worldId);
     if (!normalizedWorldId) {
@@ -132,17 +151,21 @@ async function saveWorldMemo({
     }
 
     const nextMemo = memo ?? '';
-    if (!nextMemo) {
-        await commands.appMemoSaveWorld(normalizedWorldId, '');
-        return createEmptyWorldMemo(normalizedWorldId);
-    }
-
-    const entry = await commands.appMemoSaveWorld(normalizedWorldId, nextMemo);
-    return {
-        worldId: entry.entityId,
-        editedAt: entry.editedAt,
-        memo: entry.memo
-    };
+    const entry =
+        expectedMemo === undefined
+            ? await commands.appMemoSaveWorld(normalizedWorldId, nextMemo)
+            : await invokeCheckedMemoSave('app__memo_save_world_checked', {
+                  worldId: normalizedWorldId,
+                  memo: nextMemo,
+                  expectedMemo
+              });
+    return nextMemo
+        ? {
+              worldId: entry.entityId,
+              editedAt: entry.editedAt,
+              memo: entry.memo
+          }
+        : createEmptyWorldMemo(normalizedWorldId);
 }
 
 async function getAvatarMemo(
@@ -161,7 +184,8 @@ async function getAvatarMemo(
 
 async function saveAvatarMemo({
     avatarId,
-    memo
+    memo,
+    expectedMemo
 }: SaveAvatarMemoInput): Promise<AvatarMemoOutput> {
     const normalizedAvatarId = normalizeEntityId(avatarId);
     if (!normalizedAvatarId) {
@@ -169,20 +193,21 @@ async function saveAvatarMemo({
     }
 
     const nextMemo = memo ?? '';
-    if (!nextMemo) {
-        await commands.appMemoSaveAvatar(normalizedAvatarId, '');
-        return createEmptyAvatarMemo(normalizedAvatarId);
-    }
-
-    const entry = await commands.appMemoSaveAvatar(
-        normalizedAvatarId,
-        nextMemo
-    );
-    return {
-        avatarId: entry.entityId,
-        editedAt: entry.editedAt,
-        memo: entry.memo
-    };
+    const entry =
+        expectedMemo === undefined
+            ? await commands.appMemoSaveAvatar(normalizedAvatarId, nextMemo)
+            : await invokeCheckedMemoSave('app__memo_save_avatar_checked', {
+                  avatarId: normalizedAvatarId,
+                  memo: nextMemo,
+                  expectedMemo
+              });
+    return nextMemo
+        ? {
+              avatarId: entry.entityId,
+              editedAt: entry.editedAt,
+              memo: entry.memo
+          }
+        : createEmptyAvatarMemo(normalizedAvatarId);
 }
 
 const memoPersistenceRepository = Object.freeze({

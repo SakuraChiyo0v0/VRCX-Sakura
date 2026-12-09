@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/utils';
 import { openExternalLink } from '@/services/entityMediaService';
+import { appDisplayName } from '@/shared/constants/appBrand';
 import { links } from '@/shared/constants/link';
 import { formatReleaseDisplayVersion } from '@/shared/utils/releaseVersion';
 import { useRuntimeStore } from '@/state/runtimeStore';
@@ -24,8 +25,7 @@ import {
 } from './useAboutContributors';
 
 const WORDMARK_FONT_LINK_ID = 'vrcx-0-about-wordmark-font';
-const WORDMARK_FONT_URL =
-    'https://fonts.googleapis.com/css2?family=Jost:wght@500&text=VRCX-0&display=swap';
+const WORDMARK_FONT_URL = `https://fonts.googleapis.com/css2?family=Jost:wght@500&text=${encodeURIComponent(appDisplayName)}&display=swap`;
 
 const PLATFORM_LABELS: Record<string, string> = {
     windows: 'Windows',
@@ -220,7 +220,7 @@ export function AboutVrcxDialog({
                         className="text-4xl leading-none font-medium tracking-normal select-none"
                         style={{ fontFamily: "'Jost', var(--font-sans)" }}
                     >
-                        VRCX-0
+                        {appDisplayName}
                     </DialogTitle>
                     <DialogDescription className="mt-3 text-[13px]">
                         {t('view.about.tagline')}

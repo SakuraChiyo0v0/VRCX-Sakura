@@ -11,6 +11,7 @@ import { commands, type ProfileBioOutput } from '@/platform/tauri/bindings';
 import memoPersistenceRepository from '@/repositories/memoPersistenceRepository';
 import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
 
@@ -52,9 +53,11 @@ export function useFriendListRows({
     const localFriendFavorites = useFavoriteStore(
         (state) => state.localFriendFavorites
     );
-    const [userMemoById, setUserMemoById] = useState(
-        () => new Map<string, string>()
-    );
+    const memoRevision = useMemoRevisionStore((state) => state.revision);
+    const [userMemoById, setUserMemoById] = useState<Map<
+        string,
+        string
+    > | null>(null);
     const [userNoteById, setUserNoteById] = useState(
         () => new Map<string, string>()
     );
@@ -119,11 +122,9 @@ export function useFriendListRows({
 
     useEffect(() => {
         let active = true;
-        Promise.all([
-            memoPersistenceRepository.getAllUserMemos(),
-            memoPersistenceRepository.getAllUserNotes(currentUserId)
-        ])
-            .then(([memoRows, noteRows]) => {
+        memoPersistenceRepository
+            .getAllUserMemos()
+            .then((memoRows) => {
                 if (!active) {
                     return;
                 }
@@ -134,6 +135,22 @@ export function useFriendListRows({
                         nextMemos.set(userId, row.memo);
                     }
                 }
+                setUserMemoById(nextMemos);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [currentUserId, memoRevision]);
+
+    useEffect(() => {
+        let active = true;
+        memoPersistenceRepository
+            .getAllUserNotes(currentUserId)
+            .then((noteRows) => {
+                if (!active) {
+                    return;
+                }
                 const nextNotes = new Map<string, string>();
                 for (const row of noteRows) {
                     const userId = normalizeId(row.userId);
@@ -141,7 +158,6 @@ export function useFriendListRows({
                         nextNotes.set(userId, row.note);
                     }
                 }
-                setUserMemoById(nextMemos);
                 setUserNoteById(nextNotes);
             })
             .catch(() => {});

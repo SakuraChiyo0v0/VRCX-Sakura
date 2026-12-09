@@ -40,7 +40,7 @@ type FriendListFilterInput = {
     favoriteFriendIds: ReadonlySet<string>;
     searchQuery: string;
     activeSearchFilterIds: ReadonlySet<string>;
-    userMemoById: ReadonlyMap<string, string>;
+    userMemoById: ReadonlyMap<string, string> | null;
     userNoteById: ReadonlyMap<string, string>;
 };
 
@@ -61,7 +61,7 @@ export function matchesFriendListSearch(
     friend: FriendListRow,
     searchQuery: string,
     activeSearchFilters: ReadonlySet<string>,
-    userMemoById: ReadonlyMap<string, string>,
+    userMemoById: ReadonlyMap<string, string> | null,
     userNoteById: ReadonlyMap<string, string>
 ): boolean {
     if (!searchQuery) {
@@ -137,10 +137,9 @@ export function matchesFriendListSearch(
     if (
         filters.has('memo') &&
         String(
-            userMemoById.get(normalizeFriendListId(friend?.id)) ||
-                friend?.memo ||
-                friend?.$memo ||
-                ''
+            userMemoById
+                ? (userMemoById.get(normalizeFriendListId(friend?.id)) ?? '')
+                : friend?.memo || friend?.$memo || ''
         )
             .toLowerCase()
             .includes(loweredQuery)

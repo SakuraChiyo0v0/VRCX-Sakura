@@ -20,6 +20,7 @@ vi.mock('@/services/clipboardService', () => ({
 import {
     EntityDialogTabContent,
     EntityDialogTabs,
+    EntityMemoTextarea,
     EntityRawJson
 } from './EntityDialogScaffold';
 
@@ -67,6 +68,41 @@ describe('EntityRawJson', () => {
                 )
             );
         });
+    });
+});
+
+describe('EntityMemoTextarea', () => {
+    afterEach(cleanup);
+
+    it('keeps a world or avatar memo draft and checks the original text after a sync update', async () => {
+        const save = vi.fn().mockRejectedValueOnce({ code: 'memo_sync_stale' });
+        save.mockResolvedValue(undefined);
+        const view = render(
+            <EntityMemoTextarea value="original" onSave={save} />
+        );
+        const editor = screen.getByRole('textbox');
+        fireEvent.change(editor, { target: { value: 'my draft' } });
+        view.rerender(
+            <EntityMemoTextarea value="from another device" onSave={save} />
+        );
+        expect(editor).toHaveProperty('value', 'my draft');
+
+        fireEvent.blur(editor);
+        await screen.findByText('from another device');
+        expect(save).toHaveBeenNthCalledWith(1, 'my draft', 'original');
+        expect(editor).toHaveProperty('value', 'my draft');
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'view.settings.integrations.memo_sync.keep_editing'
+            })
+        );
+        await waitFor(() =>
+            expect(save).toHaveBeenNthCalledWith(
+                2,
+                'my draft',
+                'from another device'
+            )
+        );
     });
 });
 

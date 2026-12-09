@@ -83,6 +83,17 @@ export default defineConfig(({ mode }) => {
         base: '',
         plugins: [
             createReactDevtoolsStandalonePlugin(enableReactDevtoolsStandalone),
+            {
+                name: 'sakura-document-title',
+                transformIndexHtml(html) {
+                    return mode === 'sakura'
+                        ? html.replace(
+                              '<title>VRCX-0</title>',
+                              '<title>VRCX-Sakura</title>'
+                          )
+                        : html;
+                }
+            },
             react(),
             tailwindcss()
         ],

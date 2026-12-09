@@ -32,7 +32,10 @@ members = [
     "crates/logger",
     "crates/mcp",
     "crates/integration-api",
-    "crates/assistant"
+    "crates/assistant",
+    "crates/sync-protocol",
+    "crates/sync-postgres",
+    "crates/sync-server"
 ]
 default-members = [
     "src-tauri",

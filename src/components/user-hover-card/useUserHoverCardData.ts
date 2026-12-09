@@ -16,6 +16,7 @@ import { getVrchatUserModeration } from '@/services/shellIntegrationService';
 import { normalizeString as normalizeId } from '@/shared/utils/string';
 import { useFriendLocationTimeStore } from '@/state/friendLocationTimeStore';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
@@ -88,6 +89,7 @@ export function useUserHoverCardData({
 
     const [profile, setProfile] = useState<UserHoverCardProfile | null>(null);
     const [memo, setMemo] = useState('');
+    const memoRevision = useMemoRevisionStore((state) => state.revision);
     const [population, setPopulation] = useState<UserHoverCardPopulation>(null);
     const [populationLoading, setPopulationLoading] = useState(false);
     const [profileLoading, setProfileLoading] = useState(true);
@@ -146,6 +148,17 @@ export function useUserHoverCardData({
                     setProfileLoading(false);
                 }
             });
+        return () => {
+            active = false;
+        };
+    }, [normalizedUserId, endpoint, isFriend]);
+
+    useEffect(() => {
+        let active = true;
+        if (!normalizedUserId) {
+            setMemo('');
+            return;
+        }
         memoPersistenceRepository
             .getUserMemo(normalizedUserId)
             .then((entry) => {
@@ -157,7 +170,7 @@ export function useUserHoverCardData({
         return () => {
             active = false;
         };
-    }, [normalizedUserId, endpoint, isFriend]);
+    }, [normalizedUserId, endpoint, memoRevision]);
 
     useEffect(() => {
         let active = true;

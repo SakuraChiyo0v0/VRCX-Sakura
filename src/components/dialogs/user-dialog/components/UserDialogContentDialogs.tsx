@@ -83,11 +83,13 @@ export function UserDialogContentDialogs({
                 targetLabel={noteMemoDialog.targetLabel}
                 note={noteMemoDialog.note}
                 memo={noteMemoDialog.memo}
+                latestMemo={noteMemoDialog.latestMemo?.memo ?? null}
                 saving={noteMemoDialog.saving}
                 onOpenChange={noteMemoDialog.onOpenChange}
                 onNoteChange={noteMemoDialog.onNoteChange}
                 onMemoChange={noteMemoDialog.onMemoChange}
                 onCancel={noteMemoDialog.onCancel}
+                onReviewLatest={noteMemoDialog.onReviewLatest}
                 onSave={noteMemoDialog.onSave}
             />
             <CurrentUserSocialStatusDialog

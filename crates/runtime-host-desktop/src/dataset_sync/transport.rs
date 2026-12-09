@@ -1,0 +1,143 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use sqlx::postgres::PgPoolOptions;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use vrcx_0_sync_postgres::dataset::{DatasetStore, DATASET_BACKUP_CHUNK_BYTES};
+use vrcx_0_sync_protocol::dataset::{
+    DatasetBackupSummary, DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord,
+};
+
+use super::connection::{dataset_connection_options, DatabaseConnectionInput, DatabaseEngine};
+use super::{DatasetError, Result};
+
+#[async_trait::async_trait]
+pub(super) trait DatasetBackend: Send + Sync {
+    async fn probe(&self) -> Result<Option<String>>;
+    async fn initialize(&self) -> Result<String>;
+    async fn head(&self, workspace: &str) -> Result<i64>;
+    async fn record(&self, workspace: &str, key: &DatasetKey) -> Result<Option<DatasetRecord>>;
+    async fn pull(&self, workspace: &str, after: i64, limit: u32) -> Result<Vec<DatasetRecord>>;
+    async fn push(
+        &self,
+        workspace: &str,
+        mutations: &[DatasetMutation],
+    ) -> Result<Vec<DatasetPushResult>>;
+    async fn upload(
+        &self,
+        workspace: &str,
+        source: &mut (dyn tokio::io::AsyncRead + Send + Unpin),
+    ) -> Result<DatasetBackupSummary>;
+    async fn list_backups(&self, workspace: &str) -> Result<Vec<DatasetBackupSummary>>;
+    async fn download(
+        &self,
+        workspace: &str,
+        id: &str,
+        target: &mut (dyn tokio::io::AsyncWrite + Send + Unpin),
+    ) -> Result<()>;
+}
+
+#[derive(Clone)]
+pub(super) struct Remote {
+    pub backend: Arc<dyn DatasetBackend>,
+    pub target: String,
+}
+
+impl Remote {
+    pub fn new(input: &DatabaseConnectionInput) -> Result<Self> {
+        match input.engine {
+            DatabaseEngine::Postgresql => {
+                let (options, target) = dataset_connection_options(input)?;
+                let pool =
+                    PgPoolOptions::new()
+                        .max_connections(2)
+                        .idle_timeout(Duration::from_secs(60))
+                        .acquire_timeout(Duration::from_secs(8))
+                        .after_connect(|connection, _| {
+                            Box::pin(async move {
+                                sqlx::query(
+                            "SELECT pg_catalog.set_config('statement_timeout', '30s', false),
+                                    pg_catalog.set_config('lock_timeout', '10s', false)",
+                        ).execute(connection).await?;
+                                Ok(())
+                            })
+                        })
+                        .connect_lazy_with(options);
+                Ok(Self {
+                    backend: Arc::new(DatasetStore::new(pool)),
+                    target,
+                })
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl DatasetBackend for DatasetStore {
+    async fn probe(&self) -> Result<Option<String>> {
+        Ok(self.probe().await?)
+    }
+
+    async fn initialize(&self) -> Result<String> {
+        Ok(self.initialize().await?)
+    }
+
+    async fn head(&self, workspace: &str) -> Result<i64> {
+        Ok(self.head(workspace).await?)
+    }
+
+    async fn record(&self, workspace: &str, key: &DatasetKey) -> Result<Option<DatasetRecord>> {
+        Ok(self.record(workspace, key).await?)
+    }
+
+    async fn pull(&self, workspace: &str, after: i64, limit: u32) -> Result<Vec<DatasetRecord>> {
+        Ok(self.pull(workspace, after, limit).await?)
+    }
+
+    async fn push(
+        &self,
+        workspace: &str,
+        mutations: &[DatasetMutation],
+    ) -> Result<Vec<DatasetPushResult>> {
+        Ok(self.push(workspace, mutations).await?)
+    }
+
+    async fn upload(
+        &self,
+        workspace: &str,
+        source: &mut (dyn tokio::io::AsyncRead + Send + Unpin),
+    ) -> Result<DatasetBackupSummary> {
+        let mut upload = self.begin_backup(workspace).await?;
+        let mut chunk = vec![0; DATASET_BACKUP_CHUNK_BYTES];
+        loop {
+            let count = source
+                .read(&mut chunk)
+                .await
+                .map_err(|_| DatasetError::Local)?;
+            if count == 0 {
+                return Ok(upload.finish().await?);
+            }
+            upload.write_chunk(&chunk[..count]).await?;
+        }
+    }
+
+    async fn list_backups(&self, workspace: &str) -> Result<Vec<DatasetBackupSummary>> {
+        Ok(self.list_backups(workspace).await?)
+    }
+
+    async fn download(
+        &self,
+        workspace: &str,
+        id: &str,
+        target: &mut (dyn tokio::io::AsyncWrite + Send + Unpin),
+    ) -> Result<()> {
+        let mut download = self.open_backup(workspace, id).await?;
+        while let Some(chunk) = download.next_chunk().await? {
+            target
+                .write_all(&chunk)
+                .await
+                .map_err(|_| DatasetError::Local)?;
+        }
+        Ok(())
+    }
+}

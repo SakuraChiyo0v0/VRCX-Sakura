@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next';
 
 import type { AvatarProfileRecord } from '@/domain/entities/avatar';
 import avatarProfileRepository from '@/repositories/avatarProfileRepository';
+import memoPersistenceRepository from '@/repositories/memoPersistenceRepository';
 import { getCurrentAvatarLiveWearTime } from '@/services/avatarWearTimeService';
 import { enrichEntityDialogHistory } from '@/services/dialogService';
 import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
 import { persistFavoriteAvatarDetails } from '@/services/favoriteAvatarCacheService';
 import { getAvailablePlatforms } from '@/shared/utils/avatarPlatform';
 import { useDialogStore } from '@/state/dialogStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { useModalStore } from '@/state/modalStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useVrchatConfigStore } from '@/state/vrchatConfigStore';
@@ -66,6 +68,7 @@ export function useAvatarDialogState({
     const [memo, setMemo] = useState(() =>
         seedData ? avatarProfileRepository.normalize(seedData).$memo : ''
     );
+    const syncMemoRevision = useMemoRevisionStore((state) => state.revision);
     const [avatarBlocked, setAvatarBlocked] = useState(false);
     const [activeTabState, setActiveTabState] = useState<{
         avatarId: string;
@@ -280,6 +283,23 @@ export function useAvatarDialogState({
             active = false;
         };
     }, [currentEndpoint, currentUserId, normalizedAvatarId, seedData]);
+
+    useEffect(() => {
+        if (!normalizedAvatarId) return;
+        let active = true;
+        const revision = memoRevisionRef.current;
+        void memoPersistenceRepository
+            .getAvatarMemo(normalizedAvatarId)
+            .then((entry) => {
+                if (active && memoRevisionRef.current === revision) {
+                    setMemo(entry.memo);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [normalizedAvatarId, syncMemoRevision]);
 
     if (loadStatus === 'running' && !avatar) {
         return {

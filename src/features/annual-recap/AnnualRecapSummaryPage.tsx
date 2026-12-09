@@ -19,6 +19,7 @@ import {
     userImage
 } from '@/services/entityMediaService';
 import { openFileSelectorDialog } from '@/services/shellIntegrationService';
+import { appDisplayName } from '@/shared/constants/appBrand';
 import { readFileAsBase64 } from '@/shared/utils/imageUpload';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
@@ -386,7 +387,7 @@ export function RecapSummaryPage({
     const save = () =>
         run(async (canvas) => {
             const savedPath = await commands.appSaveImageFile(
-                `VRCX-0-${data.year}.png`,
+                `${appDisplayName}-${data.year}.png`,
                 await readFileAsBase64(await shareCardBlob(canvas))
             );
             return savedPath ? 'saved' : null;

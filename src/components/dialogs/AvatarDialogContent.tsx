@@ -89,8 +89,7 @@ export function AvatarDialogContent({
                     onAvatarBlock: (enabled: boolean) => {
                         avatarActions.setAvatarBlock(enabled);
                     },
-                    onSaveMemo: (nextMemo: string) =>
-                        avatarActions.saveMemo(nextMemo),
+                    onSaveMemo: avatarActions.saveMemo,
                     onOpenCache: () => {
                         avatarActions.openAvatarCacheFolder();
                     },

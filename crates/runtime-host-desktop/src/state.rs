@@ -182,6 +182,7 @@ pub struct DesktopRuntimeHostState {
     local_data: LocalDataRuntime,
     data_dir: DesktopDataDirRuntime,
     profile_backup: DesktopProfileBackupRuntime,
+    dataset_sync: crate::dataset_sync::DatasetSyncRuntime,
     external_api: ExternalApiRuntime,
     groups: DesktopGroupRuntime,
     social: DesktopSocialRuntime,
@@ -274,6 +275,7 @@ impl DesktopRuntimeHostState {
             Arc::new(DesktopVrOverlayRuntime::new(Arc::clone(&wiring.services))?);
         let desktop_widget = Arc::new(crate::desktop_widget::DesktopWidget::new(&wiring.services));
         let game = assembly::game::build_game_runtime(&builder, &wiring, game_log_runtime)?;
+        let dataset_app_version = app_version.clone();
         let desktop = assembly::desktop::build_desktop_runtime(
             &builder,
             &wiring,
@@ -309,6 +311,14 @@ impl DesktopRuntimeHostState {
             wiring.integration_api_input,
         );
 
+        let dataset_sync = crate::dataset_sync::DatasetSyncRuntime::new(
+            vrcx_0_outbound_adapters::dataset_replica::LocalDatasetReplica::new(Arc::clone(
+                runtime.database(),
+            )),
+            runtime.profile_backup().clone(),
+            &runtime.paths().app_data,
+            dataset_app_version,
+        );
         Ok(Self {
             runtime,
             game,
@@ -320,6 +330,7 @@ impl DesktopRuntimeHostState {
             local_data: local.local_data,
             data_dir: local.data_dir,
             profile_backup: local.profile_backup,
+            dataset_sync,
             external_api: remote.external_api,
             groups: remote.groups,
             social: remote.social,
@@ -412,6 +423,10 @@ impl DesktopRuntimeHostState {
 
     pub fn data_dir(&self) -> &DesktopDataDirRuntime {
         &self.data_dir
+    }
+
+    pub fn dataset_sync(&self) -> &crate::dataset_sync::DatasetSyncRuntime {
+        &self.dataset_sync
     }
 
     pub fn profile_backup(&self) -> &DesktopProfileBackupRuntime {

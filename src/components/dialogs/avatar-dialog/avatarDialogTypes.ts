@@ -113,7 +113,7 @@ export type AvatarControls = {
     onSelectFallback(): void;
     onReleaseStatus(status: AvatarReleaseStatus): void;
     onAvatarBlock(enabled: boolean): void;
-    onSaveMemo(memo: string): void | Promise<void>;
+    onSaveMemo(memo: string, expectedMemo: string): void | Promise<void>;
     onOpenCache(): void;
     onDeleteCache(): void;
     onUploadGallery(): void;

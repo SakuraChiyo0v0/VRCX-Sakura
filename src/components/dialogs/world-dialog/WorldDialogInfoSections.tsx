@@ -71,7 +71,7 @@ export function WorldInfoSections({
 > & {
     previousInstanceCount: number;
     onOpenVisitHistory: () => void;
-    onSaveMemo: (value: string) => void | Promise<void>;
+    onSaveMemo: (value: string, expectedMemo: string) => void | Promise<void>;
 }) {
     const { t } = useTranslation();
     const [domainsOpen, setDomainsOpen] = useState(false);
@@ -126,6 +126,7 @@ export function WorldInfoSections({
         <EntityInfoSections>
             <EntityInfoSection title={t('dialog.world.info.sections.personal')}>
                 <EntityMemoTextarea
+                    key={world.id}
                     label={t('dialog.world.info.memo')}
                     value={memo}
                     placeholder={t('dialog.world.info.memo_placeholder')}

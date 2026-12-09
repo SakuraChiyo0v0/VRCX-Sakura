@@ -39,7 +39,7 @@ fn parse_entity_kind(value: &str) -> Result<BrowseHistoryEntityKind, Error> {
     }
 }
 
-fn ensure_browse_history_table(db: &DatabaseService) -> Result<(), Error> {
+pub(crate) fn ensure_browse_history_table(db: &DatabaseService) -> Result<(), Error> {
     db.ensure_schema_once("browse-history", || {
         db.execute_non_query(
             "CREATE TABLE IF NOT EXISTS browse_history (

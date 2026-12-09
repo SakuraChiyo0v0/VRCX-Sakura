@@ -19,14 +19,21 @@ test-utils = [
 
 [dependencies]
 async-trait = { workspace = true }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
+vrcx-0-sync-postgres = { path = "../sync-postgres" }
+uuid.workspace = true
+vrcx-0-sync-protocol = { path = "../sync-protocol" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2.workspace = true
+rusqlite.workspace = true
+tempfile = "3"
 specta.workspace = true
 url = { workspace = true }
 chrono = { workspace = true }
 fs4 = { workspace = true }
 sys-locale.workspace = true
-tokio = { workspace = true, features = ["time", "rt", "macros", "sync"] }
+tokio = { workspace = true, features = ["time", "rt", "macros", "sync", "fs", "io-util"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 vrcx-0-application = { path = "../application" }
@@ -56,6 +63,5 @@ vrcx-0-assistant = { path = "../assistant" }
 vrcx-0-overlay-runtime = { path = "../overlay-runtime" }
 
 [dev-dependencies]
-rusqlite = { workspace = true }
 vrcx-0-application = { path = "../application", features = ["test-utils"] }
 vrcx-0-application-core = { path = "../application-core", features = ["test-utils"] }

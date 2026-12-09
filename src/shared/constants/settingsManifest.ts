@@ -1334,6 +1334,30 @@ defineCard(
 );
 
 defineCard(
+    'integrations',
+    'dataset-sync',
+    'view.settings.integrations.dataset_sync.header',
+    [
+        {
+            key: 'connection',
+            labelKey: 'view.settings.integrations.dataset_sync.connection',
+            descriptionKey:
+                'view.settings.integrations.dataset_sync.connection_description'
+        },
+        {
+            key: 'status',
+            labelKey: 'view.settings.integrations.dataset_sync.status_label'
+        },
+        {
+            key: 'backups',
+            labelKey: 'view.settings.integrations.dataset_sync.backups',
+            descriptionKey:
+                'view.settings.integrations.dataset_sync.backups_description'
+        }
+    ]
+);
+
+defineCard(
     'advanced',
     'storage',
     'view.settings.advanced.advanced_ui.storage.header',

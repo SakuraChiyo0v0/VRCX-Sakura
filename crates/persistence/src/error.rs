@@ -20,6 +20,9 @@ pub enum Error {
     #[error("Invalid data: {0}")]
     InvalidData(String),
 
+    #[error("The memo changed since it was opened. Refresh it before saving.")]
+    MemoEditConflict,
+
     #[error("{0}")]
     Custom(String),
 }
@@ -36,6 +39,7 @@ impl vrcx_0_contracts::ApplicationErrorSource for Error {
             Self::Io(error) => ApplicationErrorPayload::Io(error),
             Self::Json(error) => ApplicationErrorPayload::Json(error),
             Self::InvalidData(message) => ApplicationErrorPayload::PersistenceInvalidData(message),
+            Self::MemoEditConflict => ApplicationErrorPayload::Custom(self.to_string()),
             Self::Custom(message) => ApplicationErrorPayload::Custom(message),
         }
     }

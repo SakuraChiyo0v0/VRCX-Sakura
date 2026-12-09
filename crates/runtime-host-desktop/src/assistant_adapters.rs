@@ -251,6 +251,9 @@ fn port_error(error: vrcx_0_persistence::Error) -> AssistantPortError {
         vrcx_0_persistence::Error::Json(error) => AssistantPortError::Json(error.to_string()),
         vrcx_0_persistence::Error::InvalidData(message) => AssistantPortError::InvalidData(message),
         vrcx_0_persistence::Error::Custom(message) => AssistantPortError::Custom(message),
+        error @ vrcx_0_persistence::Error::MemoEditConflict => {
+            AssistantPortError::Custom(error.to_string())
+        }
     }
 }
 

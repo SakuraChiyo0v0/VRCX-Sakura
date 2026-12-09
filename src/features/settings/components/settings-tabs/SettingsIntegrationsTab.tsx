@@ -10,6 +10,7 @@ import { SETTINGS_DEFAULT_VALUES } from '../../settingsFieldState';
 import { useSettingsPageSection } from '../../SettingsPageStateContext';
 import { Field } from '../SettingsField';
 import { SettingsTabContent } from '../SettingsViewParts';
+import { DatasetSyncSettingsGroup } from './DatasetSyncSettingsGroup';
 import { IntegrationApiSettingsGroup } from './IntegrationApiSettingsGroup';
 
 export function SettingsIntegrationsTab() {
@@ -400,6 +401,7 @@ export function SettingsIntegrationsTab() {
             </SettingsCard>
 
             <IntegrationApiSettingsGroup />
+            <DatasetSyncSettingsGroup />
         </SettingsTabContent>
     );
 }

@@ -92,6 +92,9 @@ pub fn app_update_build_label() -> String {
 }
 
 pub fn app_update_build_badge() -> String {
+    if cfg!(feature = "sakura-build") {
+        return "Sakura".to_string();
+    }
     option_env!("VRCX_0_BUILD_BADGE")
         .unwrap_or("")
         .trim()
@@ -99,7 +102,7 @@ pub fn app_update_build_badge() -> String {
 }
 
 pub fn app_update_check_disabled() -> bool {
-    option_env!("VRCX_0_DISABLE_UPDATE_CHECK") == Some("1")
+    cfg!(feature = "sakura-build") || option_env!("VRCX_0_DISABLE_UPDATE_CHECK") == Some("1")
 }
 
 pub fn configure_webview2_environment() {
@@ -293,9 +296,9 @@ fn main_window_error_message(error: &dyn std::fmt::Display) -> String {
 
 fn show_blocking_dialog(app: &tauri::App, kind: MessageDialogKind, message: &str) {
     app.dialog()
-        .message(message)
+        .message(message.replace("VRCX-0", vrcx_0_i18n::APP_DISPLAY_NAME))
         .kind(kind)
-        .title("VRCX-0")
+        .title(vrcx_0_i18n::APP_DISPLAY_NAME)
         .blocking_show();
 }
 
@@ -307,10 +310,11 @@ pub fn setup_app_with_data_dir(
     let app_state = initialize_app_state(app, app_data_dir, updater_port);
     let language = app_language(&app_state);
     app.manage(app_state);
+    crate::commands::application::dataset_sync::start_worker(app.handle().clone());
     let cache_dir = app
         .path()
         .app_cache_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("VRCX-0"));
+        .unwrap_or_else(|_| std::env::temp_dir().join(vrcx_0_platform::app_paths::APP_DIR_NAME));
     app.manage(vrcx_0_runtime_host_desktop::RecapAudioRuntime::new(
         cache_dir.join("recap-audio"),
     ));

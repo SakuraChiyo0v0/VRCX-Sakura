@@ -1028,6 +1028,55 @@ export const commands = {
         }),
     appMemoSaveUser: (userId: string, memo: string) =>
         __TAURI_INVOKE<MemoSaveResult>('app__memo_save_user', { userId, memo }),
+    appMemoSaveUserChecked: (
+        userId: string,
+        memo: string,
+        expectedEditedAt: string | null,
+        expectedMemo: string | null
+    ) =>
+        __TAURI_INVOKE<MemoSaveResult>('app__memo_save_user_checked', {
+            userId,
+            memo,
+            expectedEditedAt,
+            expectedMemo
+        }),
+    appDatasetSyncStatus: () =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_status'),
+    appDatasetSyncConnect: (input: DatabaseConnectionInput) =>
+        __TAURI_INVOKE<DatasetPreview>('app__dataset_sync_connect', { input }),
+    appDatasetSyncConfirmConnect: (previewToken: string) =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_confirm_connect', {
+            previewToken
+        }),
+    appDatasetSyncSyncNow: () =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_sync_now'),
+    appDatasetSyncPause: (paused: boolean) =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_pause', { paused }),
+    appDatasetSyncDisconnect: () =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_disconnect'),
+    appDatasetSyncConflicts: () =>
+        __TAURI_INVOKE<DatasetConflict[]>('app__dataset_sync_conflicts'),
+    appDatasetSyncResolve: (
+        dataset: string,
+        key: string,
+        revision: string,
+        choice: DatasetResolution
+    ) =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_resolve', {
+            dataset,
+            key,
+            revision,
+            choice
+        }),
+    appDatasetSyncBackupCreate: () =>
+        __TAURI_INVOKE<DatasetBackup>('app__dataset_sync_backup_create'),
+    appDatasetSyncBackups: () =>
+        __TAURI_INVOKE<DatasetBackup[]>('app__dataset_sync_backups'),
+    appDatasetSyncBackupStage: (id: string) =>
+        __TAURI_INVOKE<ProfileRestoreValidationOutcome>(
+            'app__dataset_sync_backup_stage',
+            { id }
+        ),
     appMemoSaveWorld: (worldId: string, memo: string) =>
         __TAURI_INVOKE<MemoSaveResult>('app__memo_save_world', {
             worldId,
@@ -1037,6 +1086,26 @@ export const commands = {
         __TAURI_INVOKE<MemoSaveResult>('app__memo_save_avatar', {
             avatarId,
             memo
+        }),
+    appMemoSaveWorldChecked: (
+        worldId: string,
+        memo: string,
+        expectedMemo: string
+    ) =>
+        __TAURI_INVOKE<MemoSaveResult>('app__memo_save_world_checked', {
+            worldId,
+            memo,
+            expectedMemo
+        }),
+    appMemoSaveAvatarChecked: (
+        avatarId: string,
+        memo: string,
+        expectedMemo: string
+    ) =>
+        __TAURI_INVOKE<MemoSaveResult>('app__memo_save_avatar_checked', {
+            avatarId,
+            memo,
+            expectedMemo
         }),
     appFriendLogCurrentList: (userId: string) =>
         __TAURI_INVOKE<FriendLogCurrentOutput[]>(
@@ -3221,6 +3290,7 @@ export type AppErrorCode =
     | 'integration_api_port_in_use'
     | 'integration_api_bind'
     | 'feed_logger'
+    | 'memo_sync_stale'
     | 'custom';
 
 export type AppErrorPayload = {
@@ -4371,6 +4441,31 @@ export type DataDirMigrationWarning =
     | 'galleryCopyFailed'
     | 'cacheCleanupFailed';
 
+export type DatabaseConnectionInput = {
+    engine: DatabaseEngine;
+    parameters: DatabaseParameters;
+};
+
+export type DatabaseEngine = 'postgresql';
+
+export type DatabaseParameters =
+    | {
+          mode: 'fields';
+          host: string;
+          port: number | null;
+          database: string;
+          username: string;
+          password: string;
+          tlsMode: DatabaseTlsMode;
+      }
+    | { mode: 'connection_string'; value: string };
+
+export type DatabaseTlsMode =
+    | 'automatic'
+    | 'disabled'
+    | 'required'
+    | 'verify_full';
+
 export type DatabaseUpgradePreflight = {
     status: DatabaseUpgradePreflightStatus;
     fromVersion: number;
@@ -4439,6 +4534,42 @@ export type DatabaseUpgradeStatus = {
     operation?: string | null;
     failedAt?: string | null;
     reason?: string | null;
+};
+
+export type DatasetBackup = {
+    id: string;
+    createdAt: string;
+    byteLen: string;
+};
+
+export type DatasetConflict = {
+    dataset: string;
+    key: string;
+    localPreview: string | null;
+    remotePreview: string | null;
+    revision: string;
+};
+
+export type DatasetPhase = 'unconfigured' | 'ready' | 'paused' | 'error';
+
+export type DatasetPreview = {
+    target: string;
+    previewToken: string;
+    localRecords: number;
+    configuredRemote: boolean;
+};
+
+export type DatasetResolution = 'local' | 'remote';
+
+export type DatasetStatus = {
+    target: string | null;
+    phase: DatasetPhase;
+    pending: number;
+    conflicts: number;
+    syncedRecords: number;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+    appliedLocal: number;
 };
 
 export type DebugLoggingOutcome = {

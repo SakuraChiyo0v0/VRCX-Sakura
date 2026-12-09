@@ -1,0 +1,12 @@
+[package]
+name = "vrcx-0-sync-protocol"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Wire contract for optional VRCX data synchronization"
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

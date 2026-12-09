@@ -1,6 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isStaleMemoError } from '@/domain/entities/memoEditing';
 import {
     readWorldCacheInfo,
     resolveWorldAssetBundleArgs
@@ -242,7 +243,7 @@ export function useWorldActions({
         }
     }
 
-    async function saveMemo(nextValue: string) {
+    async function saveMemo(nextValue: string, expectedMemo?: string) {
         if (!world) {
             return;
         }
@@ -253,7 +254,8 @@ export function useWorldActions({
         try {
             const nextEntry = await memoPersistenceRepository.saveWorldMemo({
                 worldId: targetWorldId,
-                memo: nextValue
+                memo: nextValue,
+                ...(expectedMemo === undefined ? {} : { expectedMemo })
             });
             if (
                 activeWorldTargetRef.current.worldId !== targetWorldId ||
@@ -277,6 +279,21 @@ export function useWorldActions({
                 memoRevisionRef.current !== revision
             ) {
                 return;
+            }
+            if (expectedMemo !== undefined) {
+                if (isStaleMemoError(error)) {
+                    const latest = await memoPersistenceRepository
+                        .getWorldMemo(targetWorldId)
+                        .catch(() => null);
+                    if (
+                        latest &&
+                        isCurrentWorldTarget(targetWorldId, targetEndpoint) &&
+                        memoRevisionRef.current === revision
+                    ) {
+                        setMemo(latest.memo);
+                    }
+                }
+                throw error;
             }
             toast.add({
                 type: 'error',

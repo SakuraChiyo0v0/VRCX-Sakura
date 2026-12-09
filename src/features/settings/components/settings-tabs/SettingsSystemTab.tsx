@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import { SettingsCard } from '@/components/layout/SettingsCard';
 import type { HostPlatform } from '@/platform/tauri/bindings';
+import { appDisplayName } from '@/shared/constants/appBrand';
 import { Badge } from '@/ui/shadcn/badge';
 import { Button } from '@/ui/shadcn/button';
 import { Switch } from '@/ui/shadcn/switch';
@@ -102,8 +103,7 @@ export function SettingsSystemTabContent({
     const startupDescription = isWindows
         ? ''
         : t('view.settings.general.application.startup_system_description', {
-              defaultValue:
-                  'Creates a desktop autostart entry that launches VRCX-0 with --autostart.'
+              defaultValue: `Creates a desktop autostart entry that launches ${appDisplayName} with --autostart.`
           });
 
     return (
@@ -183,8 +183,7 @@ export function SettingsSystemTabContent({
                     description={t(
                         'view.settings.general.application.background_mode_description',
                         {
-                            defaultValue:
-                                'When closing VRCX-0 to the system tray, switch to Background Mode for ultra-low memory usage, around one-tenth. Some page state may reset after restore.'
+                            defaultValue: `When closing ${appDisplayName} to the system tray, switch to Background Mode for ultra-low memory usage, around one-tenth. Some page state may reset after restore.`
                         }
                     )}
                 >

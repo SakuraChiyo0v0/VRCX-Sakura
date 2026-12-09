@@ -1,3 +1,9 @@
+pub const APP_DISPLAY_NAME: &str = if cfg!(feature = "sakura-build") {
+    "VRCX-Sakura"
+} else {
+    "VRCX-0"
+};
+
 mod catalog;
 mod locale;
 mod message;

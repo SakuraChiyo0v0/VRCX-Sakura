@@ -18,6 +18,7 @@ import memoPersistenceRepository from '@/repositories/memoPersistenceRepository'
 import worldProfileRepository from '@/repositories/worldProfileRepository';
 import { persistFavoriteWorldDetails } from '@/services/favoriteWorldCacheService';
 import { normalizeString } from '@/shared/utils/string';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { useVrchatConfigStore } from '@/state/vrchatConfigStore';
 
 import {
@@ -74,6 +75,7 @@ export function useWorldDialogData({
     );
     const [detail, setDetail] = useState('');
     const [memo, setMemo] = useState('');
+    const syncMemoRevision = useMemoRevisionStore((state) => state.revision);
     const [previousInstances, setPreviousInstances] =
         useState<WorldPreviousInstances>([]);
     const [friendVisits, setFriendVisits] = useState<WorldFriendVisits>(null);
@@ -276,16 +278,16 @@ export function useWorldDialogData({
     }, [currentEndpoint, normalizedWorldId, profileWorldId, seedData]);
 
     useEffect(() => {
+        setMemo('');
+    }, [profileWorldId]);
+
+    useEffect(() => {
         let active = true;
 
         if (!profileWorldId) {
-            setMemo('');
-            return () => {
-                active = false;
-            };
+            return;
         }
 
-        setMemo('');
         const revision = memoRevisionRef.current;
         memoPersistenceRepository
             .getWorldMemo(profileWorldId)
@@ -303,7 +305,7 @@ export function useWorldDialogData({
         return () => {
             active = false;
         };
-    }, [memoRevisionRef, profileWorldId]);
+    }, [memoRevisionRef, profileWorldId, syncMemoRevision]);
 
     useEffect(() => {
         let active = true;

@@ -6,6 +6,10 @@ import type {
 import vrchatEconomyRepository from '@/repositories/vrchatEconomyRepository';
 import { useChatboxStore } from '@/state/chatboxStore';
 import { useDataDirMigrationStore } from '@/state/dataDirMigrationStore';
+import { useFavoriteRevisionStore } from '@/state/favoriteRevisionStore';
+import { useFavoriteStore } from '@/state/favoriteStore';
+import { useFriendLogStore } from '@/state/friendLogStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { useProfileBackupStore } from '@/state/profileBackupStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -36,6 +40,7 @@ import {
     handleFavoriteImportStatusEvent,
     hydrateFavoriteImportRuntimeStatus
 } from './favoriteImportService';
+import { refreshLocalFavoritesForKinds } from './favoriteLocalRefreshService';
 import { applyFriendProfileLoadStatusPayload } from './friendProfileLoadService';
 import { applyGameIsolationSnapshot } from './gameIsolationService';
 import { handleGroupBanImportStatusEvent } from './groupBanImportService';
@@ -111,6 +116,27 @@ function handleRuntimeVrchatAuthFailureEvent(
 }
 
 function handleRuntimeEvent(event: RuntimeEvent): void {
+    if (event.name === 'dataset-sync-local-changed') {
+        useMemoRevisionStore.getState().invalidate();
+        useFriendLogStore.getState().bumpRevision();
+        useFavoriteRevisionStore.getState().bumpRevision({
+            kind: 'world',
+            local: true,
+            remote: false,
+            requiresRefresh: true
+        });
+        if (useFavoriteStore.getState().loadStatus === 'ready') {
+            void refreshLocalFavoritesForKinds(['friend', 'avatar']).catch(
+                (error: unknown) =>
+                    console.warn(
+                        'Failed to refresh synchronized local favorites:',
+                        error
+                    )
+            );
+        }
+        return;
+    }
+
     const runtimeStore = useRuntimeStore.getState();
 
     if (event.name === 'gameLogPersistenceFallback') {
@@ -528,6 +554,7 @@ export async function bindRuntimeEvents(): Promise<() => void> {
         'gameLogSideEffect',
         'runtimeGroupInstancesProjection',
         'printsAutoCleanup',
+        'dataset-sync-local-changed',
         'profileBackupStatus',
         'profileRestoreProgress',
         'dataDirMigration',

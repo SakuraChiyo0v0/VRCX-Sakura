@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 description = "Native localization catalog"
 
+[features]
+sakura-build = []
+
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

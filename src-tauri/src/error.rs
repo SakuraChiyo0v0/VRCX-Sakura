@@ -18,6 +18,7 @@ enum AppErrorCode {
     IntegrationApiPortInUse,
     IntegrationApiBind,
     FeedLogger,
+    MemoSyncStale,
     Custom,
 }
 
@@ -99,6 +100,9 @@ pub enum AppError {
     },
 
     #[error("{0}")]
+    MemoSyncStale(String),
+
+    #[error("{0}")]
     Custom(String),
 }
 
@@ -151,6 +155,7 @@ impl AppError {
             Self::IntegrationApiPortInUse { .. } => AppErrorCode::IntegrationApiPortInUse,
             Self::IntegrationApiBind { .. } => AppErrorCode::IntegrationApiBind,
             Self::FeedLogger { .. } => AppErrorCode::FeedLogger,
+            Self::MemoSyncStale(_) => AppErrorCode::MemoSyncStale,
             Self::Custom(_) => AppErrorCode::Custom,
         }
     }

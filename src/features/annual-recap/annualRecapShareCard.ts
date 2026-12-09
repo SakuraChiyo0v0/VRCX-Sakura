@@ -4,6 +4,7 @@ import {
     type AnnualRecapClock,
     type AnnualRecapDay
 } from '@/platform/tauri/bindings';
+import { appDisplayName } from '@/shared/constants/appBrand';
 
 import markUrl from '../../../images/brand/VRCX-0.svg?url';
 import { calendarDots, clockRays } from './annualRecapModel';
@@ -271,7 +272,7 @@ function drawMark(context: Context, font: Font, content: ShareCardContent) {
         context.globalAlpha = 1;
         x += size + 11;
     }
-    drawText(context, 'VRCX-0', x, y, font(800, 23), FAINT, 400);
+    drawText(context, appDisplayName, x, y, font(800, 23), FAINT, 400);
 }
 
 function drawAvatarTemplate(

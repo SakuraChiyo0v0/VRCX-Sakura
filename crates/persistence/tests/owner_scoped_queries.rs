@@ -39,6 +39,14 @@ const OWNER_FILTER_EXCEPTIONS: &[(&str, &str)] = &[
     ("src/database/maintenance/leave_location_repair.rs", "select id, created_at, time, owner_id, user_id, display_name from gamelog_join_leave"),
     ("src/database/maintenance/leave_location_repair.rs", "update gamelog_join_leave set location = @location where id = @id"),
 
+    // Full-profile sync translates every favorite group's device-local ID to its portable owner and name.
+    ("src/dataset/codec.rs", "select id, kind, owner_id, name from vrcx0_favorite_group"),
+
+    // Row writes use locators read from this profile and validated against the expected full row in the same transaction.
+    ("src/dataset/codec.rs", "select rowid, {projection} from {identifier}{where_clause} order by rowid"),
+    ("src/dataset/codec.rs", "delete from {identifier} where rowid = ?1"),
+    ("src/dataset/codec.rs", "update {identifier} set {assignments} where rowid = ?"),
+
     // Local favorite group writes are keyed by group id after visible_group checked the owner in the same transaction.
     ("src/favorites.rs", "delete from vrcx0_favorite_group where id = @group_id"),
     ("src/favorites.rs", "update vrcx0_favorite_group set name = @name where id = @group_id"),

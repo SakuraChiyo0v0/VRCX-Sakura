@@ -28,4 +28,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 vrcx-0-core = { path = "../core" }
 vrcx-0-platform = { path = "../platform" }
+vrcx-0-sync-protocol = { path = "../sync-protocol" }
+uuid = { workspace = true }
 zstd = { workspace = true }

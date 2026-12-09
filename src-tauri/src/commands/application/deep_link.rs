@@ -7,9 +7,8 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::error::AppError;
 use crate::state::AppState;
+use vrcx_0_platform::app_paths::APP_DEEP_LINK_SCHEME;
 use vrcx_0_runtime_host_desktop::deep_link::DeepLinkAction;
-
-const APP_DEEP_LINK_SCHEME: &str = "vrcx-0";
 
 #[cfg(target_os = "macos")]
 mod macos {

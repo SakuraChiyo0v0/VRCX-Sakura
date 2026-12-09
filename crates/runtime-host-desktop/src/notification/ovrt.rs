@@ -3,7 +3,7 @@ use vrcx_0_host_desktop::overlay_notifications::OvrToolkit;
 
 use super::NotificationDeliveryPlan;
 
-const NOTIFICATION_APP_TITLE: &str = "VRCX-0";
+const NOTIFICATION_APP_TITLE: &str = vrcx_0_i18n::APP_DISPLAY_NAME;
 
 pub(super) fn send_ovrt_notification(
     ovrt: &OvrToolkit,

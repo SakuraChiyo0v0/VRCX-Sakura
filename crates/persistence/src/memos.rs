@@ -2,7 +2,7 @@ use vrcx_0_contracts::memos::{
     AvatarMemoOutput, MemoSaveResult, UserMemoOutput, UserNoteOutput, WorldMemoOutput,
 };
 
-use crate::common::{normalize_text, now_iso, row_i64, row_string, ParamsBuilder};
+use crate::common::{normalize_text, now_iso, row_i64, row_string, DbWriteTarget, ParamsBuilder};
 use crate::database::schema::{ensure_global_store_tables, ensure_user_store_tables};
 use crate::database::DatabaseService;
 use crate::ownership::OwnerId;
@@ -203,6 +203,34 @@ pub fn memo_save_user(
     save_memo(db, "memos", "user_id", user_id, memo)
 }
 
+pub fn memo_save_user_checked(
+    db: &DatabaseService,
+    user_id: String,
+    memo: String,
+    expected_edited_at: Option<&str>,
+    expected_memo: Option<&str>,
+) -> Result<MemoSaveResult, Error> {
+    ensure_global_store_tables(db)?;
+    let user_id = memo_entity_id(user_id)?;
+    db.write_transaction(|tx| {
+        let rows = tx.execute(
+            "SELECT edited_at, memo FROM memos WHERE user_id = @user_id",
+            &ParamsBuilder::new()
+                .set("user_id", user_id.as_str())
+                .build(),
+        )?;
+        let current = rows.first();
+        let timestamp = current.map(|row| row_string(row, 0));
+        let text = current.map(|row| row_string(row, 1)).unwrap_or_default();
+        if timestamp.as_deref() != expected_edited_at
+            || expected_memo.is_some_and(|expected| expected != text)
+        {
+            return Err(Error::MemoEditConflict);
+        }
+        save_memo_on(tx, "memos", "user_id", user_id, memo)
+    })
+}
+
 pub fn memo_save_world(
     db: &DatabaseService,
     world_id: String,
@@ -219,6 +247,60 @@ pub fn memo_save_avatar(
     save_memo(db, "avatar_memos", "avatar_id", avatar_id, memo)
 }
 
+pub fn memo_save_world_checked(
+    db: &DatabaseService,
+    world_id: String,
+    memo: String,
+    expected_memo: &str,
+) -> Result<MemoSaveResult, Error> {
+    save_memo_checked(db, "world_memos", "world_id", world_id, memo, expected_memo)
+}
+
+pub fn memo_save_avatar_checked(
+    db: &DatabaseService,
+    avatar_id: String,
+    memo: String,
+    expected_memo: &str,
+) -> Result<MemoSaveResult, Error> {
+    save_memo_checked(
+        db,
+        "avatar_memos",
+        "avatar_id",
+        avatar_id,
+        memo,
+        expected_memo,
+    )
+}
+
+fn save_memo_checked(
+    db: &DatabaseService,
+    table_name: &str,
+    id_column: &str,
+    entity_id: String,
+    memo: String,
+    expected_memo: &str,
+) -> Result<MemoSaveResult, Error> {
+    ensure_global_store_tables(db)?;
+    let normalized_id = memo_entity_id(entity_id)?;
+    db.write_transaction(|tx| {
+        let sql = format!("SELECT memo FROM {table_name} WHERE {id_column} = @entity_id");
+        let rows = tx.execute(
+            &sql,
+            &ParamsBuilder::new()
+                .set("entity_id", normalized_id.as_str())
+                .build(),
+        )?;
+        let current = rows
+            .first()
+            .map(|row| row_string(row, 0))
+            .unwrap_or_default();
+        if current != expected_memo {
+            return Err(Error::MemoEditConflict);
+        }
+        save_memo_on(tx, table_name, id_column, normalized_id, memo)
+    })
+}
+
 pub(crate) fn save_memo(
     db: &DatabaseService,
     table_name: &str,
@@ -227,11 +309,25 @@ pub(crate) fn save_memo(
     memo: String,
 ) -> Result<MemoSaveResult, Error> {
     ensure_global_store_tables(db)?;
+    let normalized_id = memo_entity_id(entity_id)?;
+    save_memo_on(db, table_name, id_column, normalized_id, memo)
+}
+
+fn memo_entity_id(entity_id: String) -> Result<String, Error> {
     let normalized_id = normalize_text(entity_id);
     if normalized_id.is_empty() {
         return Err(Error::Custom("memo save requires an entity id".into()));
     }
-    let next_memo = memo;
+    Ok(normalized_id)
+}
+
+fn save_memo_on(
+    db: &impl DbWriteTarget,
+    table_name: &str,
+    id_column: &str,
+    normalized_id: String,
+    next_memo: String,
+) -> Result<MemoSaveResult, Error> {
     if next_memo.is_empty() {
         db.execute_non_query(
             &format!("DELETE FROM {table_name} WHERE {id_column} = @entity_id"),

@@ -11,13 +11,13 @@ import {
     createContext,
     type ReactNode,
     use,
-    useEffect,
     useState
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { collapseAllNested, JsonView } from 'react-json-view-lite';
 
 import { BioLinkFavicon } from '@/components/media/BioLinkFavicon';
+import { isStaleMemoError } from '@/domain/entities/memoEditing';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { cn } from '@/lib/utils';
 import { copyTextToClipboard } from '@/services/clipboardService';
@@ -241,32 +241,45 @@ function EntityMemoTextarea({
     label?: ReactNode;
     value?: string;
     placeholder?: string;
-    onSave?: (value: string) => void | Promise<void>;
+    onSave?: (value: string, expectedMemo: string) => void | Promise<void>;
 }) {
     const { t } = useTranslation();
     const normalizedValue = typeof value === 'string' ? value : '';
-    const [draft, setDraft] = useState(normalizedValue);
+    const [editing, setEditing] = useState<{
+        draft: string;
+        baseline: string;
+    } | null>(null);
     const [saving, setSaving] = useState(false);
+    const [stale, setStale] = useState(false);
+    const draft = editing?.draft ?? normalizedValue;
+    const syncLabels = 'view.settings.integrations.memo_sync';
 
-    useEffect(() => {
-        setDraft(normalizedValue);
-    }, [normalizedValue]);
-
-    async function saveDraft() {
-        if (!onSave || saving || draft === normalizedValue) {
+    async function saveDraft(baseline: string) {
+        if (!onSave || saving || !editing) {
+            return;
+        }
+        if (draft === baseline) {
+            setEditing(null);
+            setStale(false);
             return;
         }
         setSaving(true);
         try {
-            await onSave(draft);
+            await onSave(draft, baseline);
+            setEditing(null);
+            setStale(false);
         } catch (error) {
-            toast.add({
-                type: 'error',
-                title: userFacingErrorMessage(
-                    error,
-                    t('common.error.failed_to_save_memo')
-                )
-            });
+            if (isStaleMemoError(error)) {
+                setStale(true);
+            } else {
+                toast.add({
+                    type: 'error',
+                    title: userFacingErrorMessage(
+                        error,
+                        t('common.error.failed_to_save_memo')
+                    )
+                });
+            }
         } finally {
             setSaving(false);
         }
@@ -283,11 +296,54 @@ function EntityMemoTextarea({
                 placeholder={placeholder}
                 disabled={saving}
                 className="-mx-2 min-h-0 w-[calc(100%+1rem)] resize-none border-transparent bg-transparent px-2 py-1 text-sm shadow-none hover:bg-(--state-hover-surface) focus-visible:bg-transparent md:text-sm dark:bg-transparent"
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => {
+                    setEditing({
+                        draft: event.currentTarget.value,
+                        baseline: editing?.baseline ?? normalizedValue
+                    });
+                }}
                 onBlur={() => {
-                    saveDraft();
+                    if (editing && !stale) {
+                        void saveDraft(editing.baseline);
+                    }
                 }}
             />
+            {stale ? (
+                <div className="bg-muted/45 space-y-2 rounded-lg p-3">
+                    <p role="status" className="text-sm">
+                        {t(`${syncLabels}.stale_editor`)}
+                    </p>
+                    <p className="text-muted-foreground text-xs">
+                        {t(`${syncLabels}.latest_memo`)}
+                    </p>
+                    <p className="max-h-40 overflow-auto text-sm break-words whitespace-pre-wrap">
+                        {normalizedValue || t(`${syncLabels}.deleted`)}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={saving}
+                            onClick={() => void saveDraft(normalizedValue)}
+                        >
+                            {t(`${syncLabels}.keep_editing`)}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={saving}
+                            onClick={() => {
+                                setEditing(null);
+                                setStale(false);
+                            }}
+                        >
+                            {t(`${syncLabels}.use_latest`)}
+                        </Button>
+                    </div>
+                </div>
+            ) : null}
         </div>
     );
 }

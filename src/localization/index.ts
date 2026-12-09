@@ -1,3 +1,9 @@
+import {
+    appDisplayName,
+    brandAppText,
+    upstreamAppName
+} from '@/shared/constants/appBrand';
+
 import enMessages from './en.json';
 
 type LocalizedStringTable = Record<string, unknown> & {
@@ -33,13 +39,31 @@ const localeLoaders: Record<string, LocaleLoader> = {
     'zh-TW': () => import('./zh-TW.json')
 };
 
+function brandMessages(messages: LocalizedStringTable): LocalizedStringTable {
+    if (appDisplayName === upstreamAppName) return messages;
+
+    function visit(value: unknown): unknown {
+        if (typeof value === 'string') return brandAppText(value);
+        if (Array.isArray(value)) return value.map(visit);
+        if (value && typeof value === 'object') {
+            return Object.fromEntries(
+                Object.entries(value).map(([key, entry]) => [key, visit(entry)])
+            );
+        }
+        return value;
+    }
+
+    return visit(messages) as LocalizedStringTable;
+}
+
+const brandedEnglish = brandMessages(enMessages);
 const loadedLocales = new Map<string, LocalizedStringTable>([
-    ['en', enMessages]
+    ['en', brandedEnglish]
 ]);
 const pendingLocales = new Map<string, Promise<LocalizedStringTable>>();
 
 export const FALLBACK_LOCALE_CODE = 'en';
-export const fallbackLocaleMessages: LocalizedStringTable = enMessages;
+export const fallbackLocaleMessages: LocalizedStringTable = brandedEnglish;
 
 export function loadLocaleMessages(
     code: string
@@ -56,12 +80,12 @@ export function loadLocaleMessages(
 
     const loader = localeLoaders[code];
     if (!loader) {
-        return Promise.resolve(enMessages);
+        return Promise.resolve(brandedEnglish);
     }
 
     const request = loader()
         .then((module) => {
-            const messages = module.default;
+            const messages = brandMessages(module.default);
             loadedLocales.set(code, messages);
             pendingLocales.delete(code);
             return messages;

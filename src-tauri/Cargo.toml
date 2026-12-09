@@ -87,6 +87,7 @@ libc = "0.2"
 [features]
 default = ["steamvr-overlay", "openxr-overlay"]
 bindings-export = []
+sakura-build = ["vrcx-0-platform/sakura-build", "vrcx-0-i18n/sakura-build"]
 devtools = ["tauri/devtools"]
 devkit = ["devtools"]
 steamvr-overlay = [

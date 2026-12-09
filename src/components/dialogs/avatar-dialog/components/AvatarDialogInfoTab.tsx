@@ -67,7 +67,7 @@ export function AvatarDialogInfoTab({
     avatarUrl: string;
     onOpenAuthor(): void;
     onOpenPerformance(): void;
-    onSaveMemo(value: string): void | Promise<void>;
+    onSaveMemo(value: string, expectedMemo: string): void | Promise<void>;
 }) {
     const { t } = useTranslation();
 
@@ -100,6 +100,7 @@ export function AvatarDialogInfoTab({
                     title={t('dialog.avatar.info.sections.personal')}
                 >
                     <EntityMemoTextarea
+                        key={avatar.id}
                         label={t('dialog.avatar.info.memo')}
                         value={memo}
                         placeholder={t('dialog.avatar.info.memo_placeholder')}

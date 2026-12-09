@@ -51,10 +51,15 @@ impl Catalog {
     }
 
     fn text_for_locale<K: CatalogKey>(&self, locale: &str, key: K) -> String {
-        self.localized_text(locale, key)
+        let text = self
+            .localized_text(locale, key)
             .or_else(|| self.localized_text(self.fallback_locale(), key))
-            .unwrap_or_else(|| panic!("generated native catalog is missing {}", key.as_str()))
-            .to_string()
+            .unwrap_or_else(|| panic!("generated native catalog is missing {}", key.as_str()));
+        if cfg!(feature = "sakura-build") {
+            text.replace("VRCX-0", crate::APP_DISPLAY_NAME)
+        } else {
+            text.to_string()
+        }
     }
 }
 

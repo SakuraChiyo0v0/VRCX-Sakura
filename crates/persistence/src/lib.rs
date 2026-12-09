@@ -10,6 +10,7 @@ pub mod config;
 pub mod cookies;
 pub mod data_dir_migration;
 mod database;
+pub mod dataset;
 mod error;
 pub mod favorites;
 pub mod feed;

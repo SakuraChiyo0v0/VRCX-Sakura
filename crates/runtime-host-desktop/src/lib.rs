@@ -14,6 +14,7 @@ mod chatbox;
 mod context;
 pub mod data_dir;
 mod database_upgrade;
+pub mod dataset_sync;
 pub mod deep_link;
 pub mod desktop_widget;
 mod external_api;

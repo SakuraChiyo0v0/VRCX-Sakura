@@ -1,0 +1,46 @@
+{
+    "productName": "VRCX-Sakura",
+    "version": "2.36.0-sakura.1",
+    "mainBinaryName": "vrcx-sakura",
+    "identifier": "com.sakurachiyo.vrcx-sakura",
+    "app": {
+        "windows": [
+            {
+                "label": "main",
+                "create": false,
+                "title": "VRCX-Sakura",
+                "width": 1024,
+                "height": 768,
+                "minWidth": 320,
+                "minHeight": 240,
+                "center": true,
+                "decorations": false,
+                "resizable": true
+            }
+        ],
+        "trayIcon": {
+            "tooltip": "VRCX-Sakura"
+        }
+    },
+    "bundle": {
+        "createUpdaterArtifacts": false,
+        "windows": {
+            "certificateThumbprint": null,
+            "timestampUrl": null
+        },
+        "licenseFile": "DISCLAIMER.sakura.txt"
+    },
+    "plugins": {
+        "deep-link": {
+            "desktop": {
+                "schemes": ["vrcx-sakura"]
+            }
+        },
+        "updater": {
+            "endpoints": []
+        }
+    },
+    "build": {
+        "beforeBuildCommand": "npm run build:sakura:frontend"
+    }
+}

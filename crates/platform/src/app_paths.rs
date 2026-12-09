@@ -4,7 +4,17 @@ use std::path::{Path, PathBuf};
 
 use crate::error::Error;
 
-const APP_DIR_NAME: &str = "VRCX-0";
+pub const APP_DIR_NAME: &str = if cfg!(feature = "sakura-build") {
+    "VRCX-Sakura"
+} else {
+    "VRCX-0"
+};
+
+pub const APP_DEEP_LINK_SCHEME: &str = if cfg!(feature = "sakura-build") {
+    "vrcx-sakura"
+} else {
+    "vrcx-0"
+};
 const DATA_DIR_POINTER_FILE: &str = "VRCX-0.data-dir.json";
 const DATA_DIR_ARG: &str = "--data-dir";
 const PROFILE_DB_FILE: &str = "VRCX-0.sqlite3";

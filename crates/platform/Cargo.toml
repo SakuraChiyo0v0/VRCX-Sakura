@@ -5,6 +5,9 @@ edition = "2021"
 license.workspace = true
 description = "Host-neutral platform primitives"
 
+[features]
+sakura-build = []
+
 [dependencies]
 chrono = { workspace = true }
 dirs = { workspace = true }

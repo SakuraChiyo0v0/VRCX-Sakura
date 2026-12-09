@@ -269,10 +269,11 @@ fn apply_tray_tooltip(app_handle: &AppHandle, state: TrayTooltipState) {
     let Some(tray) = app_handle.tray_by_id("main") else {
         return;
     };
+    let name = vrcx_0_i18n::APP_DISPLAY_NAME;
     let base = if state.notify {
-        "VRCX-0 (new notification)"
+        format!("{name} (new notification)")
     } else {
-        "VRCX-0"
+        name.to_string()
     };
     let realtime_label = state
         .realtime_interrupted
@@ -281,7 +282,7 @@ fn apply_tray_tooltip(app_handle: &AppHandle, state: TrayTooltipState) {
         .map(|app_state| crate::bootstrap::tray_realtime_reconnecting_label(&app_state));
     let tooltip = match realtime_label {
         Some(label) => format!("{base} — {label}"),
-        None => base.to_string(),
+        None => base,
     };
     let _ = tray.set_tooltip(Some(tooltip));
 }

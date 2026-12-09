@@ -229,6 +229,9 @@ fn open_profile(paths: &AppPaths) -> Result<OpenedProfile> {
     let db = match DatabaseService::new(&paths.db_file) {
         Ok(db) => {
             if let Some(pending) = pending_profile_restore {
+                if paths.app_data.join("dataset-sync-state.sqlite3").is_file() {
+                    vrcx_0_persistence::dataset::renew_profile_id(&db)?;
+                }
                 if let Err(error) = pending.finalize() {
                     tracing::warn!(
                         error = %error,

@@ -86,9 +86,7 @@ export function updateArrayValue<T>(
 }
 
 export async function getUserMemoMap() {
-    const rows = await memoPersistenceRepository
-        .getAllUserMemos()
-        .catch((): never[] => []);
+    const rows = await memoPersistenceRepository.getAllUserMemos();
     return new Map(
         (Array.isArray(rows) ? rows : [])
             .filter((row) => typeof row?.userId === 'string' && row.userId)

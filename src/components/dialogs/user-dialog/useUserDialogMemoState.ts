@@ -8,10 +8,13 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isStaleMemoError } from '@/domain/entities/memoEditing';
+import type { UserMemoOutput } from '@/platform/tauri/bindings';
 import memoPersistenceRepository from '@/repositories/memoPersistenceRepository';
 import vrchatToolsRepository from '@/repositories/vrchatToolsRepository';
 import { toast } from '@/services/toastService';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 
 import { normalizeUserId } from './userProfileFields';
 import type { UserDialogProfileRecord } from './useUserDialogProfileResource';
@@ -25,6 +28,9 @@ function createMemoDialogState() {
         originalNote: '',
         note: '',
         memo: '',
+        expectedEditedAt: null as string | null,
+        expectedMemo: '',
+        latestMemo: null as UserMemoOutput | null,
         saving: false
     };
 }
@@ -47,7 +53,9 @@ export function useUserDialogMemoState({
     setBaseProfile
 }: UseUserDialogMemoStateProps) {
     const { t } = useTranslation();
-    const [memo, setMemo] = useState('');
+    const remoteMemoRevision = useMemoRevisionStore((state) => state.revision);
+    const [memoEntry, setMemoEntry] = useState<UserMemoOutput | null>(null);
+    const memo = memoEntry?.userId === normalizedUserId ? memoEntry.memo : '';
     const [memoDialog, setMemoDialog] = useState(createMemoDialogState);
     const memoRevisionRef = useRef(0);
 
@@ -55,31 +63,30 @@ export function useUserDialogMemoState({
         let active = true;
 
         if (!normalizedUserId) {
-            setMemo('');
+            setMemoEntry(null);
             return () => {
                 active = false;
             };
         }
 
-        setMemo('');
         const revision = memoRevisionRef.current;
         memoPersistenceRepository
             .getUserMemo(normalizedUserId)
             .then((entry) => {
                 if (active && memoRevisionRef.current === revision) {
-                    setMemo(entry?.memo || '');
+                    setMemoEntry(entry);
                 }
             })
             .catch(() => {
                 if (active && memoRevisionRef.current === revision) {
-                    setMemo('');
+                    setMemoEntry(null);
                 }
             });
 
         return () => {
             active = false;
         };
-    }, [normalizedUserId]);
+    }, [normalizedUserId, remoteMemoRevision]);
 
     async function editMemo() {
         const targetProfile = profile;
@@ -88,6 +95,27 @@ export function useUserDialogMemoState({
             return;
         }
 
+        let entry: UserMemoOutput;
+        try {
+            entry =
+                memoEntry?.userId === targetUserId
+                    ? memoEntry
+                    : await memoPersistenceRepository.getUserMemo(targetUserId);
+        } catch {
+            toast.add({
+                type: 'error',
+                title: t(
+                    'view.settings.integrations.memo_sync.operation_failed'
+                )
+            });
+            return;
+        }
+        if (
+            activeUserTargetRef.current.userId !== targetUserId ||
+            activeUserTargetRef.current.endpoint !== currentEndpoint
+        ) {
+            return;
+        }
         const originalNote = String(targetProfile?.note || '').slice(0, 256);
         setMemoDialog({
             ...createMemoDialogState(),
@@ -97,7 +125,9 @@ export function useUserDialogMemoState({
             targetLabel: targetProfile?.displayName || targetProfile?.id || '',
             originalNote,
             note: originalNote,
-            memo
+            memo: entry.memo,
+            expectedEditedAt: entry.editedAt || null,
+            expectedMemo: entry.memo
         });
     }
 
@@ -105,7 +135,7 @@ export function useUserDialogMemoState({
         const dialog = memoDialog;
         const targetUserId = normalizeUserId(dialog.targetUserId);
         const targetEndpoint = dialog.targetEndpoint;
-        if (!targetUserId || dialog.saving) {
+        if (!targetUserId || dialog.saving || dialog.latestMemo) {
             return;
         }
 
@@ -127,9 +157,19 @@ export function useUserDialogMemoState({
             noteSave,
             memoPersistenceRepository.saveUserMemo({
                 userId: targetUserId,
-                memo: nextMemoInput
+                memo: nextMemoInput,
+                expectedEditedAt: dialog.expectedEditedAt,
+                expectedMemo: dialog.expectedMemo
             })
         ]);
+        const isStaleMemo =
+            memoResult.status === 'rejected' &&
+            isStaleMemoError(memoResult.reason);
+        const latestMemo = isStaleMemo
+            ? await memoPersistenceRepository
+                  .getUserMemo(targetUserId)
+                  .catch(() => null)
+            : null;
         const nextMemo =
             memoResult.status === 'fulfilled'
                 ? String(memoResult.value.memo || '')
@@ -155,6 +195,15 @@ export function useUserDialogMemoState({
                         : current.originalNote,
                 memo:
                     memoResult.status === 'fulfilled' ? nextMemo : current.memo,
+                expectedEditedAt:
+                    memoResult.status === 'fulfilled'
+                        ? memoResult.value.editedAt || null
+                        : current.expectedEditedAt,
+                expectedMemo:
+                    memoResult.status === 'fulfilled'
+                        ? nextMemo
+                        : current.expectedMemo,
+                latestMemo,
                 saving: false
             }));
         }
@@ -168,10 +217,11 @@ export function useUserDialogMemoState({
         if (!saveSucceeded) {
             toast.add({
                 type: 'error',
-                title:
-                    error instanceof Error
-                        ? error.message
-                        : t('dialog.user.toast.failed_to_save_memo')
+                title: isStaleMemo
+                    ? t('view.settings.integrations.memo_sync.stale_editor')
+                    : error instanceof Error
+                      ? error.message
+                      : t('dialog.user.toast.failed_to_save_memo')
             });
         }
 
@@ -182,7 +232,8 @@ export function useUserDialogMemoState({
             return;
         }
         if (memoResult.status === 'fulfilled') {
-            setMemo(nextMemo);
+            setMemoEntry(memoResult.value);
+            useMemoRevisionStore.getState().invalidate();
         }
         if (Object.keys(savedFields).length > 0) {
             setBaseProfile((currentProfile) =>
@@ -238,6 +289,19 @@ export function useUserDialogMemoState({
                     ...current,
                     note: nextNote.slice(0, 256)
                 }));
+            },
+            onReviewLatest(keepDraft: boolean) {
+                setMemoDialog((current: MemoDialogState) => {
+                    const latestMemo = current.latestMemo;
+                    if (!latestMemo) return current;
+                    return {
+                        ...current,
+                        memo: keepDraft ? current.memo : latestMemo.memo,
+                        expectedEditedAt: latestMemo.editedAt || null,
+                        expectedMemo: latestMemo.memo,
+                        latestMemo: null
+                    };
+                });
             },
             onSave: saveMemoDialog
         }

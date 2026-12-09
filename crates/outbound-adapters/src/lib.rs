@@ -13,6 +13,7 @@ mod community_theme_remote;
 mod config_store;
 mod current_user_mutation_remote;
 mod data_dir_migration;
+pub mod dataset_replica;
 mod favorite_remote_requests;
 mod favorite_store;
 mod file_cache;

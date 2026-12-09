@@ -3,6 +3,7 @@ pub mod background_image;
 pub mod background_mode;
 pub mod chatbox;
 pub mod community_theme;
+pub mod dataset_sync;
 pub mod deep_link;
 pub mod desktop_notification;
 pub mod desktop_widget;

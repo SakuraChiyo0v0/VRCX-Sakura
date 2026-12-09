@@ -28,6 +28,7 @@ vrcx-0-core = { path = "../core" }
 vrcx-0-integrations = { path = "../integrations" }
 vrcx-0-media = { path = "../media" }
 vrcx-0-persistence = { path = "../persistence" }
+vrcx-0-sync-protocol = { path = "../sync-protocol" }
 vrcx-0-platform = { path = "../platform" }
 vrcx-0-vrchat-client = { path = "../vrchat-client" }
 vrcx-0-vrchat-protocol = { path = "../vrchat-protocol" }

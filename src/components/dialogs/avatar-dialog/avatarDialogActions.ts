@@ -1,3 +1,4 @@
+import { isStaleMemoError } from '@/domain/entities/memoEditing';
 import avatarProfileRepository from '@/repositories/avatarProfileRepository';
 import memoPersistenceRepository from '@/repositories/memoPersistenceRepository';
 import {
@@ -310,7 +311,7 @@ export function createAvatarDialogActions({
         applyCurrentAvatarUpdate(nextAvatar);
     }
 
-    async function saveMemo(nextValue: string) {
+    async function saveMemo(nextValue: string, expectedMemo?: string) {
         const targetAvatarId = normalizeEntityId(avatar.id);
         const targetEndpoint = currentEndpoint;
         const revision = memoRevisionRef.current + 1;
@@ -318,7 +319,8 @@ export function createAvatarDialogActions({
         try {
             const nextEntry = await memoPersistenceRepository.saveAvatarMemo({
                 avatarId: targetAvatarId,
-                memo: nextValue
+                memo: nextValue,
+                ...(expectedMemo === undefined ? {} : { expectedMemo })
             });
             if (
                 activeAvatarTargetRef.current.avatarId !== targetAvatarId ||
@@ -351,6 +353,24 @@ export function createAvatarDialogActions({
                 memoRevisionRef.current !== revision
             ) {
                 return;
+            }
+            if (expectedMemo !== undefined) {
+                if (isStaleMemoError(error)) {
+                    const latest = await memoPersistenceRepository
+                        .getAvatarMemo(targetAvatarId)
+                        .catch(() => null);
+                    if (
+                        latest &&
+                        activeAvatarTargetRef.current.avatarId ===
+                            targetAvatarId &&
+                        activeAvatarTargetRef.current.endpoint ===
+                            targetEndpoint &&
+                        memoRevisionRef.current === revision
+                    ) {
+                        setMemo(latest.memo);
+                    }
+                }
+                throw error;
             }
             toast.add({
                 type: 'error',

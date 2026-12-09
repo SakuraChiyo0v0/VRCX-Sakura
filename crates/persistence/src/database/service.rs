@@ -469,6 +469,10 @@ pub fn optimize_database(db: &DatabaseService) -> Result<(), Error> {
 }
 
 impl DatabaseWriteTransaction<'_> {
+    pub(crate) fn sqlite(&self) -> &Connection {
+        &self.tx
+    }
+
     pub(crate) fn execute(
         &self,
         sql: &str,

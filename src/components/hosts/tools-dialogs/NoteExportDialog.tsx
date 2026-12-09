@@ -19,6 +19,7 @@ import { userImage } from '@/services/entityMediaService';
 import { subscribeRuntimeEvent } from '@/services/runtime-event-bridge/subscription';
 import { toast } from '@/services/toastService';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { useModalStore } from '@/state/modalStore';
 import { Alert, AlertAction, AlertDescription } from '@/ui/shadcn/alert';
 import { Button } from '@/ui/shadcn/button';
@@ -89,6 +90,8 @@ export function NoteExportDialog({
     const [progress, setProgress] = useState({ done: 0, total: 0 });
     const [errors, setErrors] = useState('');
     const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
+    const memoRevision = useMemoRevisionStore((state) => state.revision);
+    const activeMemoRevision = useRef(memoRevision);
 
     function toggleSkip(id: string) {
         setSkippedIds((current) => {
@@ -102,7 +105,7 @@ export function NoteExportDialog({
         });
     }
 
-    async function refreshRows() {
+    async function refreshRows(preserveSelection = false) {
         const requestId = refreshRequestRef.current + 1;
         refreshRequestRef.current = requestId;
         setLoading(true);
@@ -112,9 +115,7 @@ export function NoteExportDialog({
             const nextRows: NoteExportRow[] = [];
             for (const userId of getFriendIds(orderedFriendIds)) {
                 const friend = friendsById[userId];
-                const memo = normalizeExportMemo(
-                    memosById.get(userId) || friend?.memo || ''
-                );
+                const memo = normalizeExportMemo(memosById.get(userId) ?? '');
                 const vrchatNote = friend?.note ?? '';
                 if (memo && friend && vrchatNote !== truncateExportMemo(memo)) {
                     nextRows.push({
@@ -132,7 +133,9 @@ export function NoteExportDialog({
                 return;
             }
             setRows(nextRows);
-            setSkippedIds(new Set());
+            if (!preserveSelection) {
+                setSkippedIds(new Set());
+            }
         } catch (error) {
             if (requestId !== refreshRequestRef.current) {
                 return;
@@ -255,6 +258,18 @@ export function NoteExportDialog({
     });
 
     useEffect(() => initializeExportDialog(), [open]);
+
+    const refreshMemosAfterSync = useEffectEvent(() => {
+        void refreshRows(true);
+    });
+    useEffect(() => {
+        if (!open) {
+            activeMemoRevision.current = memoRevision;
+        } else if (!loading && activeMemoRevision.current !== memoRevision) {
+            activeMemoRevision.current = memoRevision;
+            refreshMemosAfterSync();
+        }
+    }, [loading, memoRevision, open]);
 
     async function exportNotes() {
         const sessionId = sessionRef.current;

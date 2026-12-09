@@ -87,11 +87,17 @@ describe('useUserDialogMemoState', () => {
         current = null;
         mocks.getUserMemo.mockResolvedValue({
             userId: 'usr_friend',
-            memo: 'Existing local note'
+            memo: 'Existing local note',
+            editedAt: '2026-12-09T00:00:00Z'
         });
-        mocks.saveUserMemo.mockResolvedValue({
-            userId: 'usr_friend',
-            memo: 'Updated local note'
+        mocks.saveUserMemo.mockImplementation(async ({ memo }) => {
+            const saved = {
+                userId: 'usr_friend',
+                editedAt: '2026-12-09T00:02:00Z',
+                memo
+            };
+            mocks.getUserMemo.mockResolvedValue(saved);
+            return saved;
         });
         mocks.saveUserNote.mockResolvedValue(undefined);
         useFriendRosterStore.setState({
@@ -153,7 +159,9 @@ describe('useUserDialogMemoState', () => {
         });
         expect(mocks.saveUserMemo).toHaveBeenCalledWith({
             userId: 'usr_friend',
-            memo: 'Updated local note'
+            memo: 'Updated local note',
+            expectedEditedAt: '2026-12-09T00:00:00Z',
+            expectedMemo: 'Existing local note'
         });
     });
 
@@ -167,7 +175,9 @@ describe('useUserDialogMemoState', () => {
 
         expect(mocks.saveUserMemo).toHaveBeenCalledWith({
             userId: 'usr_friend',
-            memo: 'Updated local note'
+            memo: 'Updated local note',
+            expectedEditedAt: '2026-12-09T00:00:00Z',
+            expectedMemo: 'Existing local note'
         });
         expect(value().memo).toBe('Updated local note');
         expect(value().memoDialog.open).toBe(true);
@@ -201,6 +211,36 @@ describe('useUserDialogMemoState', () => {
 
         expect(mocks.saveUserNote).toHaveBeenCalledTimes(1);
         expect(mocks.saveUserMemo).toHaveBeenCalledTimes(2);
+        expect(value().memoDialog.open).toBe(false);
+    });
+
+    it('preserves the draft until the user reviews a version saved on another device', async () => {
+        await renderMemoState();
+        editBothNotes();
+        mocks.saveUserMemo.mockRejectedValueOnce({ code: 'memo_sync_stale' });
+        mocks.getUserMemo.mockResolvedValueOnce({
+            userId: 'usr_friend',
+            memo: 'Memo from another device',
+            editedAt: '2026-12-09T00:01:00Z'
+        });
+        await saveNotes();
+
+        expect(value().memoDialog.open).toBe(true);
+        expect(value().memoDialog.memo).toBe('Updated local note');
+        expect(value().memoDialog.latestMemo?.memo).toBe(
+            'Memo from another device'
+        );
+        await saveNotes();
+        expect(mocks.saveUserMemo).toHaveBeenCalledTimes(1);
+
+        act(() => value().memoDialog.onReviewLatest(true));
+        await saveNotes();
+        expect(mocks.saveUserMemo).toHaveBeenLastCalledWith({
+            userId: 'usr_friend',
+            memo: 'Updated local note',
+            expectedEditedAt: '2026-12-09T00:01:00Z',
+            expectedMemo: 'Memo from another device'
+        });
         expect(value().memoDialog.open).toBe(false);
     });
 

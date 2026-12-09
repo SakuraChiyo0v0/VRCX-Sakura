@@ -173,6 +173,11 @@ pub fn init_secrets(key: Option<[u8; 32]>, encrypt_writes: bool) {
     }
 }
 
+/// Seals a device-only credential even if optional profile encryption is disabled.
+pub fn seal_machine_secret(plaintext: &str) -> Option<String> {
+    try_seal_with(SECRETS.get()?.key.as_ref()?, plaintext)
+}
+
 pub fn seal_secret(plaintext: &str) -> String {
     seal_secret_with_status(None, plaintext).stored
 }

@@ -201,3 +201,53 @@ fn memo_count_users_and_list_users_agree_on_an_empty_table() {
     assert_eq!(memo_count_users(&db).unwrap(), 0);
     assert!(memo_list_users(&db).unwrap().is_empty());
 }
+
+#[test]
+fn checked_world_and_avatar_saves_reject_overwriting_remote_text() {
+    let (_dir, db) = test_db("world-avatar-checked");
+    memo_save_world_checked(&db, "wrld_x".into(), "original world".into(), "").unwrap();
+    memo_save_avatar_checked(&db, "avtr_x".into(), "original avatar".into(), "").unwrap();
+    memo_save_world(&db, "wrld_x".into(), "updated world".into()).unwrap();
+    memo_save_avatar(&db, "avtr_x".into(), "updated avatar".into()).unwrap();
+    assert!(matches!(
+        memo_save_world_checked(&db, "wrld_x".into(), "".into(), "original world"),
+        Err(Error::MemoEditConflict)
+    ));
+    assert!(matches!(
+        memo_save_avatar_checked(&db, "avtr_x".into(), "".into(), "original avatar"),
+        Err(Error::MemoEditConflict)
+    ));
+    assert_eq!(
+        memo_get_world(&db, "wrld_x".into()).unwrap().unwrap().memo,
+        "updated world"
+    );
+    assert_eq!(
+        memo_get_avatar(&db, "avtr_x".into()).unwrap().unwrap().memo,
+        "updated avatar"
+    );
+}
+
+#[test]
+fn checked_user_memo_rejects_stale_text_on_the_same_timestamp() {
+    let (_dir, db) = test_db("checked");
+    let opened = memo_save_user(&db, "usr_a".into(), "opened".into()).unwrap();
+    db.execute_non_query(
+        "UPDATE memos SET memo = 'remote' WHERE user_id = 'usr_a'",
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        memo_save_user_checked(
+            &db,
+            "usr_a".into(),
+            "draft".into(),
+            Some(&opened.edited_at),
+            Some("opened")
+        ),
+        Err(Error::MemoEditConflict)
+    ));
+    assert_eq!(
+        memo_get_user(&db, "usr_a".into()).unwrap().unwrap().memo,
+        "remote"
+    );
+}

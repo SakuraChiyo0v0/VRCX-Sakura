@@ -378,8 +378,7 @@ export function WorldDialogContentWorkflow({
                     onHome: () => {
                         worldActions.updateHomeLocation();
                     },
-                    onSaveMemo: (nextMemo: string) =>
-                        worldActions.saveMemo(nextMemo),
+                    onSaveMemo: worldActions.saveMemo,
                     onOpenCache: () => {
                         worldActions.openWorldCacheFolder();
                     },

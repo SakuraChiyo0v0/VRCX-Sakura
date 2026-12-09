@@ -152,7 +152,7 @@ export interface WorldDialogTabCommands {
     onPreviousInstancesChange: Dispatch<SetStateAction<WorldPreviousInstances>>;
     onRefresh: () => void;
     onRefreshScreenshots: () => void;
-    onSaveMemo: (memo: string) => void | Promise<void>;
+    onSaveMemo: (memo: string, expectedMemo: string) => void | Promise<void>;
 }
 
 let lastWorldDialogTab = 'instances';
@@ -188,7 +188,10 @@ type WorldDialogTabbedViewProps = {
         onNewInstance: () => void;
         onNewInstanceSelfInvite: () => void;
         onPublication: (published: boolean) => void;
-        onSaveMemo: (memo: string) => void | Promise<void>;
+        onSaveMemo: (
+            memo: string,
+            expectedMemo: string
+        ) => void | Promise<void>;
         onOpenCache: () => void;
         onDeleteCache: () => void;
         onDeletePersistentData: () => void;

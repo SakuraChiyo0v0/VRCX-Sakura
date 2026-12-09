@@ -13,7 +13,11 @@ use std::time::Duration;
 use vrcx_0_runtime_host_desktop::single_instance::{acquire_or_notify_with_retry, AcquireAttempt};
 
 #[cfg(target_os = "windows")]
-const SINGLE_INSTANCE_MUTEX_NAME: &str = r"Local\VRCX-0.App.SingleInstanceGuard";
+const SINGLE_INSTANCE_MUTEX_NAME: &str = if cfg!(feature = "sakura-build") {
+    r"Local\VRCX-Sakura.App.SingleInstanceGuard"
+} else {
+    r"Local\VRCX-0.App.SingleInstanceGuard"
+};
 #[cfg(target_os = "windows")]
 const SINGLE_INSTANCE_HANDOFF_RETRIES: usize = 15;
 #[cfg(target_os = "windows")]
@@ -22,9 +26,11 @@ const SINGLE_INSTANCE_HANDOFF_INTERVAL: Duration = Duration::from_millis(200);
 // Mirrors tauri-plugin-single-instance 2.x Windows transport so the early guard
 // can still wake the already-running app before Tauri finishes initializing.
 #[cfg(target_os = "windows")]
-const TAURI_SINGLE_INSTANCE_CLASS_NAME: &str = "com.vrcx-0.app-sic";
-#[cfg(target_os = "windows")]
-const TAURI_SINGLE_INSTANCE_WINDOW_NAME: &str = "com.vrcx-0.app-siw";
+const TAURI_APP_IDENTIFIER: &str = if cfg!(feature = "sakura-build") {
+    "com.sakurachiyo.vrcx-sakura"
+} else {
+    "com.vrcx-0.app"
+};
 #[cfg(target_os = "windows")]
 const WMCOPYDATA_SINGLE_INSTANCE_DATA: usize = 1542;
 
@@ -78,8 +84,8 @@ pub(crate) fn try_acquire_or_notify_existing() -> Option<SingleInstanceGuard> {
 
 #[cfg(target_os = "windows")]
 fn notify_tauri_single_instance_window() -> bool {
-    let class_name = encode_wide(TAURI_SINGLE_INSTANCE_CLASS_NAME);
-    let window_name = encode_wide(TAURI_SINGLE_INSTANCE_WINDOW_NAME);
+    let class_name = encode_wide(&format!("{TAURI_APP_IDENTIFIER}-sic"));
+    let window_name = encode_wide(&format!("{TAURI_APP_IDENTIFIER}-siw"));
     let hwnd = unsafe { FindWindowW(class_name.as_ptr(), window_name.as_ptr()) };
     if hwnd.is_null() {
         return false;

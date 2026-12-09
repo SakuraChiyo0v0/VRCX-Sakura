@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use vrcx_0_core::vrchat_ids::{is_avatar_id, is_world_id};
+use vrcx_0_platform::app_paths::APP_DEEP_LINK_SCHEME;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(
@@ -48,7 +49,9 @@ impl PendingDeepLinks {
 
 pub fn parse_deep_link(value: &str) -> Option<DeepLinkAction> {
     let url = url::Url::parse(value.trim()).ok()?;
-    if url.scheme() != "vrcx-0" || url.fragment().is_some() {
+    if (url.scheme() != APP_DEEP_LINK_SCHEME && url.scheme() != "vrcx-0")
+        || url.fragment().is_some()
+    {
         return None;
     }
     if url.host_str() == Some("instance") && url.path() == "/open" {

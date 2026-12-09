@@ -8,6 +8,7 @@ import myAvatarRepository from '@/repositories/myAvatarRepository';
 import { toast } from '@/services/toastService';
 import { replaceBioSymbols } from '@/shared/utils/string';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import {
     Dialog,
     DialogContent,
@@ -116,6 +117,7 @@ export function ExportFriendsListDialog({
     const [csv, setCsv] = useState('');
     const [json, setJson] = useState('');
     const [format, setFormat] = useState<'csv' | 'json'>('csv');
+    const memoRevision = useMemoRevisionStore((state) => state.revision);
 
     useEffect(() => {
         if (!open) {
@@ -131,9 +133,10 @@ export function ExportFriendsListDialog({
                 const friendsList = [];
                 for (const userId of getFriendIds(orderedFriendIds)) {
                     const friend = friendsById[userId];
-                    const memo = String(
-                        memosById.get(userId) || friend?.memo || ''
-                    ).replace(/\n/g, ' ');
+                    const memo = String(memosById.get(userId) ?? '').replace(
+                        /\n/g,
+                        ' '
+                    );
                     lines.push(
                         `${csvEscape(userId)},${csvEscape(friend?.displayName || friend?.name || '')},${csvEscape(memo)}`
                     );
@@ -156,7 +159,7 @@ export function ExportFriendsListDialog({
         return () => {
             active = false;
         };
-    }, [friendsById, open, orderedFriendIds, t]);
+    }, [friendsById, memoRevision, open, orderedFriendIds, t]);
 
     return (
         <Dialog

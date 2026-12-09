@@ -11,6 +11,7 @@ import { userImage } from '@/services/entityMediaService';
 import { subscribeRecentActions } from '@/services/recentActionService';
 import { recordToolOpen } from '@/services/telemetry/telemetryToolUsage';
 import { dialogTargetKey } from '@/services/userDialogSessionCacheService';
+import { appDisplayName } from '@/shared/constants/appBrand';
 import { isRecord } from '@/shared/utils/record';
 import { useDialogStore } from '@/state/dialogStore';
 import { useFriendLocationTimeStore } from '@/state/friendLocationTimeStore';
@@ -368,7 +369,7 @@ export function UserDialogContent({
                 title={t('dialog.user.error.user_profile_unavailable')}
                 description={
                     detail ||
-                    'VRCX-0 could not resolve a user snapshot for this dialog.'
+                    `${appDisplayName} could not resolve a user snapshot for this dialog.`
                 }
             />
         );

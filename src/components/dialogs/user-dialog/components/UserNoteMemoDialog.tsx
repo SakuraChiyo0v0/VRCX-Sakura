@@ -22,11 +22,13 @@ export type UserNoteMemoDialogProps = {
     targetLabel: string;
     note: string;
     memo: string;
+    latestMemo?: string | null;
     saving: boolean;
     onOpenChange: (open: boolean) => void;
     onNoteChange: (note: string) => void;
     onMemoChange: (memo: string) => void;
     onCancel: () => void;
+    onReviewLatest?: (keepDraft: boolean) => void;
     onSave: () => void;
 };
 
@@ -35,11 +37,13 @@ export function UserNoteMemoDialog({
     targetLabel,
     note,
     memo,
+    latestMemo = null,
     saving,
     onOpenChange,
     onNoteChange,
     onMemoChange,
     onCancel,
+    onReviewLatest,
     onSave
 }: UserNoteMemoDialogProps) {
     const { t } = useTranslation();
@@ -89,6 +93,43 @@ export function UserNoteMemoDialog({
                         />
                     </Field>
                 </FieldGroup>
+                {latestMemo !== null && onReviewLatest ? (
+                    <div className="bg-muted/45 space-y-2 rounded-lg p-3">
+                        <p className="text-sm font-medium">
+                            {t(
+                                'view.settings.integrations.memo_sync.latest_memo'
+                            )}
+                        </p>
+                        <p className="max-h-40 overflow-auto text-sm break-words whitespace-pre-wrap">
+                            {latestMemo ||
+                                t(
+                                    'view.settings.integrations.memo_sync.deleted'
+                                )}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => onReviewLatest(true)}
+                            >
+                                {t(
+                                    'view.settings.integrations.memo_sync.keep_editing'
+                                )}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => onReviewLatest(false)}
+                            >
+                                {t(
+                                    'view.settings.integrations.memo_sync.use_latest'
+                                )}
+                            </Button>
+                        </div>
+                    </div>
+                ) : null}
                 <DialogFooter>
                     <Button
                         type="button"
@@ -98,7 +139,11 @@ export function UserNoteMemoDialog({
                     >
                         {t('common.actions.cancel')}
                     </Button>
-                    <Button type="button" disabled={saving} onClick={onSave}>
+                    <Button
+                        type="button"
+                        disabled={saving || latestMemo !== null}
+                        onClick={onSave}
+                    >
                         {t('common.actions.save')}
                     </Button>
                 </DialogFooter>
