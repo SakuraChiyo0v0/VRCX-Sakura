@@ -550,6 +550,40 @@
             "unknown": "バックアップの復元中に予期しないエラーが発生しました。"
         }
     },
+    "speed_test": {
+        "title": "ダウンロード速度測定",
+        "description": "実際のワールドとアバターのリソースを使って現在のダウンロード速度を測定し、評価を表示します。",
+        "start": "測定開始",
+        "stop": "停止",
+        "retry": "もう一度測定",
+        "done": "測定完了",
+        "idle": "未測定",
+        "running": "測定中…",
+        "stopped": "停止しました",
+        "target": "測定ファイル：{name}",
+        "world": "ワールド",
+        "avatar": "アバター",
+        "preparing": "測定ファイルを準備中…",
+        "target_unnamed": "名称未設定",
+        "no_target_hint": "VRChat にログインしていることを確認してから、このページを開き直してください。アバターの測定には自分で公開したアバターを使用します。ない場合はワールドの結果を参考にしてください。",
+        "change_target": "別のリソースを使用",
+        "live_speed": "現在の速度",
+        "average_speed": "平均速度",
+        "peak_speed": "最大速度",
+        "first_byte": "初回バイトまでの時間",
+        "downloaded": "ダウンロード量",
+        "verdict_title": "評価",
+        "verdict_excellent": "とても速く、大きいワールドやアバターもすばやく読み込めます。",
+        "verdict_good": "良好で、ほとんどのワールドやアバターを許容できる時間で読み込めます。",
+        "verdict_fair": "普通です。小さいアバターは問題ありませんが、大きいワールドは時間がかかります。",
+        "verdict_poor": "遅めです。ワールドへの参加やアバターの切り替えに時間がかかります。アクセラレーターの使用やノードの変更を検討してください。",
+        "verdict_bad": "とても遅く、ダウンロードに長い時間がかかります。アクセラレーターの使用やネットワークの変更を検討してください。",
+        "verdict_unknown": "ダウンロード量が少なすぎて評価できません。別のリソースで試してください。",
+        "overall_title": "総合評価",
+        "overall_pending": "測定が完了すると総合評価が表示されます。",
+        "error": "測定に失敗しました：{message}",
+        "note": "ダウンロードのみを測定し、アップロードは行いません。各項目は実際のリソースを最大 {size}、最長 {seconds} 秒ダウンロードします。結果はこの PC から VRChat のリソースサーバーへの現在の速度を示します。ゲーム内の実際の速度は、アクセラレーターやノード、その時のネットワーク状況にも影響されます。"
+    },
     "offline_record": {
         "header": "セルフホストレコーダー（試験的）",
         "tools_description": "VRCX-0 を閉じている間もフィードを記録",
@@ -2655,7 +2689,9 @@
                 "moderation_reports": "通報履歴",
                 "moderation_reports_description": "送信した通報を確認する",
                 "purchase_history": "購入履歴",
-                "purchase_history_description": "購入したアイテムとクレジットの履歴を確認する"
+                "purchase_history_description": "購入したアイテムとクレジットの履歴を確認する",
+                "speed_test": "ダウンロード速度測定",
+                "speed_test_description": "ワールドとアバターのダウンロード速度を測定します"
             },
             "success": {
                 "media_item_deleted": "メディア項目を削除しました",

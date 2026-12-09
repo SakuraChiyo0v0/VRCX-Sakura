@@ -1353,6 +1353,10 @@ defineCard(
             labelKey: 'view.settings.integrations.dataset_sync.backups',
             descriptionKey:
                 'view.settings.integrations.dataset_sync.backups_description'
+        },
+        {
+            key: 'local-backups',
+            labelKey: 'view.settings.integrations.dataset_sync.local_backups'
         }
     ]
 );

@@ -550,6 +550,40 @@
             "unknown": "還原備份時發生未預期的錯誤。"
         }
     },
+    "speed_test": {
+        "title": "下載測速",
+        "description": "分別用一個真實的世界資源和一個模型資源測試目前網路的下載速度，並給出評估。",
+        "start": "開始測速",
+        "stop": "停止",
+        "retry": "重新測速",
+        "done": "測速完成",
+        "idle": "尚未測速",
+        "running": "測速中…",
+        "stopped": "已停止",
+        "target": "測速檔案：{name}",
+        "world": "世界",
+        "avatar": "模型",
+        "preparing": "正在準備測速資源…",
+        "target_unnamed": "未命名",
+        "no_target_hint": "請確認已登入 VRChat 後重新進入本頁。模型測速使用你自己上傳的公開模型；如果沒有，可以參考世界的測速結果。",
+        "change_target": "換一個資源",
+        "live_speed": "即時速度",
+        "average_speed": "平均速度",
+        "peak_speed": "峰值速度",
+        "first_byte": "首位元組延遲",
+        "downloaded": "已下載",
+        "verdict_title": "評估結果",
+        "verdict_excellent": "很快，大型世界和模型都能較快載入。",
+        "verdict_good": "良好，多數世界和模型都能在可接受的時間內載入。",
+        "verdict_fair": "一般，小型模型沒問題，大型世界需要等待較長時間。",
+        "verdict_poor": "較慢，進世界和換模型都要等很久，建議開啟加速器或更換節點。",
+        "verdict_bad": "很慢，下載會非常耗時，建議開啟加速器或更換網路。",
+        "verdict_unknown": "下載的資料太少，無法給出可靠評估，請換一個資源重試。",
+        "overall_title": "綜合評估",
+        "overall_pending": "完成測速後給出綜合評估。",
+        "error": "測速失敗：{message}",
+        "note": "只測試下載，不上傳。每項最多下載 {size} 的真實資源，最長 {seconds} 秒。結果反映本機目前線路到 VRChat 資源伺服器的速度；遊戲內的實際速度還會受到加速器、節點和當時網路狀況的影響。"
+    },
     "offline_record": {
         "header": "自架記錄端（實驗性）",
         "tools_description": "關閉 VRCX-0 時繼續記錄動態",
@@ -2662,7 +2696,9 @@
                 "moderation_reports": "我的檢舉",
                 "moderation_reports_description": "查看你提交過的檢舉",
                 "purchase_history": "購買紀錄",
-                "purchase_history_description": "查看購買過的商品與 VRChat 點數收支"
+                "purchase_history_description": "查看購買過的商品與 VRChat 點數收支",
+                "speed_test": "下載測速",
+                "speed_test_description": "測試目前網路下載世界和模型的速度"
             },
             "success": {
                 "media_item_deleted": "媒體項目已刪除",

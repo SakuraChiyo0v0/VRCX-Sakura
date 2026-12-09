@@ -550,6 +550,40 @@
             "unknown": "恢复备份时发生意外错误。"
         }
     },
+    "speed_test": {
+        "title": "下载测速",
+        "description": "分别用一个真实的世界资源和一个模型资源测试当前网络的下载速度，并给出评估。",
+        "start": "开始测速",
+        "stop": "停止",
+        "retry": "重新测速",
+        "done": "测速完成",
+        "idle": "尚未测速",
+        "running": "测速中…",
+        "stopped": "已停止",
+        "target": "测速文件：{name}",
+        "world": "世界",
+        "avatar": "模型",
+        "preparing": "正在准备测速资源…",
+        "target_unnamed": "未命名",
+        "no_target_hint": "请确认已登录 VRChat 后重新进入本页。模型测速使用你自己上传的公开模型；如果没有，可以参考世界的测速结果。",
+        "change_target": "换一个资源",
+        "live_speed": "实时速度",
+        "average_speed": "平均速度",
+        "peak_speed": "峰值速度",
+        "first_byte": "首字节延迟",
+        "downloaded": "已下载",
+        "verdict_title": "评估结果",
+        "verdict_excellent": "很快，大型世界和模型都能较快加载。",
+        "verdict_good": "良好，多数世界和模型都能在可接受的时间内加载。",
+        "verdict_fair": "一般，小型模型没问题，大型世界需要等待较长时间。",
+        "verdict_poor": "较慢，进世界和换模型都要等很久，建议开启加速器或更换节点。",
+        "verdict_bad": "很慢，下载会非常耗时，建议开启加速器或更换网络。",
+        "verdict_unknown": "下载的数据太少，无法给出可靠评估，请换一个资源重试。",
+        "overall_title": "综合评估",
+        "overall_pending": "完成测速后给出综合评估。",
+        "error": "测速失败：{message}",
+        "note": "只测试下载，不上传。每项最多下载 {size} 的真实资源，最长 {seconds} 秒。结果反映本机当前线路到 VRChat 资源服务器的速度；游戏内的实际速度还会受到加速器、节点和当时网络状况的影响。"
+    },
     "offline_record": {
         "header": "自建记录端（实验性）",
         "tools_description": "关闭 VRCX-0 时继续记录好友动态",
@@ -2662,7 +2696,9 @@
                 "moderation_reports": "我的举报",
                 "moderation_reports_description": "查看你提交过的举报",
                 "purchase_history": "购买记录",
-                "purchase_history_description": "查看购买过的商品和 VRChat 点数收支"
+                "purchase_history_description": "查看购买过的商品和 VRChat 点数收支",
+                "speed_test": "下载测速",
+                "speed_test_description": "测试当前网络下载世界和模型的速度"
             },
             "success": {
                 "media_item_deleted": "已删除媒体项目",

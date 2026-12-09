@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -11,7 +12,19 @@ use vrcx_0_contracts::{
     WebExecuteRequest,
 };
 
-use crate::Result;
+use crate::{Error, Result};
+
+/// 一次测速下载的汇总结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DownloadSpeedTransferMetrics {
+    pub status: u16,
+    pub time_to_first_byte: Option<Duration>,
+    /// 自发起请求到下载结束的总耗时。
+    pub total_elapsed: Duration,
+    pub bytes: u64,
+    /// 目标文件是否已全部下载完。
+    pub exhausted: bool,
+}
 
 #[async_trait]
 pub trait WebClientPort: Send + Sync {
@@ -44,6 +57,20 @@ pub trait WebClientPort: Send + Sync {
         scope: ExternalApiScope,
         max_response_bytes: usize,
     ) -> Result<ExternalApiExecuteResponse>;
+    /// 流式下载并统计字节，供下载测速使用；不实现测速的替身沿用默认返回。
+    async fn measure_download_speed(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        max_duration: Duration,
+        is_cancelled: &(dyn Fn() -> bool + Send + Sync),
+        on_sample: &mut (dyn FnMut(Duration, u64) + Send),
+    ) -> Result<DownloadSpeedTransferMetrics> {
+        let _ = (url, max_bytes, max_duration, is_cancelled, on_sample);
+        Err(Error::Custom(
+            "Download speed measurement is not supported by this web client.".into(),
+        ))
+    }
 }
 
 pub struct WebClient {
@@ -106,6 +133,19 @@ impl WebClient {
 
     pub async fn execute(&self, request: WebExecuteRequest) -> Result<(i32, String)> {
         self.inner.execute(request).await
+    }
+
+    pub async fn measure_download_speed(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        max_duration: Duration,
+        is_cancelled: &(dyn Fn() -> bool + Send + Sync),
+        on_sample: &mut (dyn FnMut(Duration, u64) + Send),
+    ) -> Result<DownloadSpeedTransferMetrics> {
+        self.inner
+            .measure_download_speed(url, max_bytes, max_duration, is_cancelled, on_sample)
+            .await
     }
 
     pub async fn execute_external(

@@ -58,6 +58,14 @@ export function DatasetSyncSettingsGroup() {
     const connected = Boolean(status?.target) && phase !== 'unconfigured';
     const pending = status?.pending ?? 0;
     const conflicts = status?.conflicts ?? 0;
+    const lastError =
+        status?.lastError ??
+        (query.isError
+            ? userFacingErrorMessage(
+                  query.error,
+                  t(`${scope}.operation_failed`)
+              )
+            : null);
     const lastSuccess = status?.lastSuccessAt
         ? formatDateTimeWithPreferences(
               status.lastSuccessAt,
@@ -179,11 +187,18 @@ export function DatasetSyncSettingsGroup() {
             </Field>
             <Field
                 settingId="integrations.dataset-sync.status"
-                label={t(`${scope}.status_label`)}
+                label={
+                    <span className="flex flex-wrap items-center gap-2">
+                        {t(`${scope}.status_label`)}
+                        <Badge variant="secondary" aria-live="polite">
+                            {t(`${scope}.status.${phase}`)}
+                        </Badge>
+                    </span>
+                }
                 description={
-                    status && (connected || pending > 0 || conflicts > 0) ? (
+                    status || lastError ? (
                         <span className="flex flex-col gap-1">
-                            {connected ? (
+                            {connected && status ? (
                                 <span>
                                     {t(`${scope}.synced_records`, {
                                         count: status.syncedRecords
@@ -215,17 +230,16 @@ export function DatasetSyncSettingsGroup() {
                                         : null}
                                 </span>
                             ) : null}
+                            {lastError ? (
+                                <span className="text-destructive break-words">
+                                    {lastError}
+                                </span>
+                            ) : null}
                         </span>
                     ) : undefined
                 }
             >
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Badge
-                        aria-live="polite"
-                        variant={phase === 'error' ? 'destructive' : 'outline'}
-                    >
-                        {t(`${scope}.status.${phase}`)}
-                    </Badge>
                     {connected ? (
                         <>
                             <Button
@@ -264,24 +278,19 @@ export function DatasetSyncSettingsGroup() {
                     ) : null}
                 </div>
             </Field>
-            {status?.lastError || query.isError ? (
-                <p
-                    role="status"
-                    className="text-muted-foreground px-2 pb-2 text-sm break-words"
+            {conflicts > 0 ? (
+                <Field
+                    label={t(`${scope}.conflicts_title`)}
+                    description={t(`${scope}.conflicts_description`)}
+                    className="lg:grid-cols-1"
+                    controlClassName="lg:justify-start"
                 >
-                    {status?.lastError ||
-                        userFacingErrorMessage(
-                            query.error,
-                            t(`${scope}.operation_failed`)
-                        )}
-                </p>
-            ) : null}
-            {(status?.conflicts ?? 0) > 0 ? (
-                <DatasetSyncConflicts
-                    busy={busy || !connected}
-                    onStatus={setStatus}
-                    run={run}
-                />
+                    <DatasetSyncConflicts
+                        busy={busy || !connected}
+                        onStatus={setStatus}
+                        run={run}
+                    />
+                </Field>
             ) : null}
             <Field
                 settingId="integrations.dataset-sync.backups"
@@ -289,18 +298,6 @@ export function DatasetSyncSettingsGroup() {
                 description={t(`${scope}.backups_description`)}
             >
                 <div className="flex flex-wrap justify-end gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                            useRuntimeStore
-                                .getState()
-                                .setSystemHostOpen('profileBackupOpen', true)
-                        }
-                    >
-                        {t(`${scope}.local_backups`)}
-                    </Button>
                     <Button
                         type="button"
                         variant="outline"
@@ -328,6 +325,25 @@ export function DatasetSyncSettingsGroup() {
                         onClick={() => setDialog('backups')}
                     >
                         {t(`${scope}.cloud_backups`)}
+                    </Button>
+                </div>
+            </Field>
+            <Field
+                settingId="integrations.dataset-sync.local-backups"
+                label={t(`${scope}.local_backups`)}
+            >
+                <div className="flex justify-end">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                            useRuntimeStore
+                                .getState()
+                                .setSystemHostOpen('profileBackupOpen', true)
+                        }
+                    >
+                        {t('common.actions.open')}
                     </Button>
                 </div>
             </Field>

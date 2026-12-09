@@ -266,6 +266,15 @@ export const protectedRoutes: AppRouteDefinition[] = [
         )
     },
     {
+        path: '/tools/speed-test',
+        titleKey: 'speed_test.title',
+        descriptionKey: 'speed_test.description',
+        element: lazyRouteElement(
+            () => import('@/features/speed-test/SpeedTestPage'),
+            'SpeedTestPage'
+        )
+    },
+    {
         path: '/tools',
         titleKey: 'app.routes.tools',
         descriptionKey: 'app.routes.tools_landing_route_and_folder_shortcuts',

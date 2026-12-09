@@ -416,6 +416,40 @@
             "unknown": "Une erreur inattendue s’est produite lors de la restauration de la sauvegarde."
         }
     },
+    "speed_test": {
+        "title": "Test de vitesse de téléchargement",
+        "description": "Mesure la vitesse de téléchargement actuelle avec un monde et un avatar réels, puis affiche une évaluation.",
+        "start": "Lancer le test",
+        "stop": "Arrêter",
+        "retry": "Tester à nouveau",
+        "done": "Terminé",
+        "idle": "Pas encore testé",
+        "running": "Test en cours…",
+        "stopped": "Arrêté",
+        "target": "Fichier de test : {name}",
+        "world": "Monde",
+        "avatar": "Avatar",
+        "preparing": "Préparation des fichiers de test…",
+        "target_unnamed": "Sans nom",
+        "no_target_hint": "Assure-toi d'être connecté à VRChat, puis rouvre cette page. Le test des avatars utilise tes propres avatars publics ; si tu n'en as pas, reporte-toi au résultat du monde.",
+        "change_target": "Utiliser un autre fichier",
+        "live_speed": "Vitesse actuelle",
+        "average_speed": "Vitesse moyenne",
+        "peak_speed": "Vitesse maximale",
+        "first_byte": "Temps jusqu’au premier octet",
+        "downloaded": "Téléchargé",
+        "verdict_title": "Évaluation",
+        "verdict_excellent": "Très rapide. Les grands mondes et avatars se chargent rapidement.",
+        "verdict_good": "Bonne. La plupart des mondes et avatars se chargent en un temps acceptable.",
+        "verdict_fair": "Moyenne. Les petits avatars ne posent pas de problème, mais les grands mondes prennent du temps.",
+        "verdict_poor": "Lente. Entrer dans les mondes et changer d’avatar prennent beaucoup de temps. Pense à utiliser un accélérateur ou un autre nœud.",
+        "verdict_bad": "Très lente. Les téléchargements sont très longs. Pense à utiliser un accélérateur ou un autre réseau.",
+        "verdict_unknown": "Trop peu de données ont été téléchargées pour une évaluation fiable. Essaie avec un autre fichier.",
+        "overall_title": "Évaluation globale",
+        "overall_pending": "L’évaluation globale apparaît lorsqu’un test est terminé.",
+        "error": "Le test de vitesse a échoué : {message}",
+        "note": "Seul le téléchargement est mesuré, jamais l’envoi. Chaque test télécharge au maximum {size} d’une ressource réelle pendant au maximum {seconds} secondes. Le résultat reflète la connexion actuelle de ce PC aux serveurs de ressources de VRChat. La vitesse en jeu dépend aussi des accélérateurs, des nœuds et de l’état du réseau à ce moment-là."
+    },
     "offline_record": {
         "header": "Self-hosted Recorder (experimental)",
         "tools_description": "Keep recording your Feed while VRCX-0 is closed",
@@ -2458,7 +2492,9 @@
                 "moderation_reports": "Mes signalements",
                 "moderation_reports_description": "Afficher les signalements effectués",
                 "purchase_history": "Historique des achats",
-                "purchase_history_description": "Afficher les articles que vous avez achetés et l'activité de vos crédits VRChat"
+                "purchase_history_description": "Afficher les articles que vous avez achetés et l'activité de vos crédits VRChat",
+                "speed_test": "Test de vitesse de téléchargement",
+                "speed_test_description": "Teste ta vitesse de téléchargement pour les mondes et les avatars"
             },
             "success": {
                 "media_item_deleted": "Élément multimédia supprimé",

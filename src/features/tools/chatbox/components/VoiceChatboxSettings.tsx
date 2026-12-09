@@ -1,347 +1,358 @@
-import { useQuery } from '@tanstack/react-query';
 import { RefreshCwIcon } from 'lucide-react';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
     commands,
+    type VoiceDevice,
     type VoiceKeyUpdate,
     type VoiceLanguage,
-    type VoiceSettings,
-    type VoiceSnapshot
+    type VoiceSettings
 } from '@/platform/tauri/bindings';
+import { toast } from '@/services/toastService';
+import { HintTooltip } from '@/ui/hint-tooltip';
+import { SecretInput } from '@/ui/secret-input';
 import { Button } from '@/ui/shadcn/button';
+import { Field, FieldContent, FieldLabel, FieldTitle } from '@/ui/shadcn/field';
 import { Input } from '@/ui/shadcn/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue
+} from '@/ui/shadcn/select';
 import { Switch } from '@/ui/shadcn/switch';
+
+import { useSyncedDraft } from '../useSyncedDraft';
 
 const scope = 'view.tools.chatbox.voice';
 const languages = ['chinese', 'japanese', 'english'] as const;
-const selectClass =
-    'border-input bg-background focus-visible:ring-ring h-8 w-full min-w-0 rounded-lg border px-2 text-sm focus-visible:ring-2 focus-visible:outline-none';
+const defaultDevice = 'default';
+const controlClassName = 'flex w-44 shrink-0 items-center gap-1 sm:w-56';
 
 export function voiceErrorLabel(error: unknown) {
-    const code =
-        typeof error === 'string' && /^[a-z_]+$/.test(error)
-            ? error
-            : 'request_failed';
+    const code = typeof error === 'string' ? error : 'service_unavailable';
     return `${scope}.issue.${code}`;
 }
 
-function Field({ name, children }: { name: string; children: ReactNode }) {
-    return (
-        <label className="grid min-w-0 gap-1.5 text-sm font-medium">
-            {name}
-            {children}
-        </label>
-    );
-}
-
-function Toggle({
-    checked,
-    onChange,
+function Row({
+    controlId,
+    label,
     children
 }: {
-    checked: boolean;
-    onChange(checked: boolean): void;
+    controlId: string;
+    label: string;
     children: ReactNode;
 }) {
     return (
-        <label className="flex items-center justify-between gap-3 text-sm">
+        <Field orientation="horizontal" className="gap-3">
+            <FieldContent>
+                <FieldLabel htmlFor={controlId}>{label}</FieldLabel>
+            </FieldContent>
             {children}
-            <Switch checked={checked} onCheckedChange={onChange} />
-        </label>
+        </Field>
+    );
+}
+
+function CommitInput({
+    id,
+    value,
+    maxLength,
+    disabled,
+    placeholder,
+    onCommit
+}: {
+    id: string;
+    value: string | undefined;
+    maxLength: number;
+    disabled: boolean;
+    placeholder?: string;
+    onCommit(value: string): void;
+}) {
+    const [text, setText] = useSyncedDraft(value ?? '');
+
+    return (
+        <Input
+            id={id}
+            className="w-full"
+            value={text}
+            maxLength={maxLength}
+            disabled={disabled}
+            placeholder={placeholder}
+            spellCheck={false}
+            onChange={(event) => setText(event.target.value)}
+            onBlur={() => {
+                const next = text.trim();
+                if (next !== (value ?? '')) {
+                    onCommit(next);
+                }
+            }}
+        />
     );
 }
 
 export function VoiceChatboxSettings({
-    snapshot,
-    open,
-    enableRequested,
+    settings,
+    hasApiKey,
     busy,
-    onSave,
-    onCancelEnable
+    onSave
 }: {
-    snapshot: VoiceSnapshot;
-    open: boolean;
-    enableRequested: boolean;
+    settings: VoiceSettings;
+    hasApiKey: boolean;
     busy: boolean;
-    onSave(settings: VoiceSettings, key: VoiceKeyUpdate): Promise<boolean>;
-    onCancelEnable(): void;
+    onSave(settings: VoiceSettings, key?: VoiceKeyUpdate): Promise<boolean>;
 }) {
     const { t } = useTranslation();
-    const deviceStatusId = useId();
-    const devices = useQuery({
-        queryKey: ['voice-chatbox', 'devices'],
-        queryFn: commands.appVoiceChatboxDevices,
-        enabled: open,
-        retry: false,
-        refetchOnWindowFocus: false,
-        gcTime: 0
-    });
-    const [draft, setDraft] = useState<Partial<VoiceSettings>>({});
+    const [devices, setDevices] = useState<VoiceDevice[]>([]);
     const [keyValue, setKeyValue] = useState('');
-    const [removeKey, setRemoveKey] = useState(false);
-    const settings = { ...snapshot.settings, ...draft };
-    const selected = settings.deviceId;
-    const inputs = devices.data ?? [];
-    const missingSelection =
-        selected && !inputs.some((device) => device.id === selected);
+    const prefix = useId();
+    const id = (name: string) => `${prefix}-${name}`;
     const label = (name: string) => t(`${scope}.${name}`);
 
-    function update(patch: Partial<VoiceSettings>) {
-        setDraft((previous) => ({ ...previous, ...patch }));
+    const selected = settings.deviceId;
+    const showSelected = Boolean(
+        selected && !devices.some((device) => device.id === selected)
+    );
+    const deviceLabel =
+        devices.find((device) => device.id === selected)?.name ??
+        (selected ? label('saved_device') : label('default_device'));
+    const translate = settings.translate ?? false;
+
+    function commit(next: Partial<VoiceSettings>, key?: VoiceKeyUpdate) {
+        void onSave({ ...settings, ...next }, key);
     }
 
-    async function submit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
+    async function refreshDevices() {
+        try {
+            setDevices(await commands.appVoiceChatboxDevices());
+        } catch (error) {
+            toast.add({ type: 'error', title: t(voiceErrorLabel(error)) });
+        }
+    }
+
+    async function saveKey() {
         const value = keyValue.trim();
-        if (enableRequested && !value) return;
-        const key: VoiceKeyUpdate = removeKey
-            ? { type: 'remove' }
-            : value
-              ? { type: 'replace', value }
-              : { type: 'keep' };
-        if (
-            await onSave(
-                {
-                    ...settings,
-                    enabled: !removeKey && (enableRequested || settings.enabled)
-                },
-                key
-            )
-        ) {
+        if (!value) return;
+        if (await onSave(settings, { type: 'replace', value })) {
             setKeyValue('');
-            setRemoveKey(false);
-            setDraft({});
         }
     }
 
     return (
-        <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => void submit(event)}
-        >
-            <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-                <div className="flex flex-col gap-1.5">
-                    <div className="flex items-end gap-2">
-                        <div className="min-w-0 flex-1">
-                            <Field name={label('microphone')}>
-                                <select
-                                    className={selectClass}
-                                    aria-describedby={deviceStatusId}
-                                    value={selected ?? ''}
-                                    onChange={(event) =>
-                                        update({
-                                            deviceId: event.target.value || null
-                                        })
-                                    }
-                                >
-                                    <option value="">
-                                        {label('default_device')}
-                                    </option>
-                                    {missingSelection && (
-                                        <option value={selected}>
-                                            {label('saved_device')}
-                                        </option>
-                                    )}
-                                    {inputs.map((device, index) => (
-                                        <option
-                                            key={device.id}
-                                            value={device.id}
-                                        >
-                                            {device.name ||
-                                                t(`${scope}.unnamed_device`, {
-                                                    number: index + 1
-                                                })}
-                                        </option>
-                                    ))}
-                                </select>
-                            </Field>
-                        </div>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={devices.isFetching}
-                            onClick={() => void devices.refetch()}
-                        >
-                            <RefreshCwIcon aria-hidden="true" />
-                            {label('refresh_devices')}
-                        </Button>
-                    </div>
-                    <p
-                        className="text-muted-foreground text-xs"
-                        id={deviceStatusId}
-                        role="status"
-                    >
-                        {devices.isFetching
-                            ? label('loading_devices')
-                            : devices.isError
-                              ? label('device_read_failed')
-                              : inputs.length === 0
-                                ? label('no_devices')
-                                : missingSelection
-                                  ? label('selected_missing')
-                                  : t(`${scope}.device_count`, {
-                                        count: inputs.length
-                                    })}
-                    </p>
-                </div>
-                <Field name={label('shortcut')}>
-                    <Input
-                        value={settings.shortcut}
-                        maxLength={64}
-                        placeholder="Ctrl+Shift+F9"
-                        onChange={(event) =>
-                            update({ shortcut: event.target.value })
-                        }
-                        required
-                    />
-                </Field>
-                <Field name={label('source_language')}>
-                    <select
-                        className={selectClass}
-                        value={settings.sourceLanguage}
-                        onChange={(event) =>
-                            update({
-                                sourceLanguage: event.target
-                                    .value as VoiceLanguage
+        <>
+            <Row controlId={id('microphone')} label={label('microphone')}>
+                <div className={controlClassName}>
+                    <Select
+                        items={[
+                            {
+                                label: label('default_device'),
+                                value: defaultDevice
+                            },
+                            ...(showSelected && selected
+                                ? [
+                                      {
+                                          label: label('saved_device'),
+                                          value: selected
+                                      }
+                                  ]
+                                : []),
+                            ...devices.map((device) => ({
+                                label: device.name,
+                                value: device.id
+                            }))
+                        ]}
+                        value={selected ?? defaultDevice}
+                        disabled={busy}
+                        onValueChange={(value) =>
+                            commit({
+                                deviceId: value === defaultDevice ? null : value
                             })
                         }
                     >
-                        {(['auto', ...languages] as const).map((language) => (
-                            <option key={language} value={language}>
-                                {label(`language.${language}`)}
-                            </option>
-                        ))}
-                    </select>
-                </Field>
-                <Toggle
-                    checked={settings.translate ?? false}
-                    onChange={(translate) => update({ translate })}
-                >
-                    {label('translate')}
-                </Toggle>
-                {settings.translate && (
-                    <Field name={label('target_language')}>
-                        <select
-                            className={selectClass}
-                            value={settings.targetLanguage}
-                            onChange={(event) =>
-                                update({
-                                    targetLanguage: event.target
-                                        .value as VoiceLanguage
-                                })
-                            }
+                        <SelectTrigger
+                            id={id('microphone')}
+                            className="min-w-0 flex-1"
                         >
-                            {languages.map((language) => (
-                                <option key={language} value={language}>
-                                    {label(`language.${language}`)}
-                                </option>
+                            <SelectValue>{deviceLabel}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={defaultDevice}>
+                                {label('default_device')}
+                            </SelectItem>
+                            {showSelected && selected ? (
+                                <SelectItem value={selected}>
+                                    {label('saved_device')}
+                                </SelectItem>
+                            ) : null}
+                            {devices.map((device) => (
+                                <SelectItem key={device.id} value={device.id}>
+                                    {device.name}
+                                </SelectItem>
                             ))}
-                        </select>
-                    </Field>
-                )}
-                <Toggle
-                    checked={settings.autoSend ?? false}
-                    onChange={(autoSend) => update({ autoSend })}
-                >
-                    {label('auto_send')}
-                </Toggle>
-                <details
-                    key={snapshot.hasApiKey ? 'configured' : 'setup'}
-                    open={!snapshot.hasApiKey || enableRequested || undefined}
-                    className="border-stroke-subtle space-y-2 border-t pt-3"
-                >
-                    <summary className="cursor-pointer text-sm font-medium">
-                        {label('provider')}
-                    </summary>
-                    <p className="text-muted-foreground text-xs">
-                        {label('cloud_usage')}
-                    </p>
-                    <Field name={label('api_key')}>
-                        <Input
-                            type="password"
-                            autoComplete="off"
-                            maxLength={512}
-                            value={keyValue}
-                            placeholder={
-                                snapshot.hasApiKey
-                                    ? label('key_saved')
-                                    : undefined
-                            }
-                            disabled={removeKey}
-                            required={enableRequested}
-                            onChange={(event) =>
-                                setKeyValue(event.target.value)
-                            }
-                        />
-                    </Field>
-                    {snapshot.hasApiKey && !enableRequested && (
-                        <Toggle
-                            checked={removeKey}
-                            onChange={(remove) => {
-                                setRemoveKey(remove);
-                                if (remove) setKeyValue('');
-                            }}
+                        </SelectContent>
+                    </Select>
+                    <HintTooltip label={label('refresh_devices')}>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={label('refresh_devices')}
+                            disabled={busy}
+                            onClick={() => void refreshDevices()}
                         >
-                            {label('remove_key')}
-                        </Toggle>
-                    )}
-                    <Field name={label('speech_model')}>
-                        <Input
-                            value={settings.speechModel}
-                            maxLength={128}
-                            onChange={(event) =>
-                                update({ speechModel: event.target.value })
-                            }
-                            required
-                        />
-                    </Field>
-                    {settings.translate && (
-                        <Field name={label('translation_model')}>
-                            <Input
-                                value={settings.translationModel}
-                                maxLength={128}
-                                onChange={(event) =>
-                                    update({
-                                        translationModel: event.target.value
-                                    })
-                                }
-                                required
-                            />
-                        </Field>
-                    )}
-                </details>
-            </fieldset>
-            <div className="flex justify-end gap-2">
-                {enableRequested && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={onCancelEnable}
-                    >
-                        {t('common.actions.cancel')}
-                    </Button>
-                )}
-                <Button
-                    type="submit"
-                    size="sm"
-                    disabled={
-                        busy ||
-                        (enableRequested
-                            ? !keyValue.trim()
-                            : !Object.keys(draft).length &&
-                              !keyValue.trim() &&
-                              !removeKey)
+                            <RefreshCwIcon />
+                        </Button>
+                    </HintTooltip>
+                </div>
+            </Row>
+            <Row controlId={id('shortcut')} label={label('shortcut')}>
+                <CommitInput
+                    id={id('shortcut')}
+                    value={settings.shortcut}
+                    maxLength={64}
+                    disabled={busy}
+                    placeholder="Ctrl+Shift+F9"
+                    onCommit={(shortcut) => commit({ shortcut })}
+                />
+            </Row>
+            <Row controlId={id('source')} label={label('source_language')}>
+                <Select
+                    value={settings.sourceLanguage ?? 'auto'}
+                    disabled={busy}
+                    onValueChange={(sourceLanguage) =>
+                        commit({
+                            sourceLanguage: sourceLanguage as VoiceLanguage
+                        })
                     }
                 >
-                    {enableRequested
-                        ? label('save_and_enable')
-                        : t('common.actions.save')}
-                </Button>
-            </div>
-        </form>
+                    <SelectTrigger
+                        id={id('source')}
+                        className={controlClassName}
+                    >
+                        <SelectValue>
+                            {label(
+                                `language.${settings.sourceLanguage ?? 'auto'}`
+                            )}
+                        </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                        {(['auto', ...languages] as const).map((language) => (
+                            <SelectItem key={language} value={language}>
+                                {label(`language.${language}`)}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            </Row>
+            <Row controlId={id('translate')} label={label('translate')}>
+                <Switch
+                    id={id('translate')}
+                    checked={translate}
+                    disabled={busy}
+                    onCheckedChange={(next) => commit({ translate: next })}
+                />
+            </Row>
+            {translate ? (
+                <Row controlId={id('target')} label={label('target_language')}>
+                    <Select
+                        value={settings.targetLanguage ?? 'japanese'}
+                        disabled={busy}
+                        onValueChange={(targetLanguage) =>
+                            commit({
+                                targetLanguage: targetLanguage as VoiceLanguage
+                            })
+                        }
+                    >
+                        <SelectTrigger
+                            id={id('target')}
+                            className={controlClassName}
+                        >
+                            <SelectValue>
+                                {label(
+                                    `language.${settings.targetLanguage ?? 'japanese'}`
+                                )}
+                            </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            {languages.map((language) => (
+                                <SelectItem key={language} value={language}>
+                                    {label(`language.${language}`)}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </Row>
+            ) : null}
+            <Row controlId={id('autoSend')} label={label('auto_send')}>
+                <Switch
+                    id={id('autoSend')}
+                    checked={settings.autoSend ?? false}
+                    disabled={busy}
+                    onCheckedChange={(autoSend) => commit({ autoSend })}
+                />
+            </Row>
+            <FieldTitle className="border-stroke-subtle pt-2.5">
+                {label('provider')}
+            </FieldTitle>
+            <Row controlId={id('key')} label={label('api_key')}>
+                <div className="flex w-44 shrink-0 flex-col items-start gap-1 sm:w-56">
+                    <SecretInput
+                        id={id('key')}
+                        className="w-full"
+                        maxLength={512}
+                        value={keyValue}
+                        placeholder={hasApiKey ? label('key_saved') : undefined}
+                        disabled={busy}
+                        onChange={(event) =>
+                            setKeyValue(event.currentTarget.value)
+                        }
+                        onBlur={() => void saveKey()}
+                    />
+                    {hasApiKey ? (
+                        <Button
+                            type="button"
+                            variant="link"
+                            size="xs"
+                            className="text-muted-foreground px-0"
+                            disabled={busy}
+                            onClick={() =>
+                                commit({ enabled: false }, { type: 'remove' })
+                            }
+                        >
+                            {label('remove_key')}
+                        </Button>
+                    ) : null}
+                </div>
+            </Row>
+            <Row controlId={id('speechModel')} label={label('speech_model')}>
+                <CommitInput
+                    id={id('speechModel')}
+                    value={settings.speechModel}
+                    maxLength={128}
+                    disabled={busy}
+                    onCommit={(speechModel) => commit({ speechModel })}
+                />
+            </Row>
+            {translate ? (
+                <Row
+                    controlId={id('translationModel')}
+                    label={label('translation_model')}
+                >
+                    <CommitInput
+                        id={id('translationModel')}
+                        value={settings.translationModel}
+                        maxLength={128}
+                        disabled={busy}
+                        onCommit={(translationModel) =>
+                            commit({ translationModel })
+                        }
+                    />
+                </Row>
+            ) : null}
+            <p className="border-stroke-subtle text-muted-foreground border-t pt-2.5 text-xs">
+                {label('cloud_usage')}
+            </p>
+        </>
     );
 }

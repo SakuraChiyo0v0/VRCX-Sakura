@@ -48,7 +48,8 @@ const toolRouteMap = {
     'vrchat-log': '/tools/vrchat-log',
     chatbox: '/tools/chatbox',
     'group-moderation': '/tools/group-moderation',
-    'my-groups': '/tools/my-groups'
+    'my-groups': '/tools/my-groups',
+    'speed-test': '/tools/speed-test'
 } satisfies Record<ToolRouteName, string>;
 
 const toolDialogHostMap: Record<ToolDialogKey, ToolDialogHostKey> = {

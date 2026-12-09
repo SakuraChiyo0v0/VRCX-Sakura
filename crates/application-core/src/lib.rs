@@ -21,6 +21,7 @@ mod runtime_output;
 mod runtime_status;
 #[cfg(test)]
 mod session;
+mod speed_test;
 mod sync;
 mod task_supervisor;
 pub mod vrchat_api;
@@ -87,6 +88,12 @@ pub use runtime_output::{
     format_runtime_output_event, RuntimeOutputLevel, RuntimeOutputLine, RuntimeOutputMode,
 };
 pub use runtime_status::RuntimeOperationStatus;
+pub use speed_test::{
+    run_download_speed_test, summarize_download_speed, DownloadSpeedEnd, DownloadSpeedPort,
+    DownloadSpeedProbe, DownloadSpeedReport, DownloadSpeedSample, DownloadSpeedSession,
+    DownloadSpeedTracker, DownloadSpeedTransfer, DOWNLOAD_SPEED_MAX_BYTES,
+    DOWNLOAD_SPEED_MAX_DURATION,
+};
 pub use sync::{RuntimeSyncEngine, RuntimeSyncSnapshot};
 pub use task_supervisor::{
     RuntimeTask, RuntimeTaskExecutor, RuntimeTaskHandle, TaskJoinFuture, TaskSpawnOutcome,
@@ -94,7 +101,7 @@ pub use task_supervisor::{
 };
 pub use vrcx_0_contracts::RuntimeEventPayload;
 pub use vrcx_0_core::{FavoriteChangeScope, FavoriteEntityKind, FavoriteGroupVisibility};
-pub use web_client::{WebClient, WebClientPort};
+pub use web_client::{DownloadSpeedTransferMetrics, WebClient, WebClientPort};
 pub use world_cache::{WorldCache, WorldCachePort};
 
 pub use vrcx_0_core::location::ParsedLocation;

@@ -335,6 +335,29 @@ impl vrcx_0_application_core::WebClientPort for WebClient {
             .map_err(|error| crate::Error::Custom(error.to_string()))
     }
 
+    async fn measure_download_speed(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        max_duration: std::time::Duration,
+        is_cancelled: &(dyn Fn() -> bool + Send + Sync),
+        on_sample: &mut (dyn FnMut(std::time::Duration, u64) + Send),
+    ) -> crate::Result<vrcx_0_application_core::DownloadSpeedTransferMetrics> {
+        self.inner
+            .measure_download_speed(url, max_bytes, max_duration, is_cancelled, on_sample)
+            .await
+            .map(
+                |metrics| vrcx_0_application_core::DownloadSpeedTransferMetrics {
+                    status: metrics.status,
+                    time_to_first_byte: metrics.time_to_first_byte,
+                    total_elapsed: metrics.total_elapsed,
+                    bytes: metrics.bytes,
+                    exhausted: metrics.exhausted,
+                },
+            )
+            .map_err(crate::Error::from)
+    }
+
     fn realtime_connection_options(&self) -> ApplicationRealtimeConnectionOptions {
         let options = WebClient::realtime_connection_options(self);
         ApplicationRealtimeConnectionOptions {

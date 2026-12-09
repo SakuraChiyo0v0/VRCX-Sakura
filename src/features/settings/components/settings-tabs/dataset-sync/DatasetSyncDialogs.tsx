@@ -77,7 +77,7 @@ export function DatasetConnectionDialog({
                 if (!open && !busy) onClose();
             }}
         >
-            <DialogContent className="max-h-[calc(100dvh-5rem)] min-w-0 overflow-x-hidden overflow-y-auto">
+            <DialogContent className="max-h-[calc(100dvh-5rem)] min-w-0 overflow-x-hidden overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>{t(`${scope}.connection`)}</DialogTitle>
                     <DialogDescription>
@@ -92,7 +92,7 @@ export function DatasetConnectionDialog({
                     }}
                 >
                     {preview ? (
-                        <div className="bg-muted/45 min-w-0 space-y-2 rounded-lg p-3 text-sm">
+                        <div className="bg-muted/40 min-w-0 space-y-2 rounded-lg p-3 text-sm">
                             <p className="font-medium break-all">
                                 {preview.target}
                             </p>
@@ -216,7 +216,7 @@ export function DatasetBackupsDialog({
                             return (
                                 <li
                                     key={backup.id}
-                                    className="flex items-center justify-between gap-3 rounded-lg border p-3"
+                                    className="border-stroke-subtle flex items-center justify-between gap-3 rounded-lg border p-3"
                                 >
                                     <div className="min-w-0">
                                         <p className="text-sm font-medium">

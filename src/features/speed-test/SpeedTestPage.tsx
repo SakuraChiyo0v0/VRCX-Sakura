@@ -1,0 +1,520 @@
+import { PlayIcon, RefreshCwIcon, SquareIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { PageBody, PageScaffold } from '@/components/layout/PageScaffold';
+import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
+import { cn } from '@/lib/utils';
+import { commands, type SpeedTestReport } from '@/platform/tauri/bindings';
+import { Button } from '@/ui/shadcn/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle
+} from '@/ui/shadcn/card';
+
+import {
+    evaluateSpeedTest,
+    formatSpeed,
+    loadAvatarSpeedTestTargets,
+    loadWorldSpeedTestTargets,
+    MIN_EVALUABLE_BYTES,
+    speedTimeline,
+    type SpeedTestProgressSample,
+    type SpeedTestTarget,
+    type SpeedTestTargetKind
+} from './speedTest';
+
+type Slots<T> = Record<SpeedTestTargetKind, T>;
+
+type TargetSlot = {
+    targets: SpeedTestTarget[];
+    index: number;
+    loading: boolean;
+    error: string | null;
+};
+
+type SlotStatus = 'idle' | 'running' | 'done' | 'stopped' | 'error';
+
+type SlotResult = {
+    status: SlotStatus;
+    samples: SpeedTestProgressSample[];
+    report: SpeedTestReport | null;
+    error: string | null;
+};
+
+/** 与后端约定的单次测速时长上限，只用于显示进度。 */
+const MAX_DURATION_MS = 10000;
+const POLL_INTERVAL_MS = 250;
+const I18N_PREFIX = 'speed_test';
+
+const TARGET_KINDS: SpeedTestTargetKind[] = ['world', 'avatar'];
+
+function createTargetSlots(): Slots<TargetSlot> {
+    return {
+        world: { targets: [], index: 0, loading: true, error: null },
+        avatar: { targets: [], index: 0, loading: true, error: null }
+    };
+}
+
+function createSlotResult(): SlotResult {
+    return { status: 'idle', samples: [], report: null, error: null };
+}
+
+function createResultSlots(): Slots<SlotResult> {
+    return { world: createSlotResult(), avatar: createSlotResult() };
+}
+
+function describeError(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+function formatMiB(bytes: number): string {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatSeconds(elapsedMs: number): string {
+    return `${(elapsedMs / 1000).toFixed(1)} s`;
+}
+
+function currentTarget(slot: TargetSlot): SpeedTestTarget | null {
+    return slot.targets[slot.index] ?? null;
+}
+
+function SpeedChart({
+    samples,
+    active
+}: {
+    samples: SpeedTestProgressSample[];
+    active: boolean;
+}) {
+    const speeds = speedTimeline(samples);
+    const max = Math.max(...speeds, 0);
+    const points = speeds
+        .map((speed, index) => {
+            const x = (index / Math.max(speeds.length - 1, 1)) * 300;
+            const y = 68 - (max > 0 ? (speed / max) * 60 : 0);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(' ');
+    return (
+        <svg
+            aria-hidden="true"
+            className="h-20 w-full"
+            preserveAspectRatio="none"
+            viewBox="0 0 300 72"
+        >
+            <polyline
+                className={cn(
+                    'fill-none',
+                    active ? 'stroke-primary' : 'stroke-muted-foreground/60'
+                )}
+                points={points}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+            />
+        </svg>
+    );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-muted-foreground text-xs">{label}</span>
+            <span className="truncate font-medium tabular-nums">{value}</span>
+        </div>
+    );
+}
+
+export function SpeedTestPage() {
+    const { t } = useTranslation();
+    const [targets, setTargets] =
+        useState<Slots<TargetSlot>>(createTargetSlots);
+    const [results, setResults] =
+        useState<Slots<SlotResult>>(createResultSlots);
+    const [activeKind, setActiveKind] = useState<SpeedTestTargetKind | null>(
+        null
+    );
+    const runToken = useRef(0);
+
+    const updateTargets = useCallback(
+        (
+            kind: SpeedTestTargetKind,
+            update: (slot: TargetSlot) => TargetSlot
+        ) => {
+            setTargets((previous) => ({
+                ...previous,
+                [kind]: update(previous[kind])
+            }));
+        },
+        []
+    );
+
+    const updateResult = useCallback(
+        (
+            kind: SpeedTestTargetKind,
+            update: (slot: SlotResult) => SlotResult
+        ) => {
+            setResults((previous) => ({
+                ...previous,
+                [kind]: update(previous[kind])
+            }));
+        },
+        []
+    );
+
+    const loadTargets = useCallback(
+        async (kind: SpeedTestTargetKind) => {
+            try {
+                const list =
+                    kind === 'world'
+                        ? await loadWorldSpeedTestTargets()
+                        : await loadAvatarSpeedTestTargets();
+                updateTargets(kind, (slot) => ({
+                    ...slot,
+                    targets: list,
+                    index: 0,
+                    loading: false
+                }));
+            } catch (error) {
+                updateTargets(kind, (slot) => ({
+                    ...slot,
+                    targets: [],
+                    loading: false,
+                    error: describeError(error)
+                }));
+            }
+        },
+        [updateTargets]
+    );
+
+    useEffect(() => {
+        for (const kind of TARGET_KINDS) {
+            void loadTargets(kind);
+        }
+        return () => {
+            // 离开页面时中止尚未结束的测速。
+            runToken.current += 1;
+            void commands.appSpeedTestCancel();
+        };
+    }, [loadTargets]);
+
+    const measure = useCallback(
+        async (
+            kind: SpeedTestTargetKind,
+            target: SpeedTestTarget,
+            token: number
+        ): Promise<SpeedTestReport | null> => {
+            updateResult(kind, () => ({
+                status: 'running',
+                samples: [],
+                report: null,
+                error: null
+            }));
+            const timer = window.setInterval(() => {
+                void commands
+                    .appSpeedTestProgress()
+                    .then((progress) => {
+                        if (runToken.current !== token) {
+                            return;
+                        }
+                        updateResult(kind, (slot) => ({
+                            ...slot,
+                            samples: [
+                                ...slot.samples,
+                                {
+                                    elapsedMs: progress.elapsedMs,
+                                    bytes: progress.bytes
+                                }
+                            ]
+                        }));
+                    })
+                    // 轮询失败时沿用上一次的进度。
+                    .catch(() => undefined);
+            }, POLL_INTERVAL_MS);
+            try {
+                const report = await commands.appSpeedTestRun({
+                    url: target.url
+                });
+                if (runToken.current === token) {
+                    updateResult(kind, (slot) => ({
+                        ...slot,
+                        status: report.end === 'cancelled' ? 'stopped' : 'done',
+                        report
+                    }));
+                }
+                return report;
+            } catch (error) {
+                if (runToken.current === token) {
+                    updateResult(kind, (slot) => ({
+                        ...slot,
+                        status: 'error',
+                        error: describeError(error)
+                    }));
+                }
+                return null;
+            } finally {
+                window.clearInterval(timer);
+            }
+        },
+        [updateResult]
+    );
+
+    const start = useCallback(async () => {
+        const token = runToken.current + 1;
+        runToken.current = token;
+        // 两项依次进行，避免同时下载互相抢带宽。
+        for (const kind of TARGET_KINDS) {
+            if (runToken.current !== token) {
+                return;
+            }
+            const target = currentTarget(targets[kind]);
+            if (!target) {
+                continue;
+            }
+            setActiveKind(kind);
+            const report = await measure(kind, target, token);
+            if (runToken.current !== token || report?.end === 'cancelled') {
+                return;
+            }
+        }
+        setActiveKind(null);
+    }, [measure, targets]);
+
+    const stop = useCallback(() => {
+        runToken.current += 1;
+        // 令牌失效后，正在运行的测速不会再回写状态，这里直接标记为已停止。
+        for (const kind of TARGET_KINDS) {
+            updateResult(kind, (slot) =>
+                slot.status === 'running'
+                    ? { ...slot, status: 'stopped' }
+                    : slot
+            );
+        }
+        setActiveKind(null);
+        void commands.appSpeedTestCancel();
+    }, [updateResult]);
+
+    function cycleTarget(kind: SpeedTestTargetKind) {
+        updateTargets(kind, (current) => ({
+            ...current,
+            index: (current.index + 1) % Math.max(current.targets.length, 1)
+        }));
+    }
+
+    const hasTarget = TARGET_KINDS.some((kind) => currentTarget(targets[kind]));
+    const hasResult = TARGET_KINDS.some(
+        (kind) => results[kind].samples.length > 0
+    );
+    const doneReports = TARGET_KINDS.map((kind) => results[kind].report).filter(
+        (report): report is SpeedTestReport =>
+            report !== null && report.bytes >= MIN_EVALUABLE_BYTES
+    );
+    const overallVerdict = evaluateSpeedTest(
+        doneReports.length > 0
+            ? Math.min(
+                  ...doneReports.map((report) => report.averageBytesPerSecond)
+              )
+            : null
+    );
+
+    function renderSlot(kind: SpeedTestTargetKind) {
+        const slot = targets[kind];
+        const result = results[kind];
+        const target = currentTarget(slot);
+        const report = result.report;
+        const running = result.status === 'running';
+        const speeds = speedTimeline(result.samples);
+        const lastSample = result.samples[result.samples.length - 1];
+        const progress =
+            lastSample && (running || result.status === 'done')
+                ? Math.min((lastSample.elapsedMs / MAX_DURATION_MS) * 100, 100)
+                : 0;
+        const verdict = evaluateSpeedTest(
+            report && report.bytes >= MIN_EVALUABLE_BYTES
+                ? report.averageBytesPerSecond
+                : null
+        );
+        const statusText =
+            result.status === 'error'
+                ? t(`${I18N_PREFIX}.error`, { message: result.error ?? '' })
+                : t(`${I18N_PREFIX}.${result.status}`);
+
+        return (
+            <Card key={kind}>
+                <CardHeader>
+                    <CardTitle className="flex flex-wrap items-center gap-2">
+                        <span>{t(`${I18N_PREFIX}.${kind}`)}</span>
+                        <span
+                            className={cn(
+                                'text-muted-foreground text-xs font-normal',
+                                running && 'text-primary'
+                            )}
+                        >
+                            {statusText}
+                        </span>
+                        <Button
+                            type="button"
+                            className="ml-auto"
+                            disabled={
+                                activeKind !== null || slot.targets.length < 2
+                            }
+                            onClick={() => cycleTarget(kind)}
+                            size="sm"
+                            variant="outline"
+                        >
+                            <RefreshCwIcon />
+                            {t(`${I18N_PREFIX}.change_target`)}
+                        </Button>
+                    </CardTitle>
+                    <CardDescription>
+                        {target
+                            ? t(`${I18N_PREFIX}.target`, {
+                                  name:
+                                      target.name ||
+                                      t(`${I18N_PREFIX}.target_unnamed`)
+                              })
+                            : slot.loading
+                              ? t(`${I18N_PREFIX}.preparing`)
+                              : slot.error
+                                ? t(`${I18N_PREFIX}.error`, {
+                                      message: slot.error
+                                  })
+                                : t(`${I18N_PREFIX}.no_target_hint`)}
+                    </CardDescription>
+                </CardHeader>
+                {target ? (
+                    <CardContent className="flex flex-col gap-4">
+                        <div className="flex items-baseline gap-2">
+                            <span className="text-3xl font-semibold tabular-nums">
+                                {running
+                                    ? formatSpeed(speeds[speeds.length - 1])
+                                    : report && result.status === 'done'
+                                      ? formatSpeed(
+                                            report.averageBytesPerSecond
+                                        )
+                                      : '—'}
+                            </span>
+                            <span className="text-muted-foreground text-sm">
+                                {running
+                                    ? t(`${I18N_PREFIX}.live_speed`)
+                                    : t(`${I18N_PREFIX}.average_speed`)}
+                            </span>
+                        </div>
+                        <SpeedChart active={running} samples={result.samples} />
+                        <div
+                            aria-valuemax={100}
+                            aria-valuemin={0}
+                            aria-valuenow={Math.round(progress)}
+                            className="bg-muted h-1.5 overflow-hidden rounded-full"
+                            role="progressbar"
+                        >
+                            <div
+                                className="bg-primary h-full transition-[width] duration-(--motion-standard) ease-(--ease-out-ui) motion-reduce:transition-none"
+                                style={{ width: `${progress}%` }}
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                            <Stat
+                                label={t(`${I18N_PREFIX}.average_speed`)}
+                                value={formatSpeed(
+                                    report?.averageBytesPerSecond
+                                )}
+                            />
+                            <Stat
+                                label={t(`${I18N_PREFIX}.peak_speed`)}
+                                value={formatSpeed(report?.peakBytesPerSecond)}
+                            />
+                            <Stat
+                                label={t(`${I18N_PREFIX}.first_byte`)}
+                                value={
+                                    report
+                                        ? `${report.timeToFirstByteMs} ms`
+                                        : '—'
+                                }
+                            />
+                            <Stat
+                                label={t(`${I18N_PREFIX}.downloaded`)}
+                                value={
+                                    report
+                                        ? `${formatMiB(report.bytes)} · ${formatSeconds(report.elapsedMs)}`
+                                        : '—'
+                                }
+                            />
+                        </div>
+                        {result.status === 'done' ? (
+                            <p className="flex flex-col gap-0.5 text-sm">
+                                <span className="font-medium">
+                                    {t(`${I18N_PREFIX}.verdict_title`)}
+                                </span>
+                                <span>{t(verdict.key)}</span>
+                            </p>
+                        ) : null}
+                    </CardContent>
+                ) : null}
+            </Card>
+        );
+    }
+
+    return (
+        <PageScaffold>
+            <ToolPageHeader
+                actions={
+                    activeKind ? (
+                        <Button
+                            type="button"
+                            onClick={stop}
+                            size="sm"
+                            variant="destructive"
+                        >
+                            <SquareIcon />
+                            {t(`${I18N_PREFIX}.stop`)}
+                        </Button>
+                    ) : (
+                        <Button
+                            type="button"
+                            disabled={!hasTarget}
+                            onClick={() => void start()}
+                            size="sm"
+                        >
+                            <PlayIcon />
+                            {t(
+                                `${I18N_PREFIX}.${hasResult ? 'retry' : 'start'}`
+                            )}
+                        </Button>
+                    )
+                }
+                toolKey="speed-test"
+            />
+            <PageBody>
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+                    <div className="grid gap-4 lg:grid-cols-2">
+                        {TARGET_KINDS.map(renderSlot)}
+                    </div>
+                    <Card>
+                        <CardContent className="flex flex-col gap-1">
+                            <span className="text-muted-foreground text-xs">
+                                {t(`${I18N_PREFIX}.overall_title`)}
+                            </span>
+                            <span className="text-sm">
+                                {doneReports.length > 0
+                                    ? t(overallVerdict.key)
+                                    : t(`${I18N_PREFIX}.overall_pending`)}
+                            </span>
+                            <p className="text-muted-foreground mt-2 text-xs">
+                                {t(`${I18N_PREFIX}.note`, {
+                                    size: formatMiB(64 * 1024 * 1024),
+                                    seconds: MAX_DURATION_MS / 1000
+                                })}
+                            </p>
+                        </CardContent>
+                    </Card>
+                </div>
+            </PageBody>
+        </PageScaffold>
+    );
+}

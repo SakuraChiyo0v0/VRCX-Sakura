@@ -425,6 +425,13 @@ export const commands = {
         __TAURI_INVOKE<ProxySettingsTestResult>('app__proxy_settings_test', {
             input
         }),
+    appSpeedTestRun: (input: SpeedTestRunInput) =>
+        __TAURI_INVOKE<SpeedTestReport>('app__speed_test_run', {
+            input
+        }),
+    appSpeedTestProgress: () =>
+        __TAURI_INVOKE<SpeedTestProgress>('app__speed_test_progress'),
+    appSpeedTestCancel: () => __TAURI_INVOKE<void>('app__speed_test_cancel'),
     appMcpServerStatus: () =>
         __TAURI_INVOKE<McpServerStatus>('app__mcp_server_status'),
     appMcpServerSetEnabled: (enabled: boolean) =>
@@ -8217,6 +8224,30 @@ export type SqliteErrorCategory =
     | 'disk_full'
     | 'locked'
     | 'io_error';
+
+export type SpeedTestEnd =
+    | 'maxBytes'
+    | 'maxDuration'
+    | 'exhausted'
+    | 'cancelled';
+
+export type SpeedTestProgress = {
+    bytes: number;
+    elapsedMs: number;
+};
+
+export type SpeedTestReport = {
+    bytes: number;
+    timeToFirstByteMs: number;
+    elapsedMs: number;
+    averageBytesPerSecond: number;
+    peakBytesPerSecond: number;
+    end: SpeedTestEnd;
+};
+
+export type SpeedTestRunInput = {
+    url: string;
+};
 
 export type StartupBootstrapSnapshot = {
     hostCapabilities: HostCapabilities;

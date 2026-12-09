@@ -46,7 +46,8 @@ export type ToolRouteName =
     | 'vrchat-log'
     | 'chatbox'
     | 'group-moderation'
-    | 'my-groups';
+    | 'my-groups'
+    | 'speed-test';
 
 type ToolAction =
     | {
@@ -481,6 +482,16 @@ const toolDefinitions: ToolDefinition[] = [
         descriptionKey: 'view.tools.other.purchase_history_description',
         navEligible: true,
         action: { type: 'dialog', dialogKey: 'purchase-history' }
+    },
+    {
+        key: 'speed-test',
+        category: 'other',
+        iconKey: 'gauge',
+        navIcon: 'lucide:Gauge',
+        titleKey: 'view.tools.other.speed_test',
+        descriptionKey: 'view.tools.other.speed_test_description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'speed-test' }
     }
 ];
 

@@ -551,6 +551,40 @@
             "unknown": "Bei der Wiederherstellung der Sicherung ist ein unerwarteter Fehler aufgetreten."
         }
     },
+    "speed_test": {
+        "title": "Download-Geschwindigkeitstest",
+        "description": "Misst die aktuelle Download-Geschwindigkeit mit einer echten Welt und einem echten Avatar und gibt eine Einschätzung aus.",
+        "start": "Test starten",
+        "stop": "Stopp",
+        "retry": "Erneut testen",
+        "done": "Abgeschlossen",
+        "idle": "Noch nicht getestet",
+        "running": "Test läuft…",
+        "stopped": "Gestoppt",
+        "target": "Testdatei: {name}",
+        "world": "Welt",
+        "avatar": "Avatar",
+        "preparing": "Testdateien werden vorbereitet…",
+        "target_unnamed": "Ohne Namen",
+        "no_target_hint": "Stelle sicher, dass du bei VRChat angemeldet bist, und öffne diese Seite erneut. Der Avatar-Test verwendet deine eigenen öffentlichen Avatare; falls du keine hast, orientiere dich am Welt-Ergebnis.",
+        "change_target": "Andere Datei verwenden",
+        "live_speed": "Aktuelle Geschwindigkeit",
+        "average_speed": "Durchschnitt",
+        "peak_speed": "Spitzengeschwindigkeit",
+        "first_byte": "Zeit bis zum ersten Byte",
+        "downloaded": "Heruntergeladen",
+        "verdict_title": "Einschätzung",
+        "verdict_excellent": "Sehr schnell. Große Welten und Avatare laden zügig.",
+        "verdict_good": "Gut. Die meisten Welten und Avatare laden in akzeptabler Zeit.",
+        "verdict_fair": "Durchschnittlich. Kleine Avatare sind kein Problem, große Welten dauern lange.",
+        "verdict_poor": "Langsam. Welten betreten und Avatare wechseln dauert lange. Beschleuniger oder ein anderer Knoten könnten helfen.",
+        "verdict_bad": "Sehr langsam. Downloads dauern sehr lange. Beschleuniger oder ein anderes Netzwerk könnten helfen.",
+        "verdict_unknown": "Es wurden zu wenige Daten geladen für eine verlässliche Einschätzung. Versuche eine andere Datei.",
+        "overall_title": "Gesamteinschätzung",
+        "overall_pending": "Die Gesamteinschätzung erscheint, sobald ein Test abgeschlossen ist.",
+        "error": "Geschwindigkeitstest fehlgeschlagen: {message}",
+        "note": "Es wird nur der Download gemessen, kein Upload. Jeder Test lädt höchstens {size} einer echten Ressource für höchstens {seconds} Sekunden. Das Ergebnis beschreibt die aktuelle Verbindung von diesem PC zu den VRChat-Ressourcenservern. Die Geschwindigkeit im Spiel hängt zusätzlich von Beschleunigern, Knoten und der aktuellen Netzwerklage ab."
+    },
     "offline_record": {
         "header": "Selbst gehosteter Rekorder (experimentell)",
         "tools_description": "Feed weiter aufzeichnen, während VRCX-0 geschlossen ist",
@@ -2665,7 +2699,9 @@
                 "moderation_reports": "Meine Meldungen",
                 "moderation_reports_description": "Eingereichte Meldungen ansehen",
                 "purchase_history": "Kaufverlauf",
-                "purchase_history_description": "Gekaufte Artikel und Credits-Verlauf ansehen"
+                "purchase_history_description": "Gekaufte Artikel und Credits-Verlauf ansehen",
+                "speed_test": "Download-Geschwindigkeitstest",
+                "speed_test_description": "Download-Geschwindigkeit für Welten und Avatare testen"
             },
             "success": {
                 "media_item_deleted": "Medienelement gelöscht",

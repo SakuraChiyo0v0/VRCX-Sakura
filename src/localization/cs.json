@@ -553,6 +553,40 @@
             "unknown": "Při obnovování zálohy došlo k neočekávané chybě."
         }
     },
+    "speed_test": {
+        "title": "Test rychlosti stahování",
+        "description": "Změří aktuální rychlost stahování pomocí skutečného světa a skutečného avatara a zobrazí hodnocení.",
+        "start": "Spustit test",
+        "stop": "Zastavit",
+        "retry": "Otestovat znovu",
+        "done": "Dokončeno",
+        "idle": "Zatím netestováno",
+        "running": "Testování…",
+        "stopped": "Zastaveno",
+        "target": "Testovací soubor: {name}",
+        "world": "Svět",
+        "avatar": "Avatar",
+        "preparing": "Příprava testovacích souborů…",
+        "target_unnamed": "Bez názvu",
+        "no_target_hint": "Ujisti se, že jsi přihlášený do VRChatu, a znovu otevři tuto stránku. Test avatarů používá tvé vlastní veřejné avatary; pokud žádné nemáš, řiď se výsledkem světa.",
+        "change_target": "Použít jiný soubor",
+        "live_speed": "Aktuální rychlost",
+        "average_speed": "Průměrná rychlost",
+        "peak_speed": "Maximální rychlost",
+        "first_byte": "Čas do prvního bajtu",
+        "downloaded": "Staženo",
+        "verdict_title": "Hodnocení",
+        "verdict_excellent": "Velmi rychlé. Velké světy i avatary se načítají rychle.",
+        "verdict_good": "Dobré. Většina světů a avatarů se načte v přijatelném čase.",
+        "verdict_fair": "Průměrné. Malé avatary jsou v pořádku, ale velké světy trvají dlouho.",
+        "verdict_poor": "Pomalé. Vstup do světů a přepínání avatarů trvá dlouho. Zvaž použití akcelerátoru nebo jiný uzel.",
+        "verdict_bad": "Velmi pomalé. Stahování trvá velmi dlouho. Zvaž použití akcelerátoru nebo jinou síť.",
+        "verdict_unknown": "Bylo staženo příliš málo dat pro spolehlivé hodnocení. Zkus jiný soubor.",
+        "overall_title": "Celkové hodnocení",
+        "overall_pending": "Celkové hodnocení se zobrazí po dokončení testu.",
+        "error": "Test rychlosti selhal: {message}",
+        "note": "Testuje se pouze stahování, nikdy nahrávání. Každý test stáhne nejvýše {size} skutečného zdroje po dobu nejvýše {seconds} sekund. Výsledek odráží aktuální připojení tohoto počítače k serverům zdrojů VRChatu. Rychlost ve hře navíc závisí na akcelerátorech, uzlech a stavu sítě v daný okamžik."
+    },
     "offline_record": {
         "header": "Vlastní záznamník (experimentální)",
         "tools_description": "Zaznamenávat Zdroj, i když je VRCX-0 zavřené",
@@ -2691,7 +2725,9 @@
                 "moderation_reports": "Moje nahlášení",
                 "moderation_reports_description": "Zobrazit odeslaná nahlášení",
                 "purchase_history": "Historie nákupů",
-                "purchase_history_description": "Zobrazit nákupy a pohyby kreditů"
+                "purchase_history_description": "Zobrazit nákupy a pohyby kreditů",
+                "speed_test": "Test rychlosti stahování",
+                "speed_test_description": "Otestuj rychlost stahování světů a avatarů"
             },
             "success": {
                 "media_item_deleted": "Mediální položka byla odstraněna",

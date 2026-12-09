@@ -550,6 +550,40 @@
             "unknown": "백업 복원 중 예기치 않은 오류가 발생했습니다."
         }
     },
+    "speed_test": {
+        "title": "다운로드 속도 측정",
+        "description": "실제 월드와 아바타 리소스로 현재 다운로드 속도를 측정하고 평가를 표시합니다.",
+        "start": "측정 시작",
+        "stop": "중지",
+        "retry": "다시 측정",
+        "done": "측정 완료",
+        "idle": "측정 전",
+        "running": "측정 중…",
+        "stopped": "중지됨",
+        "target": "측정 파일: {name}",
+        "world": "월드",
+        "avatar": "아바타",
+        "preparing": "측정 파일 준비 중…",
+        "target_unnamed": "이름 없음",
+        "no_target_hint": "VRChat에 로그인했는지 확인한 후 이 페이지를 다시 열어 주세요. 아바타 측정에는 본인이 공개한 아바타가 사용되며, 없는 경우 월드 결과를 참고하세요.",
+        "change_target": "다른 리소스 사용",
+        "live_speed": "실시간 속도",
+        "average_speed": "평균 속도",
+        "peak_speed": "최고 속도",
+        "first_byte": "첫 바이트까지 시간",
+        "downloaded": "다운로드량",
+        "verdict_title": "평가",
+        "verdict_excellent": "매우 빠르며 큰 월드와 아바타도 빠르게 불러옵니다.",
+        "verdict_good": "좋으며 대부분의 월드와 아바타를 허용 가능한 시간 안에 불러옵니다.",
+        "verdict_fair": "보통입니다. 작은 아바타는 문제없지만 큰 월드는 오래 걸립니다.",
+        "verdict_poor": "느립니다. 월드 입장과 아바타 변경에 오래 걸리므로 가속기 사용이나 노드 변경을 고려하세요.",
+        "verdict_bad": "매우 느려 다운로드가 오래 걸립니다. 가속기 사용이나 네트워크 변경을 고려하세요.",
+        "verdict_unknown": "다운로드된 데이터가 너무 적어 평가할 수 없습니다. 다른 리소스로 다시 시도하세요.",
+        "overall_title": "종합 평가",
+        "overall_pending": "측정이 완료되면 종합 평가가 표시됩니다.",
+        "error": "측정 실패: {message}",
+        "note": "다운로드만 측정하며 업로드는 하지 않습니다. 각 항목은 실제 리소스를 최대 {size}, 최장 {seconds}초 동안 다운로드합니다. 결과는 이 PC에서 VRChat 리소스 서버까지의 현재 속도이며, 게임 내 실제 속도는 가속기, 노드, 당시의 네트워크 상황의 영향도 받습니다."
+    },
     "offline_record": {
         "header": "자체 호스팅 기록기 (실험적)",
         "tools_description": "VRCX-0을 닫아 둔 동안에도 피드를 기록",
@@ -2596,7 +2630,9 @@
                 "moderation_reports": "신고 내역",
                 "moderation_reports_description": "제출한 신고 확인",
                 "purchase_history": "구매 내역",
-                "purchase_history_description": "구매한 상품과 크레딧 내역 확인"
+                "purchase_history_description": "구매한 상품과 크레딧 내역 확인",
+                "speed_test": "다운로드 속도 측정",
+                "speed_test_description": "월드와 아바타의 다운로드 속도를 측정합니다"
             },
             "success": {
                 "media_item_deleted": "미디어 항목이 삭제되었습니다.",

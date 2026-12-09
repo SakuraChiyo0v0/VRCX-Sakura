@@ -7,7 +7,6 @@ import type {
     DatabaseTlsMode
 } from '@/platform/tauri/bindings';
 import { SecretInput } from '@/ui/secret-input';
-import { Button } from '@/ui/shadcn/button';
 import { Input } from '@/ui/shadcn/input';
 import { Label } from '@/ui/shadcn/label';
 import {
@@ -17,6 +16,7 @@ import {
     SelectTrigger,
     SelectValue
 } from '@/ui/shadcn/select';
+import { ToggleGroup, ToggleGroupItem } from '@/ui/shadcn/toggle-group';
 
 const scope = 'view.settings.integrations.dataset_sync.fields';
 
@@ -134,29 +134,30 @@ export function DatabaseConnectionForm({
                     </SelectContent>
                 </Select>
             </div>
-            <div
+            <ToggleGroup
+                variant="outline"
+                size="sm"
+                className="grid w-full grid-cols-2"
                 aria-label={text('connection_method')}
-                className="grid grid-cols-2 gap-2"
-                role="group"
+                value={[draft.mode]}
+                onValueChange={(nextValue) => {
+                    const mode = nextValue[0];
+                    if (
+                        mode &&
+                        (mode === 'fields' || mode === 'connection_string') &&
+                        mode !== draft.mode
+                    ) {
+                        onChange({ ...draft, mode });
+                    }
+                }}
             >
-                {(['fields', 'connection_string'] as const).map((mode) => (
-                    <Button
-                        key={mode}
-                        type="button"
-                        size="sm"
-                        variant={mode === draft.mode ? 'default' : 'outline'}
-                        aria-pressed={mode === draft.mode}
-                        disabled={disabled}
-                        onClick={() => onChange({ ...draft, mode })}
-                    >
-                        {text(
-                            mode === 'fields'
-                                ? 'connection_fields'
-                                : 'connection_string'
-                        )}
-                    </Button>
-                ))}
-            </div>
+                <ToggleGroupItem value="fields" className="flex-1">
+                    {text('connection_fields')}
+                </ToggleGroupItem>
+                <ToggleGroupItem value="connection_string" className="flex-1">
+                    {text('connection_string')}
+                </ToggleGroupItem>
+            </ToggleGroup>
             {draft.mode === 'connection_string' ? (
                 <div className="grid gap-2">
                     <Label htmlFor={id('url')}>
@@ -265,40 +266,30 @@ export function DatabaseConnectionForm({
                             />
                         </div>
                     </div>
-                    <details>
-                        <summary className="cursor-pointer text-sm font-medium">
-                            {text('advanced_connection')}
-                        </summary>
-                        <div className="mt-2 grid gap-2">
-                            <Label htmlFor={id('tls')}>
-                                {text('tls_mode')}
-                            </Label>
-                            <Select
-                                value={draft.tlsMode}
-                                disabled={disabled}
-                                onValueChange={(value) => {
-                                    if (value)
-                                        onChange({ ...draft, tlsMode: value });
-                                }}
-                            >
-                                <SelectTrigger
-                                    id={id('tls')}
-                                    className="w-full"
-                                >
-                                    <SelectValue>
-                                        {text('tls.' + draft.tlsMode)}
-                                    </SelectValue>
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {tlsModes.map((value) => (
-                                        <SelectItem key={value} value={value}>
-                                            {text('tls.' + value)}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </details>
+                    <div className="grid gap-2">
+                        <Label htmlFor={id('tls')}>{text('tls_mode')}</Label>
+                        <Select
+                            value={draft.tlsMode}
+                            disabled={disabled}
+                            onValueChange={(value) => {
+                                if (value)
+                                    onChange({ ...draft, tlsMode: value });
+                            }}
+                        >
+                            <SelectTrigger id={id('tls')} className="w-full">
+                                <SelectValue>
+                                    {text('tls.' + draft.tlsMode)}
+                                </SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                                {tlsModes.map((value) => (
+                                    <SelectItem key={value} value={value}>
+                                        {text('tls.' + value)}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                 </>
             )}
         </>

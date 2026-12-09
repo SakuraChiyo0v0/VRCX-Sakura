@@ -551,6 +551,40 @@
             "unknown": "An unexpected error occurred while restoring the backup."
         }
     },
+    "speed_test": {
+        "title": "Download Speed Test",
+        "description": "Measure the current download speed with a real world and a real avatar, then get an assessment.",
+        "start": "Start test",
+        "stop": "Stop",
+        "retry": "Test again",
+        "done": "Completed",
+        "idle": "Not tested yet",
+        "running": "Testing…",
+        "stopped": "Stopped",
+        "target": "Test file: {name}",
+        "world": "World",
+        "avatar": "Avatar",
+        "preparing": "Preparing test files…",
+        "target_unnamed": "Unnamed",
+        "no_target_hint": "Make sure you are signed in to VRChat, then open this page again. The avatar test uses your own public avatars; if you have none, refer to the world result.",
+        "change_target": "Use another file",
+        "live_speed": "Live speed",
+        "average_speed": "Average speed",
+        "peak_speed": "Peak speed",
+        "first_byte": "Time to first byte",
+        "downloaded": "Downloaded",
+        "verdict_title": "Assessment",
+        "verdict_excellent": "Very fast. Large worlds and avatars load quickly.",
+        "verdict_good": "Good. Most worlds and avatars load in an acceptable time.",
+        "verdict_fair": "Fair. Small avatars are fine, but large worlds take a long time.",
+        "verdict_poor": "Slow. Entering worlds and switching avatars take a long time. Consider using an accelerator or another node.",
+        "verdict_bad": "Very slow. Downloads take a very long time. Consider using an accelerator or another network.",
+        "verdict_unknown": "Too little data was downloaded for a reliable assessment. Try another file.",
+        "overall_title": "Overall assessment",
+        "overall_pending": "The overall assessment appears once a test has finished.",
+        "error": "Speed test failed: {message}",
+        "note": "Only download is tested, never upload. Each test downloads at most {size} of a real asset for at most {seconds} seconds. The result reflects the current connection from this PC to the VRChat asset servers. In-game speeds also depend on accelerators, server nodes and network conditions at the time."
+    },
     "offline_record": {
         "header": "Self-hosted Recorder (experimental)",
         "tools_description": "Keep recording your Feed while VRCX-0 is closed",
@@ -2669,7 +2703,9 @@
                 "moderation_reports": "My Reports",
                 "moderation_reports_description": "View reports you've submitted",
                 "purchase_history": "Purchase History",
-                "purchase_history_description": "View items you bought and your VRChat Credits activity"
+                "purchase_history_description": "View items you bought and your VRChat Credits activity",
+                "speed_test": "Download Speed Test",
+                "speed_test_description": "Test your download speed for worlds and avatars"
             },
             "success": {
                 "media_item_deleted": "Media item deleted",

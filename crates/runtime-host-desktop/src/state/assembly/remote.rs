@@ -11,11 +11,11 @@ use vrcx_0_application::social::{
 use vrcx_0_application::telemetry::TelemetryRuntime;
 use vrcx_0_composition::RuntimeHostState;
 use vrcx_0_outbound_adapters::{
-    CachedWorldNameResolver, CachedWorldResponseProjection, LocalAvatarApplicationAdapter,
-    LocalMediaUploadAdapter, LocalModerationSyncStore, LocalNotificationWebhookTransport,
-    LocalPrintAdapter, LocalProfileBioStore, LocalQuickSearchDetailStore, PersistenceRealtimeStore,
-    VrchatApiRemote, VrchatAvatarRemote, VrchatCurrentUserMutationRemote, VrchatFavoriteRemote,
-    VrchatRequestAdapter, VrchatWorldRemote,
+    CachedWorldNameResolver, CachedWorldResponseProjection, DownloadSpeedAdapter,
+    LocalAvatarApplicationAdapter, LocalMediaUploadAdapter, LocalModerationSyncStore,
+    LocalNotificationWebhookTransport, LocalPrintAdapter, LocalProfileBioStore,
+    LocalQuickSearchDetailStore, PersistenceRealtimeStore, VrchatApiRemote, VrchatAvatarRemote,
+    VrchatCurrentUserMutationRemote, VrchatFavoriteRemote, VrchatRequestAdapter, VrchatWorldRemote,
 };
 
 use crate::avatar::DesktopAvatarRuntime;
@@ -44,6 +44,7 @@ pub(crate) struct RemoteRuntimes {
     pub(crate) vrchat_requests: VrchatRequestAdapter,
     pub(crate) world_names: CachedWorldNameResolver,
     pub(crate) webhook_transport: LocalNotificationWebhookTransport,
+    pub(crate) download_speed: DownloadSpeedAdapter,
 }
 
 pub(crate) fn build_remote_runtimes(
@@ -219,5 +220,6 @@ pub(crate) fn build_remote_runtimes(
         vrchat_requests: VrchatRequestAdapter::new(Arc::clone(runtime.web_client())),
         world_names: CachedWorldNameResolver::new(Arc::clone(context.world_cache())),
         webhook_transport: LocalNotificationWebhookTransport::new(Arc::clone(runtime.web_client())),
+        download_speed: DownloadSpeedAdapter::new(Arc::clone(runtime.web_client())),
     }
 }

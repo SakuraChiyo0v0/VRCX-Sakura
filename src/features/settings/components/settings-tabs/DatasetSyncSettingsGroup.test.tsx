@@ -175,6 +175,9 @@ describe('DatasetSyncSettingsGroup', () => {
 
         await screen.findByText(`${labels}.status.ready`);
         fireEvent.click(
+            screen.getByRole('button', { name: 'common.actions.open' })
+        );
+        fireEvent.click(
             screen.getByRole('button', { name: `${labels}.disconnect` })
         );
         const dialog = within(await screen.findByRole('alertdialog'));

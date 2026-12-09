@@ -29,6 +29,7 @@ pub struct AppState {
     pub(crate) background_delay_cancel: Mutex<Option<(u64, tokio::sync::oneshot::Sender<()>)>>,
     main_window_rebuild_in_progress: AtomicBool,
     auth_failure_notification: Mutex<Option<AuthFailureNotificationRecord>>,
+    speed_test: vrcx_0_application_core::DownloadSpeedSession,
 }
 
 struct AuthFailureNotificationRecord {
@@ -100,7 +101,12 @@ impl AppState {
             background_delay_cancel: Mutex::new(None),
             main_window_rebuild_in_progress: AtomicBool::new(false),
             auth_failure_notification: Mutex::new(None),
+            speed_test: vrcx_0_application_core::DownloadSpeedSession::default(),
         })
+    }
+
+    pub(crate) fn speed_test(&self) -> &vrcx_0_application_core::DownloadSpeedSession {
+        &self.speed_test
     }
 
     pub async fn assistant(&self) -> Result<&AssistantController, AppError> {

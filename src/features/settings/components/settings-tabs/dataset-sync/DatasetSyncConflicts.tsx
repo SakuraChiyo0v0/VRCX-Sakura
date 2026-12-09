@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { ChevronRightIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
@@ -7,6 +8,11 @@ import {
     type DatasetSyncStatus
 } from '@/services/datasetSyncService';
 import { Button } from '@/ui/shadcn/button';
+import {
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger
+} from '@/ui/shadcn/collapsible';
 
 import type { RunDatasetSyncAction } from './DatasetSyncDialogs';
 
@@ -32,12 +38,9 @@ export function DatasetSyncConflicts({
 
     return (
         <section
-            className="space-y-2 py-2"
+            className="flex w-full min-w-0 flex-col gap-2"
             aria-label={t(`${scope}.conflicts_title`)}
         >
-            <p className="text-muted-foreground text-sm">
-                {t(`${scope}.conflicts_description`)}
-            </p>
             {isPending ? (
                 <p className="text-muted-foreground text-sm" role="status">
                     {t(`${scope}.loading`)}
@@ -51,53 +54,65 @@ export function DatasetSyncConflicts({
                     )}
                 </p>
             ) : null}
-            <div className="grid max-h-96 gap-2 overflow-auto">
+            <div className="flex max-h-96 flex-col gap-2 overflow-auto">
                 {data?.map((conflict) => (
-                    <details
+                    <Collapsible
                         key={JSON.stringify([conflict.dataset, conflict.key])}
-                        className="rounded-lg border px-3 py-2"
+                        className="border-stroke-subtle rounded-lg border"
                     >
-                        <summary className="cursor-pointer text-sm font-medium break-all">
-                            {conflict.dataset} · {conflict.key}
-                        </summary>
-                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            {(['local', 'remote'] as const).map((choice) => (
-                                <div
-                                    key={choice}
-                                    className="bg-muted/45 flex min-w-0 flex-col gap-2 rounded-md p-2.5"
-                                >
-                                    <p className="text-muted-foreground text-xs font-medium">
-                                        {t(`${scope}.${choice}_version`)}
-                                    </p>
-                                    <p className="max-h-40 flex-1 overflow-auto text-sm break-words whitespace-pre-wrap">
-                                        {(choice === 'local'
-                                            ? conflict.localPreview
-                                            : conflict.remotePreview) ??
-                                            t(`${scope}.deleted`)}
-                                    </p>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="self-start"
-                                        disabled={busy}
-                                        onClick={() =>
-                                            run(
-                                                () =>
-                                                    datasetSyncService.resolve(
-                                                        conflict,
-                                                        choice
-                                                    ),
-                                                onStatus
-                                            )
-                                        }
-                                    >
-                                        {t(`${scope}.choose_${choice}`)}
-                                    </Button>
-                                </div>
-                            ))}
-                        </div>
-                    </details>
+                        <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors duration-(--motion-fast) ease-(--ease-out-ui) outline-none hover:bg-(--state-hover-surface) focus-visible:ring-2 aria-expanded:bg-(--state-pressed-surface) motion-reduce:transition-none">
+                            <ChevronRightIcon
+                                aria-hidden="true"
+                                className="text-muted-foreground size-4 shrink-0 transition-transform duration-(--motion-fast) ease-(--ease-out-ui) aria-expanded:rotate-90 motion-reduce:transition-none"
+                            />
+                            <span className="min-w-0 flex-1 text-sm font-medium break-all">
+                                {conflict.dataset} · {conflict.key}
+                            </span>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent keepMounted>
+                            <div className="border-stroke-subtle flex flex-col gap-3 border-t p-3 sm:flex-row">
+                                {(['local', 'remote'] as const).map(
+                                    (choice) => (
+                                        <div
+                                            key={choice}
+                                            className="bg-muted/40 flex min-w-0 flex-1 flex-col gap-2 rounded-lg p-2.5"
+                                        >
+                                            <p className="text-muted-foreground text-xs font-medium">
+                                                {t(
+                                                    `${scope}.${choice}_version`
+                                                )}
+                                            </p>
+                                            <p className="max-h-40 flex-1 overflow-auto text-sm break-words whitespace-pre-wrap">
+                                                {(choice === 'local'
+                                                    ? conflict.localPreview
+                                                    : conflict.remotePreview) ??
+                                                    t(`${scope}.deleted`)}
+                                            </p>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="self-start"
+                                                disabled={busy}
+                                                onClick={() =>
+                                                    run(
+                                                        () =>
+                                                            datasetSyncService.resolve(
+                                                                conflict,
+                                                                choice
+                                                            ),
+                                                        onStatus
+                                                    )
+                                                }
+                                            >
+                                                {t(`${scope}.choose_${choice}`)}
+                                            </Button>
+                                        </div>
+                                    )
+                                )}
+                            </div>
+                        </CollapsibleContent>
+                    </Collapsible>
                 ))}
             </div>
         </section>

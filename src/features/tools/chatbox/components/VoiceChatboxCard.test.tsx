@@ -8,10 +8,10 @@ import {
     screen,
     waitFor
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoiceSnapshot } from '@/platform/tauri/bindings';
-import { useNavigationCacheStore } from '@/state/navigationCacheStore';
 
 import { VoiceChatboxCard } from './VoiceChatboxCard';
 
@@ -23,12 +23,7 @@ const bridge = vi.hoisted(() => ({
 }));
 
 vi.mock('@/platform/tauri/bindings', () => ({ commands: bridge }));
-vi.mock('@tauri-apps/plugin-fs', () => ({
-    BaseDirectory: { AppCache: 'cache' },
-    mkdir: vi.fn(),
-    readTextFile: vi.fn(),
-    writeTextFile: vi.fn()
-}));
+vi.mock('@/services/toastService', () => ({ toast: { add: vi.fn() } }));
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ t: (key: string) => key })
 }));
@@ -38,7 +33,8 @@ const snapshot: VoiceSnapshot = {
     supported: true,
     phase: 'idle',
     settings: {
-        enabled: false,
+        // 预览和设置只在启用后出现，卡片在启用时默认展开。
+        enabled: true,
         autoSend: false,
         translate: false,
         shortcut: 'Ctrl+Shift+F9',
@@ -67,125 +63,54 @@ function renderCard() {
 describe('VoiceChatboxCard', () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        useNavigationCacheStore.setState({ settingsCards: {}, hydrated: true });
         bridge.appVoiceChatboxSnapshot.mockResolvedValue(snapshot);
-        bridge.appVoiceChatboxDevices.mockResolvedValue([]);
     });
     afterEach(cleanup);
 
-    it('loads named input devices when the user expands voice settings', async () => {
+    it('reads no device inventory until explicitly requested', async () => {
         bridge.appVoiceChatboxDevices.mockResolvedValue([
-            { id: 'usb-mic', name: 'Microphone (USB Webcam)' },
-            { id: 'headset', name: 'Headset microphone' },
-            { id: 'unnamed', name: '' }
+            { id: 'mic-fixture', name: 'Fixture input' }
         ]);
         renderCard();
 
-        const panel = await screen.findByRole('button', {
-            name: `${scope}.title`
+        const refresh = await screen.findByRole('button', {
+            name: `${scope}.refresh_devices`
         });
         expect(bridge.appVoiceChatboxDevices).not.toHaveBeenCalled();
 
-        fireEvent.click(panel);
+        fireEvent.click(refresh);
+        const user = userEvent.setup();
+        await user.click(
+            await screen.findByRole('combobox', { name: `${scope}.microphone` })
+        );
         expect(
-            await screen.findByRole('option', {
-                name: 'Microphone (USB Webcam)'
-            })
-        ).toBeTruthy();
-        expect(
-            screen.getByRole('option', { name: 'Headset microphone' })
-        ).toBeTruthy();
-        expect(
-            screen.getByRole('option', { name: `${scope}.unnamed_device` })
+            await screen.findByRole('option', { name: 'Fixture input' })
         ).toBeTruthy();
         expect(bridge.appVoiceChatboxDevices).toHaveBeenCalledTimes(1);
     });
 
-    it('distinguishes an empty device list from a failed refresh', async () => {
-        bridge.appVoiceChatboxDevices
-            .mockResolvedValueOnce([])
-            .mockRejectedValueOnce('device_unavailable');
+    it('saves each changed option immediately without a save button', async () => {
+        bridge.appVoiceChatboxSave.mockResolvedValue(undefined);
         renderCard();
-        fireEvent.click(
-            await screen.findByRole('button', { name: `${scope}.title` })
-        );
-        expect(await screen.findByText(`${scope}.no_devices`)).toBeTruthy();
-        fireEvent.click(
-            screen.getByRole('button', { name: `${scope}.refresh_devices` })
-        );
-        expect(
-            await screen.findByText(`${scope}.device_read_failed`)
-        ).toBeTruthy();
-    });
 
-    it('guides first-time enablement and saves the selected device with the key', async () => {
-        bridge.appVoiceChatboxDevices.mockResolvedValue([
-            { id: 'usb-mic', name: 'Microphone (USB Webcam)' }
-        ]);
-        bridge.appVoiceChatboxSave.mockImplementation((settings) => {
-            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-                ...snapshot,
-                settings,
-                hasApiKey: true
-            });
-            return Promise.resolve();
-        });
-        renderCard();
+        expect(
+            await screen.findByRole('button', {
+                name: `${scope}.refresh_devices`
+            })
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'common.action.save' })
+        ).toBeNull();
         fireEvent.click(
-            await screen.findByRole('switch', { name: `${scope}.turn_on` })
+            await screen.findByRole('switch', { name: `${scope}.translate` })
         );
-        expect(bridge.appVoiceChatboxSave).not.toHaveBeenCalled();
-        await screen.findByRole('option', { name: 'Microphone (USB Webcam)' });
-        fireEvent.change(
-            screen.getByRole('combobox', { name: `${scope}.microphone` }),
-            {
-                target: { value: 'usb-mic' }
-            }
-        );
-        fireEvent.change(screen.getByLabelText(`${scope}.api_key`), {
-            target: { value: 'fixture-key' }
-        });
-        fireEvent.click(
-            screen.getByRole('button', { name: `${scope}.save_and_enable` })
-        );
+
         await waitFor(() =>
             expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith(
-                expect.objectContaining({ enabled: true, deviceId: 'usb-mic' }),
-                { type: 'replace', value: 'fixture-key' }
-            )
-        );
-        expect(
-            await screen.findByRole('switch', { name: `${scope}.turn_off` })
-        ).toBeTruthy();
-    });
-
-    it('turns a configured feature on and off directly from the header', async () => {
-        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-            ...snapshot,
-            hasApiKey: true
-        });
-        bridge.appVoiceChatboxSave.mockImplementation((settings) => {
-            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-                ...snapshot,
-                settings,
-                hasApiKey: true
-            });
-            return Promise.resolve();
-        });
-        renderCard();
-        fireEvent.click(
-            await screen.findByRole('switch', { name: `${scope}.turn_on` })
-        );
-        fireEvent.click(
-            await screen.findByRole('switch', { name: `${scope}.turn_off` })
-        );
-        await waitFor(() =>
-            expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith(
-                expect.objectContaining({ enabled: false }),
+                { ...snapshot.settings, translate: true },
                 { type: 'keep' }
             )
         );
-        expect(bridge.appVoiceChatboxDevices).not.toHaveBeenCalled();
     });
 
     it('sends the preview id only after the user clicks send', async () => {
@@ -198,7 +123,6 @@ describe('VoiceChatboxCard', () => {
         };
         bridge.appVoiceChatboxSnapshot.mockResolvedValue({
             ...snapshot,
-            settings: { ...snapshot.settings, enabled: true },
             preview
         });
         bridge.appVoiceChatboxSend.mockImplementation(() => {
