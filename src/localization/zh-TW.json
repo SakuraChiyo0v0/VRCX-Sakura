@@ -16,7 +16,7 @@
         "translate": "翻譯",
         "tts": "文字朗讀",
         "start_listening": "開始監聽",
-        "stop_listening": "停止監聽",
+        "stop_listening": "暫停監聽",
         "translation_failed": "Google 翻譯無法處理這條結果，請檢查網路後再試。",
         "translating": "正在翻譯…",
         "tts_voice": "系統語音",
@@ -29,7 +29,7 @@
         "loading": "正在讀取語音設定…",
         "phase": {
             "connecting": "正在連線至 Kikitan 語音服務…",
-            "idle": "已停止監聽",
+            "idle": "已暫停監聽",
             "listening": "正在監聽語音…",
             "translating": "正在本機翻譯…"
         },

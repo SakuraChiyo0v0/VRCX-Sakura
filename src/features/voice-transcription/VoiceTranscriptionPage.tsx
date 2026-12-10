@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { MicIcon, SquareIcon } from 'lucide-react';
+import { MicIcon, PauseIcon, SendIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -173,180 +173,114 @@ export function VoiceTranscriptionPage() {
                                         : 'grid gap-3'
                                 }
                             >
-                                <div className="flex min-w-0 flex-col gap-2">
+                                <VoiceResult
+                                    title={label('source_result')}
+                                    empty={label(
+                                        listening
+                                            ? 'phase.' + phase
+                                            : 'waiting_for_speech'
+                                    )}
+                                >
+                                    {snapshot?.partial ?? preview?.transcript}
+                                </VoiceResult>
+                                {translating && (
                                     <VoiceResult
-                                        title={label('source_result')}
+                                        title={label('translation_result')}
                                         empty={label(
-                                            listening
-                                                ? 'phase.' + phase
-                                                : 'waiting_for_speech'
+                                            phase === 'translating'
+                                                ? 'translating'
+                                                : 'waiting_for_translation'
                                         )}
                                     >
-                                        {snapshot?.partial ??
-                                            preview?.transcript}
+                                        {preview?.translation}
                                     </VoiceResult>
-                                    {snapshot?.supported && (
-                                        <Field
-                                            orientation="horizontal"
-                                            className="min-w-0 flex-wrap items-center gap-2"
+                                )}
+                            </div>
+                            {snapshot?.supported ? (
+                                <>
+                                    <div
+                                        className={
+                                            translating
+                                                ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center justify-items-center gap-3 [&>[data-slot=select-trigger]]:max-w-44'
+                                                : 'flex max-w-xs items-center gap-2'
+                                        }
+                                    >
+                                        <FieldLabel
+                                            htmlFor={id + '-source'}
+                                            className={
+                                                translating
+                                                    ? 'sr-only'
+                                                    : 'shrink-0'
+                                            }
                                         >
-                                            <FieldLabel
-                                                htmlFor={id + '-source'}
-                                            >
-                                                {t(scope + '.source_language')}
-                                            </FieldLabel>
-                                            <div className="w-44 max-w-full">
-                                                <VoiceSelect
-                                                    id={id + '-source'}
-                                                    value={
-                                                        snapshot.settings
-                                                            .sourceLanguage ??
-                                                        'english'
-                                                    }
-                                                    disabled={
-                                                        listening ||
-                                                        controlsBusy
-                                                    }
-                                                    items={sourceLanguages.map(
-                                                        (value) => ({
-                                                            value,
-                                                            label: t(
-                                                                scope +
-                                                                    '.language.' +
-                                                                    value
-                                                            )
-                                                        })
-                                                    )}
-                                                    onChange={(value) =>
-                                                        updateSettings({
-                                                            sourceLanguage:
-                                                                value as VoiceLanguage
-                                                        })
-                                                    }
-                                                />
-                                            </div>
-                                        </Field>
-                                    )}
-                                </div>
-                                {translating && (
-                                    <div className="flex min-w-0 flex-col gap-2">
-                                        <VoiceResult
-                                            title={label('translation_result')}
-                                            empty={label(
-                                                phase === 'translating'
-                                                    ? 'translating'
-                                                    : 'waiting_for_translation'
+                                            {t(scope + '.source_language')}
+                                        </FieldLabel>
+                                        <VoiceSelect
+                                            id={id + '-source'}
+                                            value={
+                                                snapshot.settings
+                                                    .sourceLanguage ?? 'english'
+                                            }
+                                            disabled={listening || controlsBusy}
+                                            items={sourceLanguages.map(
+                                                (value) => ({
+                                                    value,
+                                                    label: t(
+                                                        scope +
+                                                            '.language.' +
+                                                            value
+                                                    )
+                                                })
                                             )}
-                                        >
-                                            {preview?.translation}
-                                        </VoiceResult>
-                                        {snapshot?.supported && (
-                                            <Field
-                                                orientation="horizontal"
-                                                className="min-w-0 flex-wrap items-center gap-2"
-                                            >
+                                            onChange={(value) =>
+                                                updateSettings({
+                                                    sourceLanguage:
+                                                        value as VoiceLanguage
+                                                })
+                                            }
+                                        />
+                                        {translating && (
+                                            <>
                                                 <FieldLabel
                                                     htmlFor={id + '-target'}
+                                                    className="text-center"
                                                 >
                                                     {t(
                                                         scope +
                                                             '.target_language'
                                                     )}
                                                 </FieldLabel>
-                                                <div className="w-64 max-w-full">
-                                                    <VoiceSelect
-                                                        id={id + '-target'}
-                                                        value={
-                                                            snapshot.settings
-                                                                .targetLanguage ??
-                                                            'en'
-                                                        }
-                                                        disabled={
-                                                            listening ||
-                                                            controlsBusy
-                                                        }
-                                                        items={languageCodes.map(
-                                                            (value) => ({
-                                                                value,
-                                                                label: getLanguageName(
-                                                                    value
-                                                                )
-                                                            })
-                                                        )}
-                                                        onChange={(
+                                                <VoiceSelect
+                                                    id={id + '-target'}
+                                                    value={
+                                                        snapshot.settings
+                                                            .targetLanguage ??
+                                                        'en'
+                                                    }
+                                                    disabled={
+                                                        listening ||
+                                                        controlsBusy
+                                                    }
+                                                    items={languageCodes.map(
+                                                        (value) => ({
+                                                            value,
+                                                            label: getLanguageName(
+                                                                value
+                                                            )
+                                                        })
+                                                    )}
+                                                    onChange={(
+                                                        targetLanguage
+                                                    ) =>
+                                                        updateSettings({
                                                             targetLanguage
-                                                        ) =>
-                                                            updateSettings({
-                                                                targetLanguage
-                                                            })
-                                                        }
-                                                    />
-                                                </div>
-                                            </Field>
+                                                        })
+                                                    }
+                                                />
+                                            </>
                                         )}
                                     </div>
-                                )}
-                            </div>
-                            {snapshot?.supported ? (
-                                <>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant={
-                                                listening
-                                                    ? 'destructive'
-                                                    : 'default'
-                                            }
-                                            disabled={controlsBusy}
-                                            onClick={() =>
-                                                listeningAction.mutate()
-                                            }
-                                        >
-                                            {listening ? (
-                                                <SquareIcon />
-                                            ) : (
-                                                <MicIcon />
-                                            )}
-                                            {label(
-                                                listening
-                                                    ? 'stop_listening'
-                                                    : 'start_listening'
-                                            )}
-                                        </Button>
-                                        <span
-                                            role="status"
-                                            className="text-muted-foreground text-sm"
-                                        >
-                                            {label('phase.' + phase)}
-                                        </span>
-                                        {preview?.sendText && (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="outline"
-                                                className="sm:ml-auto"
-                                                disabled={
-                                                    Boolean(snapshot.partial) ||
-                                                    sendAction.isPending ||
-                                                    preview.sent
-                                                }
-                                                onClick={() =>
-                                                    sendAction.mutate(
-                                                        preview.id
-                                                    )
-                                                }
-                                            >
-                                                {t(
-                                                    scope +
-                                                        (preview.sent
-                                                            ? '.sent'
-                                                            : '.send')
-                                                )}
-                                            </Button>
-                                        )}
-                                    </div>
-                                    <div className="flex flex-wrap items-start gap-3">
+                                    <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
                                         <VoiceDeviceField
                                             selected={
                                                 snapshot.settings.deviceId
@@ -356,6 +290,40 @@ export function VoiceTranscriptionPage() {
                                                 updateSettings({ deviceId })
                                             }
                                         />
+                                        <div className="flex min-h-8 flex-wrap items-center gap-2">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={
+                                                    listening
+                                                        ? 'secondary'
+                                                        : 'default'
+                                                }
+                                                disabled={controlsBusy}
+                                                onClick={() =>
+                                                    listeningAction.mutate()
+                                                }
+                                            >
+                                                {listening ? (
+                                                    <PauseIcon />
+                                                ) : (
+                                                    <MicIcon />
+                                                )}
+                                                {label(
+                                                    listening
+                                                        ? 'stop_listening'
+                                                        : 'start_listening'
+                                                )}
+                                            </Button>
+                                            <span
+                                                role="status"
+                                                className="text-muted-foreground text-sm"
+                                            >
+                                                {label('phase.' + phase)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                                         <Field
                                             orientation="horizontal"
                                             className="w-auto items-center gap-2"
@@ -368,9 +336,12 @@ export function VoiceTranscriptionPage() {
                                                 disabled={
                                                     controlsBusy || listening
                                                 }
-                                                onCheckedChange={(autoSend) =>
-                                                    updateSettings({ autoSend })
-                                                }
+                                                onCheckedChange={(autoSend) => {
+                                                    sendAction.reset();
+                                                    updateSettings({
+                                                        autoSend
+                                                    });
+                                                }}
                                             />
                                             <FieldLabel
                                                 htmlFor={id + '-auto-send'}
@@ -378,6 +349,34 @@ export function VoiceTranscriptionPage() {
                                                 {label('auto_send_chatbox')}
                                             </FieldLabel>
                                         </Field>
+                                        {!snapshot.settings.autoSend && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={
+                                                    !preview?.sendText ||
+                                                    Boolean(snapshot.partial) ||
+                                                    sendAction.isPending ||
+                                                    controlsBusy ||
+                                                    preview.sent
+                                                }
+                                                onClick={() => {
+                                                    if (preview)
+                                                        sendAction.mutate(
+                                                            preview.id
+                                                        );
+                                                }}
+                                            >
+                                                <SendIcon />
+                                                {t(
+                                                    scope +
+                                                        (preview?.sent
+                                                            ? '.sent'
+                                                            : '.send')
+                                                )}
+                                            </Button>
+                                        )}
                                     </div>
                                     <p className="text-muted-foreground text-xs">
                                         {label('kikitan_notice')}

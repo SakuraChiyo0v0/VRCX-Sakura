@@ -103,10 +103,10 @@ describe('VoiceTranscriptionPage', () => {
         expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith('translation');
         await screen.findByText('正在说话');
         expect(
-            screen.queryByRole('button', {
+            screen.getByRole<HTMLButtonElement>('button', {
                 name: 'view.tools.chatbox.voice.send'
-            })
-        ).toBeNull();
+            }).disabled
+        ).toBe(true);
         expect(bridge.appVoiceChatboxSend).not.toHaveBeenCalled();
         view.unmount();
         expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
@@ -146,19 +146,86 @@ describe('VoiceTranscriptionPage', () => {
         });
     });
 
-    it('persists explicit automatic Chatbox sending without starting the microphone', async () => {
+    it('switches between automatic and manual sending without starting the microphone', async () => {
         const user = userEvent.setup();
+        let snapshot = idle;
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
+        bridge.appVoiceChatboxSave.mockImplementation(async (settings) => {
+            snapshot = { ...snapshot, settings };
+        });
         renderPage();
-        await user.click(
-            await screen.findByRole('switch', {
-                name: 'voice_tool.auto_send_chatbox'
-            })
-        );
-        expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith({
+        const autoSend = await screen.findByRole('switch', {
+            name: 'voice_tool.auto_send_chatbox'
+        });
+        const send = () =>
+            screen.queryByRole<HTMLButtonElement>('button', {
+                name: 'view.tools.chatbox.voice.send'
+            });
+
+        expect(send()?.disabled).toBe(true);
+        await user.click(autoSend);
+        await waitFor(() => expect(send()).toBeNull());
+        expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith({
             ...idle.settings,
             autoSend: true
         });
+
+        await user.click(autoSend);
+        await waitFor(() => expect(send()?.disabled).toBe(true));
+        expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith(
+            idle.settings
+        );
         expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(bridge.appVoiceChatboxSend).not.toHaveBeenCalled();
+    });
+
+    it('uses the same controls in transcription and sends the finalized original', async () => {
+        const user = userEvent.setup();
+        bridge.appVoiceChatboxStart.mockImplementation(async () => {
+            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+                ...idle,
+                listening: true,
+                phase: 'listening',
+                preview: {
+                    id: 12,
+                    transcript: '你好',
+                    translation: null,
+                    sendText: '你好',
+                    sent: false
+                }
+            });
+        });
+        renderPage();
+        await user.click(
+            screen.getByRole('tab', { name: 'voice_tool.transcribe' })
+        );
+        expect(
+            screen.queryByRole('combobox', {
+                name: 'view.tools.chatbox.voice.target_language'
+            })
+        ).toBeNull();
+
+        const device = await screen.findByRole('combobox', {
+            name: 'view.tools.chatbox.voice.microphone'
+        });
+        const start = screen.getByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        expect(
+            device.compareDocumentPosition(start) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        await user.click(start);
+        expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith(
+            'transcription'
+        );
+        await screen.findByText('你好');
+        await user.click(
+            screen.getByRole('button', {
+                name: 'view.tools.chatbox.voice.send'
+            })
+        );
+        expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(12);
     });
 
     it('uses native speech only for explicit TTS play and stop actions', async () => {

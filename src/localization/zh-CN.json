@@ -16,7 +16,7 @@
         "translate": "翻译",
         "tts": "文字朗读",
         "start_listening": "开始监听",
-        "stop_listening": "停止监听",
+        "stop_listening": "暂停监听",
         "translation_failed": "Google 翻译未能处理这条结果，请检查网络后重试。",
         "translating": "正在翻译…",
         "tts_voice": "系统语音",
@@ -29,7 +29,7 @@
         "loading": "正在读取语音设置…",
         "phase": {
             "connecting": "正在连接 Kikitan 语音服务…",
-            "idle": "已停止监听",
+            "idle": "已暂停监听",
             "listening": "正在监听语音…",
             "translating": "正在本地翻译…"
         },
@@ -3020,7 +3020,7 @@
                     "default_device": "跟随 Windows 默认输入",
                     "saved_device": "已保存的输入设备",
                     "source_language": "说话语言",
-                    "target_language": "翻译成",
+                    "target_language": "翻译为",
                     "refresh_devices": "刷新",
                     "translate": "翻译",
                     "auto_send": "自动发送",
@@ -3032,7 +3032,7 @@
                     "speech_model": "转写模型",
                     "translation_model": "翻译模型",
                     "disabled": "已关闭",
-                    "send": "发到 VRChat",
+                    "send": "发送到 VRChat",
                     "sent": "已发送",
                     "language": {
                         "auto": "自动识别",

@@ -16,7 +16,7 @@
         "translate": "Translation",
         "tts": "Text to speech",
         "start_listening": "Start listening",
-        "stop_listening": "Stop listening",
+        "stop_listening": "Pause listening",
         "translation_failed": "Google Translate could not translate this result. Check your connection and retry.",
         "translating": "Translating…",
         "tts_voice": "System voice",
@@ -29,7 +29,7 @@
         "loading": "Reading voice settings…",
         "phase": {
             "connecting": "Connecting to Kikitan speech…",
-            "idle": "Listening stopped",
+            "idle": "Listening paused",
             "listening": "Listening for speech…",
             "translating": "Translating locally…"
         },
