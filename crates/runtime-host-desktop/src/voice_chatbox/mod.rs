@@ -112,6 +112,14 @@ pub enum VoiceIssue {
     Unsupported,
     #[error("microphone is unavailable")]
     DeviceUnavailable,
+    #[error("microphone access was denied")]
+    MicPermission,
+    #[error("microphone is busy")]
+    MicBusy,
+    #[error("microphone format is unsupported")]
+    MicFormat,
+    #[error("microphone stream could not be opened")]
+    MicOpenFailed,
     #[error("voice processing cannot keep up with the input")]
     ProcessingOverload,
     #[error("no speech to transcribe")]

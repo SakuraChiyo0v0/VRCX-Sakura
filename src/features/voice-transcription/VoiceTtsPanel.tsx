@@ -43,6 +43,18 @@ export function VoiceTtsPanel() {
     return (
         <Card>
             <CardContent className="flex flex-col gap-3">
+                <Field className="gap-1.5">
+                    <FieldLabel htmlFor={id + '-text'}>
+                        {t('voice_tool.tts_text')}
+                    </FieldLabel>
+                    <Textarea
+                        id={id + '-text'}
+                        className="min-h-36"
+                        value={text}
+                        maxLength={2000}
+                        onChange={(event) => setText(event.currentTarget.value)}
+                    />
+                </Field>
                 <Field className="max-w-96 gap-1.5">
                     <FieldLabel htmlFor={id + '-voice'}>
                         {t('voice_tool.tts_voice')}
@@ -61,17 +73,6 @@ export function VoiceTtsPanel() {
                                     : entry.name
                             }))
                         ]}
-                    />
-                </Field>
-                <Field className="gap-1.5">
-                    <FieldLabel htmlFor={id + '-text'}>
-                        {t('voice_tool.tts_text')}
-                    </FieldLabel>
-                    <Textarea
-                        id={id + '-text'}
-                        value={text}
-                        maxLength={2000}
-                        onChange={(event) => setText(event.currentTarget.value)}
                     />
                 </Field>
                 <div className="flex flex-wrap gap-2">

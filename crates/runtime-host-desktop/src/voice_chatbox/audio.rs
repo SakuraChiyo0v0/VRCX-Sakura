@@ -140,14 +140,11 @@ impl SpeechSegmenter {
 
 #[cfg(all(windows, feature = "voice-chatbox"))]
 pub(super) mod native {
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
-    };
+    use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    use cpal::{DeviceId, FromSample, SampleFormat, SizedSample};
+    use cpal::{DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedStreamConfig};
     use tokio::sync::mpsc::{error::TrySendError, Sender};
 
     use super::{encode_wav, SpeechSegmenter, VoiceIssue, FRAME_MS};
@@ -162,7 +159,10 @@ pub(super) mod native {
             .map_err(|_| VoiceIssue::DeviceUnavailable)?
             .filter_map(|device| {
                 let id = device.id().ok()?.to_string();
-                let name = device.description().ok()?.name().to_owned();
+                let name = device
+                    .description()
+                    .map(|desc| desc.name().to_owned())
+                    .unwrap_or_default();
                 Some(VoiceDevice { id, name })
             })
             .collect();
@@ -199,31 +199,18 @@ pub(super) mod native {
             None => host.default_input_device(),
         }
         .ok_or(VoiceIssue::DeviceUnavailable)?;
-        let format = device
-            .default_input_config()
-            .map_err(|_| VoiceIssue::DeviceUnavailable)?;
-        let config = format.config();
-        if !(8_000..=384_000).contains(&config.sample_rate) {
-            return Err(VoiceIssue::DeviceUnavailable);
-        }
-        let rate = config.sample_rate;
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let stream_issue = Arc::new(Mutex::new(None));
+        let (stream, rate) = open_input(&device, &buffer, &stream_issue)?;
         let limit = rate as usize / 2;
-        let buffer = Arc::new(Mutex::new(Vec::with_capacity(limit)));
-        let disconnected = Arc::new(AtomicBool::new(false));
-        let stream = match format.sample_format() {
-            SampleFormat::F32 => input::<f32>(&device, &config, &buffer, limit, &disconnected),
-            SampleFormat::I16 => input::<i16>(&device, &config, &buffer, limit, &disconnected),
-            SampleFormat::I32 => input::<i32>(&device, &config, &buffer, limit, &disconnected),
-            SampleFormat::I24 => {
-                input::<cpal::I24>(&device, &config, &buffer, limit, &disconnected)
-            }
-            SampleFormat::U16 => input::<u16>(&device, &config, &buffer, limit, &disconnected),
-            _ => return Err(VoiceIssue::DeviceUnavailable),
-        }?;
+        buffer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .reserve(limit);
         if !matches!(end.try_recv(), Err(mpsc::TryRecvError::Empty)) {
             return Ok(());
         }
-        stream.play().map_err(|_| VoiceIssue::DeviceUnavailable)?;
+        stream.play().map_err(|error| input_issue(error.kind()))?;
         let frame_size = rate as usize * FRAME_MS / 1000;
         let mut speech = SpeechSegmenter::new(frame_size);
         let mut pending = Vec::with_capacity(limit + frame_size);
@@ -232,8 +219,12 @@ pub(super) mod native {
             end.recv_timeout(Duration::from_millis(20)),
             Err(mpsc::RecvTimeoutError::Timeout)
         ) {
-            if disconnected.load(Ordering::Acquire) {
-                return Err(VoiceIssue::DeviceUnavailable);
+            if let Some(issue) = stream_issue
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .take()
+            {
+                return Err(issue);
             }
             pending.append(&mut *buffer.lock().unwrap_or_else(|error| error.into_inner()));
             let complete_length = pending.len() / frame_size * frame_size;
@@ -260,22 +251,92 @@ pub(super) mod native {
         Ok(())
     }
 
+    fn input_issue(kind: ErrorKind) -> VoiceIssue {
+        match kind {
+            ErrorKind::PermissionDenied => VoiceIssue::MicPermission,
+            ErrorKind::DeviceBusy => VoiceIssue::MicBusy,
+            ErrorKind::UnsupportedConfig => VoiceIssue::MicFormat,
+            ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated => {
+                VoiceIssue::DeviceUnavailable
+            }
+            _ => VoiceIssue::MicOpenFailed,
+        }
+    }
+
+    fn open_input(
+        device: &cpal::Device,
+        buffer: &Arc<Mutex<Vec<f32>>>,
+        stream_issue: &Arc<Mutex<Option<VoiceIssue>>>,
+    ) -> Result<(cpal::Stream, u32), VoiceIssue> {
+        let default = device
+            .default_input_config()
+            .map_err(|error| input_issue(error.kind()));
+        let result = default
+            .as_ref()
+            .map_err(|issue| *issue)
+            .and_then(|format| build_input(device, format, buffer, stream_issue));
+        match result {
+            Err(VoiceIssue::MicFormat) => {}
+            other => return other,
+        }
+
+        let ranges = device
+            .supported_input_configs()
+            .map_err(|error| input_issue(error.kind()))?;
+        for range in ranges.take(16) {
+            let rate = 48_000.clamp(range.min_sample_rate(), range.max_sample_rate());
+            let format = range.with_sample_rate(rate);
+            if default.as_ref().is_ok_and(|value| {
+                value.config() == format.config() && value.sample_format() == format.sample_format()
+            }) {
+                continue;
+            }
+            match build_input(device, &format, buffer, stream_issue) {
+                Err(VoiceIssue::MicFormat) => continue,
+                other => return other,
+            }
+        }
+        Err(VoiceIssue::MicFormat)
+    }
+
+    fn build_input(
+        device: &cpal::Device,
+        format: &SupportedStreamConfig,
+        buffer: &Arc<Mutex<Vec<f32>>>,
+        stream_issue: &Arc<Mutex<Option<VoiceIssue>>>,
+    ) -> Result<(cpal::Stream, u32), VoiceIssue> {
+        let config = format.config();
+        let rate = config.sample_rate;
+        if !(8_000..=384_000).contains(&rate) || config.channels == 0 {
+            return Err(VoiceIssue::MicFormat);
+        }
+        let limit = rate as usize / 2;
+        let stream = match format.sample_format() {
+            SampleFormat::F32 => input::<f32>(device, &config, buffer, limit, stream_issue),
+            SampleFormat::F64 => input::<f64>(device, &config, buffer, limit, stream_issue),
+            SampleFormat::I16 => input::<i16>(device, &config, buffer, limit, stream_issue),
+            SampleFormat::I32 => input::<i32>(device, &config, buffer, limit, stream_issue),
+            SampleFormat::I24 => input::<cpal::I24>(device, &config, buffer, limit, stream_issue),
+            SampleFormat::U16 => input::<u16>(device, &config, buffer, limit, stream_issue),
+            SampleFormat::U8 => input::<u8>(device, &config, buffer, limit, stream_issue),
+            _ => return Err(VoiceIssue::MicFormat),
+        }?;
+        Ok((stream, rate))
+    }
+
     fn input<T: SizedSample>(
         device: &cpal::Device,
         config: &cpal::StreamConfig,
         buffer: &Arc<Mutex<Vec<f32>>>,
         limit: usize,
-        disconnected: &Arc<AtomicBool>,
+        stream_issue: &Arc<Mutex<Option<VoiceIssue>>>,
     ) -> Result<cpal::Stream, VoiceIssue>
     where
         f32: FromSample<T>,
     {
         let channels = usize::from(config.channels);
-        if channels == 0 {
-            return Err(VoiceIssue::DeviceUnavailable);
-        }
         let buffer = buffer.clone();
-        let disconnected = disconnected.clone();
+        let stream_issue = stream_issue.clone();
         device
             .build_input_stream(
                 *config,
@@ -292,10 +353,17 @@ pub(super) mod native {
                             / channels as f32
                     }));
                 },
-                move |_| disconnected.store(true, Ordering::Release),
+                move |error| {
+                    if !matches!(error.kind(), ErrorKind::DeviceChanged | ErrorKind::Xrun) {
+                        *stream_issue
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner()) =
+                            Some(input_issue(error.kind()));
+                    }
+                },
                 None,
             )
-            .map_err(|_| VoiceIssue::DeviceUnavailable)
+            .map_err(|error| input_issue(error.kind()))
     }
 }
 

@@ -1,11 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-    commands,
     type VoiceKeyUpdate,
-    type VoiceLanguage,
     type VoiceSettings
 } from '@/platform/tauri/bindings';
 import { SecretInput } from '@/ui/secret-input';
@@ -17,37 +14,23 @@ import { Switch } from '@/ui/shadcn/switch';
 import { VoiceSelect } from './VoiceSelect';
 
 const scope = 'view.tools.chatbox.voice';
-const inputLanguages = ['auto', 'chinese', 'japanese', 'english'] as const;
 
 export function VoiceInputSettings({
     settings,
     hasApiKey,
     disabled,
-    listening,
     showAutoSend,
     onSave
 }: {
     settings: VoiceSettings;
     hasApiKey: boolean;
     disabled: boolean;
-    listening: boolean;
     showAutoSend: boolean;
     onSave(settings: VoiceSettings, key?: VoiceKeyUpdate): Promise<boolean>;
 }) {
     const { t } = useTranslation();
     const id = useId();
     const [keyValue, setKeyValue] = useState('');
-    const devices = useQuery({
-        queryKey: ['voice-chatbox', 'devices'],
-        queryFn: commands.appVoiceChatboxDevices,
-        retry: false,
-        staleTime: 5_000,
-        refetchOnWindowFocus: true
-    });
-    const inputs = devices.data ?? [];
-    const selected = settings.deviceId;
-    const selectedMissing =
-        selected && !inputs.some(({ id }) => id === selected);
     const label = (name: string) => t(scope + '.' + name);
 
     function commit(next: Partial<VoiceSettings>) {
@@ -56,102 +39,25 @@ export function VoiceInputSettings({
 
     return (
         <FieldGroup className="gap-3">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <Field className="min-w-0 gap-1.5">
-                    <FieldLabel htmlFor={id + '-device'}>
-                        {label('microphone')}
-                    </FieldLabel>
-                    <VoiceSelect
-                        id={id + '-device'}
-                        value={selected ?? ''}
-                        disabled={disabled}
-                        onOpen={() => void devices.refetch()}
-                        onChange={(deviceId) =>
-                            commit({ deviceId: deviceId || null })
-                        }
-                        items={[
-                            { value: '', label: label('default_device') },
-                            ...(selectedMissing
-                                ? [
-                                      {
-                                          value: selected,
-                                          label: label('saved_device')
-                                      }
-                                  ]
-                                : []),
-                            ...inputs.map((device) => ({
-                                value: device.id,
-                                label: device.name
-                            }))
-                        ]}
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                        <span
-                            role="status"
-                            className="text-muted-foreground text-xs"
-                        >
-                            {devices.isError
-                                ? label('device_read_failed')
-                                : devices.isPending
-                                  ? label('loading_devices')
-                                  : selectedMissing
-                                    ? label('selected_missing')
-                                    : inputs.length === 0
-                                      ? label('no_devices')
-                                      : t(scope + '.device_count', {
-                                            count: inputs.length
-                                        })}
-                        </span>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            disabled={devices.isFetching || listening}
-                            onClick={() => void devices.refetch()}
-                        >
-                            {label('refresh_devices')}
-                        </Button>
-                    </div>
-                </Field>
-                <Field className="gap-1.5">
-                    <FieldLabel htmlFor={id + '-language'}>
-                        {label('source_language')}
-                    </FieldLabel>
-                    <VoiceSelect
-                        id={id + '-language'}
-                        value={settings.sourceLanguage ?? 'auto'}
-                        disabled={disabled}
-                        items={inputLanguages.map((value) => ({
-                            value,
-                            label: label('language.' + value)
-                        }))}
-                        onChange={(sourceLanguage) =>
-                            commit({
-                                sourceLanguage: sourceLanguage as VoiceLanguage
-                            })
-                        }
-                    />
-                </Field>
-                <Field className="gap-1.5">
-                    <FieldLabel htmlFor={id + '-provider'}>
-                        {label('provider')}
-                    </FieldLabel>
-                    <VoiceSelect
-                        id={id + '-provider'}
-                        value={settings.provider ?? 'local'}
-                        disabled={disabled}
-                        items={['local', 'groq'].map((value) => ({
-                            value,
-                            label: label('provider_' + value)
-                        }))}
-                        onChange={(provider) =>
-                            commit({
-                                provider: provider === 'groq' ? 'groq' : 'local'
-                            })
-                        }
-                    />
-                </Field>
-            </div>
+            <Field className="gap-1.5">
+                <FieldLabel htmlFor={id + '-provider'}>
+                    {label('provider')}
+                </FieldLabel>
+                <VoiceSelect
+                    id={id + '-provider'}
+                    value={settings.provider ?? 'local'}
+                    disabled={disabled}
+                    items={['local', 'groq'].map((value) => ({
+                        value,
+                        label: label('provider_' + value)
+                    }))}
+                    onChange={(provider) =>
+                        commit({
+                            provider: provider === 'groq' ? 'groq' : 'local'
+                        })
+                    }
+                />
+            </Field>
             {settings.provider === 'groq' && (
                 <div className="grid gap-3 sm:grid-cols-2">
                     <Field className="gap-1.5">

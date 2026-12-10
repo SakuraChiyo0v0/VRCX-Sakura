@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoiceSnapshot } from '@/platform/tauri/bindings';
+import { useNavigationCacheStore } from '@/state/navigationCacheStore';
 
 import { VoiceTranscriptionPage } from './VoiceTranscriptionPage';
 
@@ -70,6 +71,7 @@ function renderPage() {
 describe('VoiceTranscriptionPage', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        useNavigationCacheStore.setState({ hydrated: true, settingsCards: {} });
         bridge.appVoiceChatboxSnapshot.mockResolvedValue(idle);
         bridge.appVoiceChatboxDevices.mockResolvedValue([
             { id: 'usb', name: 'USB Microphone' }
@@ -90,6 +92,17 @@ describe('VoiceTranscriptionPage', () => {
             expect(bridge.appVoiceChatboxDevices).toHaveBeenCalled()
         );
         expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(
+            screen.getByRole('heading', { name: 'voice_tool.source_result' })
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('heading', {
+                name: 'voice_tool.translation_result'
+            })
+        ).toBeTruthy();
+        await user.click(
+            screen.getByRole('tab', { name: 'voice_tool.transcribe' })
+        );
 
         bridge.appVoiceChatboxStart.mockImplementation(async () => {
             bridge.appVoiceChatboxSnapshot.mockResolvedValue({
@@ -129,9 +142,6 @@ describe('VoiceTranscriptionPage', () => {
             name: 'voice_tool.start_listening'
         });
         await user.click(
-            screen.getByRole('tab', { name: 'voice_tool.translate' })
-        );
-        await user.click(
             screen.getByRole('combobox', {
                 name: 'view.tools.chatbox.voice.target_language'
             })
@@ -139,8 +149,13 @@ describe('VoiceTranscriptionPage', () => {
         await user.click(
             await screen.findByRole('option', { name: /Français/ })
         );
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.manual_input' })
+        );
         await user.type(
-            screen.getByRole('textbox', { name: 'voice_tool.manual_text' }),
+            await screen.findByRole('textbox', {
+                name: 'voice_tool.manual_text'
+            }),
             'Hello'
         );
         await user.click(
@@ -175,6 +190,21 @@ describe('VoiceTranscriptionPage', () => {
             })
         );
         expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(7, 'Bienvenue');
+    });
+
+    it('shows the input controls and the specific microphone failure', async () => {
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            issue: 'mic_busy'
+        });
+        renderPage();
+        const error = await screen.findByRole('alert');
+        expect(error.textContent).toBe('voice_tool.mic_busy');
+        expect(
+            screen.getByRole('combobox', {
+                name: 'view.tools.chatbox.voice.microphone'
+            })
+        ).toBeTruthy();
     });
 
     it('uses native speech only for explicit play and stop actions', async () => {

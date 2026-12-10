@@ -1,5 +1,15 @@
 {
     "voice_tool": {
+        "input_settings": "Input settings",
+        "source_result": "Recognized speech",
+        "translation_result": "Translation result",
+        "waiting_for_speech": "Start listening to see your speech here.",
+        "waiting_for_translation": "Your translation will appear here.",
+        "manual_input": "Type text",
+        "mic_permission": "Windows denied microphone access. Allow desktop apps to use the microphone under Privacy & security → Microphone.",
+        "mic_busy": "The microphone is in use. Close any app holding it in exclusive mode and try again.",
+        "mic_format": "Sakura could not open any compatible recording format for this input. Check its format under Windows Sound → Input or choose another device.",
+        "mic_open_failed": "Windows could not start recording from this input. Check microphone permissions and test the selected device in Windows Sound → Input.",
         "title": "Voice & translation",
         "description": "Transcribe speech, translate text, or read it aloud.",
         "modes": "Voice tool mode",

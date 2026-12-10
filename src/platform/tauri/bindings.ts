@@ -8481,6 +8481,10 @@ export type VoiceDevice = {
 export type VoiceIssue =
     | 'unsupported'
     | 'device_unavailable'
+    | 'mic_permission'
+    | 'mic_busy'
+    | 'mic_format'
+    | 'mic_open_failed'
     | 'processing_overload'
     | 'no_speech'
     | 'missing_key'

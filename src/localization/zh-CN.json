@@ -1,5 +1,15 @@
 {
     "voice_tool": {
+        "input_settings": "输入设置",
+        "source_result": "识别原文",
+        "translation_result": "翻译结果",
+        "waiting_for_speech": "开始监听后，识别结果会显示在这里。",
+        "waiting_for_translation": "译文会显示在这里。",
+        "manual_input": "手动输入",
+        "mic_permission": "Windows 拒绝了麦克风访问。请在「隐私和安全性 → 麦克风」中允许桌面应用访问。",
+        "mic_busy": "麦克风正被占用。关闭独占该设备的应用后重试。",
+        "mic_format": "Sakura 无法使用这个设备支持的录音格式。请在「声音 → 输入」检查设备格式，或选择其他设备。",
+        "mic_open_failed": "Windows 无法从这个设备开始录音。请检查麦克风权限，并在「声音 → 输入」中测试该设备。",
         "title": "语音与翻译",
         "description": "识别语音、翻译文字或朗读文本。",
         "modes": "语音工具模式",

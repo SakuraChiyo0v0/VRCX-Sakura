@@ -1,5 +1,15 @@
 {
     "voice_tool": {
+        "input_settings": "輸入設定",
+        "source_result": "辨識原文",
+        "translation_result": "翻譯結果",
+        "waiting_for_speech": "開始監聽後，辨識結果會顯示在這裡。",
+        "waiting_for_translation": "譯文會顯示在這裡。",
+        "manual_input": "手動輸入",
+        "mic_permission": "Windows 拒絕存取麥克風。請在「隱私權與安全性 → 麥克風」允許桌面應用程式存取。",
+        "mic_busy": "麥克風正在使用中。關閉獨佔此裝置的應用程式後再試。",
+        "mic_format": "Sakura 無法使用這個裝置支援的錄音格式。請在「音效 → 輸入」檢查裝置格式，或改用其他裝置。",
+        "mic_open_failed": "Windows 無法從這個裝置開始錄音。請檢查麥克風權限，並在「音效 → 輸入」測試此裝置。",
         "title": "語音與翻譯",
         "description": "辨識語音、翻譯文字或朗讀文字。",
         "modes": "語音工具模式",
