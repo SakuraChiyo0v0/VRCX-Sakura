@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { MicIcon, PauseIcon, SendIcon } from 'lucide-react';
+import { MicIcon, PauseIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,8 +13,7 @@ import {
 } from '@/platform/tauri/bindings';
 import { Button } from '@/ui/shadcn/button';
 import { Card, CardContent, CardHeader } from '@/ui/shadcn/card';
-import { Field, FieldLabel } from '@/ui/shadcn/field';
-import { Switch } from '@/ui/shadcn/switch';
+import { FieldLabel } from '@/ui/shadcn/field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 import { VoiceDeviceField } from './VoiceDeviceField';
@@ -103,13 +102,6 @@ export function VoiceTranscriptionPage() {
         }
     });
 
-    const sendAction = useMutation({
-        mutationFn: async (resultId: number) => {
-            await commands.appVoiceChatboxSend(resultId);
-            await state.refetch();
-        }
-    });
-
     useEffect(
         () => () => {
             if (ownsListener.current) {
@@ -132,15 +124,9 @@ export function VoiceTranscriptionPage() {
     function changeMode(next: Mode) {
         setMode(next);
         listeningAction.reset();
-        sendAction.reset();
         setShowResult(false);
         if (listening) listeningAction.mutate(next);
     }
-
-    const speechIssue =
-        issue ??
-        (sendAction.variables === preview?.id ? sendAction.error : null);
-    const autoSend = snapshot?.settings.autoSend ?? false;
 
     return (
         <PageScaffold>
@@ -322,68 +308,14 @@ export function VoiceTranscriptionPage() {
                                             {label('phase.' + phase)}
                                         </span>
                                     </div>
-                                    <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
-                                        <Field
-                                            orientation="horizontal"
-                                            className="w-auto items-center gap-2"
-                                        >
-                                            <Switch
-                                                id={id + '-auto-send'}
-                                                checked={autoSend}
-                                                disabled={controlsBusy}
-                                                onCheckedChange={(autoSend) => {
-                                                    sendAction.reset();
-                                                    updateSettings({
-                                                        autoSend
-                                                    });
-                                                }}
-                                            />
-                                            <FieldLabel
-                                                htmlFor={id + '-auto-send'}
-                                            >
-                                                {label('auto_send_chatbox')}
-                                            </FieldLabel>
-                                        </Field>
-                                        {autoSend ? (
-                                            <span
-                                                role="status"
-                                                className="text-muted-foreground text-sm"
-                                            >
-                                                {preview?.sent
-                                                    ? t(scope + '.sent')
-                                                    : label(
-                                                          'send_on_phrase_end'
-                                                      )}
-                                            </span>
-                                        ) : (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="outline"
-                                                disabled={
-                                                    !preview?.sendText ||
-                                                    Boolean(partial) ||
-                                                    sendAction.isPending ||
-                                                    controlsBusy ||
-                                                    preview.sent
-                                                }
-                                                onClick={() => {
-                                                    if (preview)
-                                                        sendAction.mutate(
-                                                            preview.id
-                                                        );
-                                                }}
-                                            >
-                                                <SendIcon />
-                                                {t(
-                                                    scope +
-                                                        (preview?.sent
-                                                            ? '.sent'
-                                                            : '.send')
-                                                )}
-                                            </Button>
-                                        )}
-                                    </div>
+                                    <p
+                                        role="status"
+                                        className="text-muted-foreground text-sm"
+                                    >
+                                        {preview?.sent
+                                            ? label('chatbox_sent')
+                                            : label('send_on_phrase_end')}
+                                    </p>
                                     <p className="text-muted-foreground text-xs">
                                         {label('kikitan_notice')}
                                     </p>
@@ -410,12 +342,12 @@ export function VoiceTranscriptionPage() {
                                             : label('loading')}
                                     </p>
                                 ))}
-                            {speechIssue && (
+                            {issue && (
                                 <p
                                     role="alert"
                                     className="text-destructive text-sm"
                                 >
-                                    {t(voiceErrorLabel(speechIssue))}
+                                    {t(voiceErrorLabel(issue))}
                                 </p>
                             )}
                         </TabsContent>

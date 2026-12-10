@@ -16,7 +16,6 @@ const bridge = vi.hoisted(() => ({
     appVoiceChatboxSave: vi.fn(),
     appVoiceChatboxStart: vi.fn(),
     appVoiceChatboxStop: vi.fn(),
-    appVoiceChatboxSend: vi.fn(),
     appHostTtsVoices: vi.fn(),
     appHostTtsSpeak: vi.fn()
 }));
@@ -32,7 +31,6 @@ const idle: VoiceSnapshot = {
     phase: 'idle',
     settings: {
         deviceId: null,
-        autoSend: false,
         sourceLanguage: 'chinese',
         targetLanguage: 'en'
     },
@@ -102,18 +100,18 @@ describe('VoiceTranscriptionPage', () => {
         await user.click(start);
         expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith('translation');
         await screen.findByText('正在说话');
+        expect(screen.getByText('voice_tool.send_on_phrase_end')).toBeTruthy();
+        expect(screen.queryByRole('switch')).toBeNull();
         expect(
-            screen.getByRole<HTMLButtonElement>('button', {
+            screen.queryByRole('button', {
                 name: 'view.tools.chatbox.voice.send'
-            }).disabled
-        ).toBe(true);
-        expect(bridge.appVoiceChatboxSend).not.toHaveBeenCalled();
+            })
+        ).toBeNull();
         view.unmount();
         expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
     });
 
-    it('sends an already finalized translation after listening stops and shows precise OSC errors', async () => {
-        const user = userEvent.setup();
+    it('shows automatic delivery and OSC errors without any send control', async () => {
         const preview = {
             id: 7,
             transcript: '来看看这个',
@@ -121,65 +119,29 @@ describe('VoiceTranscriptionPage', () => {
             sendText: 'Take a look at this.',
             sent: false
         };
-        bridge.appVoiceChatboxSnapshot.mockResolvedValue({ ...idle, preview });
-        bridge.appVoiceChatboxSend
-            .mockRejectedValueOnce('chatbox_isolated')
-            .mockImplementationOnce(async () => {
-                bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-                    ...idle,
-                    preview: { ...preview, sent: true }
-                });
-            });
-        renderPage();
-        await screen.findByText('Take a look at this.');
-        const send = await screen.findByRole('button', {
-            name: 'view.tools.chatbox.voice.send'
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            listening: true,
+            phase: 'listening',
+            preview,
+            issue: 'chatbox_isolated'
         });
-        await user.click(send);
-        expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(7);
+        renderPage();
         expect((await screen.findByRole('alert')).textContent).toBe(
             'voice_tool.chatbox_isolated'
         );
-        await user.click(send);
-        await screen.findByRole('button', {
-            name: 'view.tools.chatbox.voice.sent'
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            listening: true,
+            phase: 'listening',
+            preview: { ...preview, sent: true }
         });
+        await screen.findByText('voice_tool.chatbox_sent');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByRole('switch')).toBeNull();
     });
 
-    it('switches between automatic and manual sending without starting the microphone', async () => {
-        const user = userEvent.setup();
-        let snapshot = idle;
-        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
-        bridge.appVoiceChatboxSave.mockImplementation(async (settings) => {
-            snapshot = { ...snapshot, settings };
-        });
-        renderPage();
-        const autoSend = await screen.findByRole('switch', {
-            name: 'voice_tool.auto_send_chatbox'
-        });
-        const send = () =>
-            screen.queryByRole<HTMLButtonElement>('button', {
-                name: 'view.tools.chatbox.voice.send'
-            });
-
-        expect(send()?.disabled).toBe(true);
-        await user.click(autoSend);
-        await waitFor(() => expect(send()).toBeNull());
-        expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith({
-            ...idle.settings,
-            autoSend: true
-        });
-
-        await user.click(autoSend);
-        await waitFor(() => expect(send()?.disabled).toBe(true));
-        expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith(
-            idle.settings
-        );
-        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
-        expect(bridge.appVoiceChatboxSend).not.toHaveBeenCalled();
-    });
-
-    it('uses the same controls in transcription and sends the finalized original', async () => {
+    it('uses the same controls in transcription and reports automatic delivery', async () => {
         const user = userEvent.setup();
         bridge.appVoiceChatboxStart.mockImplementation(async () => {
             bridge.appVoiceChatboxSnapshot.mockResolvedValue({
@@ -191,7 +153,7 @@ describe('VoiceTranscriptionPage', () => {
                     transcript: '你好',
                     translation: null,
                     sendText: '你好',
-                    sent: false
+                    sent: true
                 }
             });
         });
@@ -204,7 +166,6 @@ describe('VoiceTranscriptionPage', () => {
                 name: 'view.tools.chatbox.voice.target_language'
             })
         ).toBeNull();
-
         const device = await screen.findByRole('combobox', {
             name: 'view.tools.chatbox.voice.microphone'
         });
@@ -220,12 +181,7 @@ describe('VoiceTranscriptionPage', () => {
             'transcription'
         );
         await screen.findByText('你好');
-        await user.click(
-            screen.getByRole('button', {
-                name: 'view.tools.chatbox.voice.send'
-            })
-        );
-        expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(12);
+        await screen.findByText('voice_tool.chatbox_sent');
     });
 
     it('keeps settings and mode changes available while listening', async () => {
@@ -263,10 +219,6 @@ describe('VoiceTranscriptionPage', () => {
                     .getAttribute('aria-disabled')
             ).not.toBe('true');
         }
-        await user.click(
-            screen.getByRole('switch', { name: 'voice_tool.auto_send_chatbox' })
-        );
-        await screen.findByText('voice_tool.send_on_phrase_end');
         expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
 
         await user.click(

@@ -291,7 +291,6 @@ struct FinalSpeech {
     text: String,
     context: VoiceContext,
     target_language: String,
-    auto_send_generation: Option<u32>,
 }
 
 pub(super) async fn listen(
@@ -302,7 +301,7 @@ pub(super) async fn listen(
     end: mpsc::Receiver<()>,
 ) -> Result<(), VoiceIssue> {
     let (finished, mut utterances) = async_mpsc::channel::<FinalSpeech>(8);
-    let (output, mut outgoing) = async_mpsc::channel::<(VoicePreview, u32, VoiceContext)>(8);
+    let (output, mut outgoing) = async_mpsc::channel::<(VoicePreview, VoiceContext)>(8);
     let client = match mode {
         VoiceListeningMode::Translation => Some(runtime.google_client()?),
         VoiceListeningMode::Transcription => None,
@@ -325,19 +324,17 @@ pub(super) async fn listen(
             let Some(preview) = runtime.finish_preview(id, preview, translation) else {
                 return Ok(());
             };
-            if let Some(generation) = utterance.auto_send_generation {
-                if preview.send_text.is_some() {
-                    output
-                        .try_send((preview, generation, utterance.context))
-                        .map_err(|_| VoiceIssue::ProcessingOverload)?;
-                }
+            if preview.send_text.is_some() {
+                output
+                    .try_send((preview, utterance.context))
+                    .map_err(|_| VoiceIssue::ProcessingOverload)?;
             }
         }
         Ok(())
     };
     let send_to_game = async {
-        while let Some((preview, generation, context)) = outgoing.recv().await {
-            let chars = runtime.send_queued(id, preview, generation, &context);
+        while let Some((preview, context)) = outgoing.recv().await {
+            let chars = runtime.send_queued(id, preview, &context);
             if chars > 0 {
                 tokio::time::sleep(Duration::from_millis(chars as u64 * 30)).await;
             }
@@ -429,10 +426,10 @@ async fn stream(
                             let context = utterance_context.take().unwrap_or_else(|| (runtime.context)());
                             let text: String = text.trim().chars().take(4000).collect();
                             if !text.is_empty() {
-                                let Some((target_language, auto_send_generation)) = runtime.phrase_settings(id) else {
+                                let Some(target_language) = runtime.target_language(id) else {
                                     return Ok(());
                                 };
-                                finished.try_send(FinalSpeech { text, context, target_language, auto_send_generation })
+                                finished.try_send(FinalSpeech { text, context, target_language })
                                     .map_err(|_| VoiceIssue::ProcessingOverload)?;
                             }
                         }

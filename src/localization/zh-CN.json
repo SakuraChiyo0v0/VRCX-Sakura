@@ -33,9 +33,9 @@
             "listening": "正在监听语音…",
             "translating": "正在翻译…"
         },
-        "send_on_phrase_end": "一句话说完后自动发送",
-        "auto_send_chatbox": "自动发到 VRChat",
-        "result_changed": "这条结果已被新的识别结果替换，请发送当前结果。",
+        "send_on_phrase_end": "一句话说完后自动发送到 VRChat",
+        "chatbox_sent": "已发送到 VRChat",
+        "result_changed": "VRChat 房间或登录状态已变更，本句未发送。",
         "chatbox_isolated": "游戏隔离已开启。关闭后即可发到 VRChat Chatbox。",
         "chatbox_send_failed": "无法发到 VRChat 的 OSC 地址。请检查 Chatbox 设置中的 OSC 主机和端口。",
         "streaming_failed": "无法连接 Kikitan 语音服务，请检查网络后重试。"

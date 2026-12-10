@@ -154,8 +154,6 @@ export const commands = {
     appVoiceChatboxStart: (mode: VoiceListeningMode) =>
         __TAURI_INVOKE<null>('app__voice_chatbox_start', { mode }),
     appVoiceChatboxStop: () => __TAURI_INVOKE<void>('app__voice_chatbox_stop'),
-    appVoiceChatboxSend: (id: number) =>
-        __TAURI_INVOKE<null>('app__voice_chatbox_send', { id }),
     appHeartRateStatusGet: () =>
         __TAURI_INVOKE<HeartRateStatus>('app__heart_rate_status_get'),
     appHeartRateConnectedSet: (connected: boolean) =>
@@ -8543,7 +8541,6 @@ export type VoiceSettings = {
     deviceId?: string | null;
     sourceLanguage?: VoiceLanguage;
     targetLanguage?: string;
-    autoSend?: boolean;
 };
 
 export type VoiceSnapshot = {

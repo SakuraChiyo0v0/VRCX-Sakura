@@ -33,9 +33,9 @@
             "listening": "Listening for speech…",
             "translating": "Translating…"
         },
-        "send_on_phrase_end": "Sends after each complete phrase",
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "send_on_phrase_end": "Sends to VRChat after each complete phrase",
+        "chatbox_sent": "Sent to VRChat",
+        "result_changed": "The VRChat room or login changed. This phrase wasn’t sent.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
         "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."

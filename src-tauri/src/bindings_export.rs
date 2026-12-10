@@ -186,7 +186,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::application::voice_chatbox::app__voice_chatbox_save,
             commands::application::voice_chatbox::app__voice_chatbox_start,
             commands::application::voice_chatbox::app__voice_chatbox_stop,
-            commands::application::voice_chatbox::app__voice_chatbox_send,
             commands::application::heart_rate::app__heart_rate_status_get,
             commands::application::heart_rate::app__heart_rate_connected_set,
             commands::application::heart_rate::app__heart_rate_send_parameters_set,

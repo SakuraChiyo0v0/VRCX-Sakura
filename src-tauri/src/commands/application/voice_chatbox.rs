@@ -56,9 +56,3 @@ pub async fn app__voice_chatbox_start(
 pub fn app__voice_chatbox_stop(state: State<'_, AppState>) {
     state.runtime_host().voice_chatbox().stop_listening();
 }
-
-#[tauri::command(async)]
-#[specta::specta]
-pub fn app__voice_chatbox_send(state: State<'_, AppState>, id: u32) -> Result<(), VoiceIssue> {
-    state.runtime_host().voice_chatbox().send_preview(id)
-}

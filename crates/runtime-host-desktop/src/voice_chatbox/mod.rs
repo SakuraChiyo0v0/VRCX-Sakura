@@ -14,7 +14,9 @@ use std::{sync::Arc, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use vrcx_0_application_game::chatbox::{ChatboxPauseReason, ChatboxSendOutcome};
+#[cfg(all(windows, feature = "voice-chatbox"))]
+use vrcx_0_application_game::chatbox::ChatboxPauseReason;
+use vrcx_0_application_game::chatbox::ChatboxSendOutcome;
 #[cfg(all(windows, feature = "voice-chatbox"))]
 use vrcx_0_osc::fit_chatbox_text;
 
@@ -50,7 +52,6 @@ pub struct VoiceSettings {
     pub device_id: Option<String>,
     pub source_language: VoiceLanguage,
     pub target_language: String,
-    pub auto_send: bool,
 }
 
 impl Default for VoiceSettings {
@@ -59,7 +60,6 @@ impl Default for VoiceSettings {
             device_id: None,
             source_language: VoiceLanguage::system_default(),
             target_language: "en".into(),
-            auto_send: false,
         }
     }
 }
@@ -165,6 +165,7 @@ pub(crate) struct VoiceContext {
     pub location: Option<(String, String)>,
 }
 
+#[cfg(all(windows, feature = "voice-chatbox"))]
 type SendToChatbox =
     dyn Fn(&str) -> vrcx_0_application_core::Result<ChatboxSendOutcome> + Send + Sync;
 
@@ -175,6 +176,7 @@ pub struct VoiceChatbox {
     network_proxy: Box<dyn Fn() -> Option<String> + Send + Sync>,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     context: Box<dyn Fn() -> VoiceContext + Send + Sync>,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
     send_to_chatbox: Box<SendToChatbox>,
     inner: Mutex<State>,
 }
@@ -192,8 +194,6 @@ struct State {
     preview_id: u32,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     mode: Option<VoiceListeningMode>,
-    #[cfg(all(windows, feature = "voice-chatbox"))]
-    auto_send_generation: u32,
     stop_recording: Option<mpsc::Sender<()>>,
     job: Option<tokio::task::AbortHandle>,
     preview: Option<VoicePreview>,
@@ -227,7 +227,7 @@ impl VoiceChatbox {
         network_proxy: impl Fn() -> Option<String> + Send + Sync + 'static,
     ) -> Self {
         #[cfg(not(all(windows, feature = "voice-chatbox")))]
-        let _ = (context, network_proxy);
+        let _ = (context, network_proxy, send_to_chatbox);
         let (settings, load_failed) = match std::fs::read(&path) {
             Ok(data) => match serde_json::from_slice::<StoredSettings>(&data) {
                 Ok(stored) => (stored.settings, false),
@@ -252,6 +252,7 @@ impl VoiceChatbox {
             network_proxy: Box::new(network_proxy),
             #[cfg(all(windows, feature = "voice-chatbox"))]
             context: Box::new(context),
+            #[cfg(all(windows, feature = "voice-chatbox"))]
             send_to_chatbox: Box::new(send_to_chatbox),
             inner: Mutex::new(State {
                 settings,
@@ -310,10 +311,6 @@ impl VoiceChatbox {
         let restart = state.listening
             && (settings.device_id != state.settings.device_id
                 || settings.source_language != state.settings.source_language);
-        #[cfg(all(windows, feature = "voice-chatbox"))]
-        if state.settings.auto_send != settings.auto_send {
-            state.auto_send_generation = state.auto_send_generation.wrapping_add(1);
-        }
         state.settings = settings;
         state.issue = None;
         #[cfg(all(windows, feature = "voice-chatbox"))]
@@ -348,16 +345,7 @@ impl VoiceChatbox {
         state.cancel();
     }
 
-    pub fn send_preview(&self, number: u32) -> Result<(), VoiceIssue> {
-        let mut state = self.lock();
-        let preview = state
-            .preview
-            .as_mut()
-            .filter(|preview| preview.id == number)
-            .ok_or(VoiceIssue::ContextChanged)?;
-        self.send(preview)
-    }
-
+    #[cfg(all(windows, feature = "voice-chatbox"))]
     fn send(&self, preview: &mut VoicePreview) -> Result<(), VoiceIssue> {
         if preview.sent {
             return Ok(());
@@ -491,17 +479,9 @@ impl VoiceChatbox {
         Some(preview)
     }
 
-    fn phrase_settings(&self, id: u32) -> Option<(String, Option<u32>)> {
+    fn target_language(&self, id: u32) -> Option<String> {
         let state = self.lock();
-        (state.id == id).then(|| {
-            (
-                state.settings.target_language.clone(),
-                state
-                    .settings
-                    .auto_send
-                    .then_some(state.auto_send_generation),
-            )
-        })
+        (state.id == id).then(|| state.settings.target_language.clone())
     }
 
     fn finish_preview(
@@ -538,15 +518,9 @@ impl VoiceChatbox {
         Some(preview)
     }
 
-    fn send_queued(
-        &self,
-        id: u32,
-        mut preview: VoicePreview,
-        generation: u32,
-        context: &VoiceContext,
-    ) -> usize {
+    fn send_queued(&self, id: u32, mut preview: VoicePreview, context: &VoiceContext) -> usize {
         let mut state = self.lock();
-        if state.id != id || !state.settings.auto_send || state.auto_send_generation != generation {
+        if state.id != id {
             return 0;
         }
         let issue = if (self.context)() == *context {
@@ -575,26 +549,28 @@ impl VoiceChatbox {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows, feature = "voice-chatbox"))]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    #[cfg(all(windows, feature = "voice-chatbox"))]
     #[test]
-    fn settings_can_change_while_running_and_old_queued_messages_cannot_send() {
-        // This runtime is entered but never polled, so the test never starts audio or networking.
+    fn confirmed_phrases_send_automatically_and_pause_cancels_waiting_messages() {
+        // Enter without polling so no real audio or network tasks start.
         let executor = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let _guard = executor.enter();
         let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("voice.json");
+        std::fs::write(&path, r#"{"settings":{"autoSend":false}}"#).unwrap();
         let sent = Arc::new(AtomicU32::new(0));
         let counter = sent.clone();
         let runtime = Arc::new(VoiceChatbox::new(
-            directory.path().join("voice.json"),
+            path,
             VoiceContext::default,
             move |text| {
+                assert_eq!(text, "こんにちは");
                 counter.fetch_add(1, Ordering::Relaxed);
                 Ok(ChatboxSendOutcome::Sent { text: text.into() })
             },
@@ -605,38 +581,18 @@ mod tests {
             .unwrap();
         let session = runtime.lock().id;
         let mut settings = runtime.snapshot().settings;
-        settings.auto_send = true;
         settings.target_language = "ja".into();
         runtime.save(settings.clone()).unwrap();
-        let (language, generation) = runtime.phrase_settings(session).unwrap();
-        assert_eq!(language, "ja");
-        let generation = generation.unwrap();
+        assert_eq!(runtime.target_language(session).as_deref(), Some("ja"));
+        runtime.set_partial(session, Some("Hel".into()));
+        assert!(runtime.snapshot().preview.is_none());
         let preview = runtime.begin_preview(session, "Hello".into()).unwrap();
         let preview = runtime
             .finish_preview(session, preview, Ok(Some("こんにちは".into())))
             .unwrap();
         assert_eq!(sent.load(Ordering::Relaxed), 0);
-        settings.auto_send = false;
-        runtime.save(settings.clone()).unwrap();
-        settings.auto_send = true;
-        runtime.save(settings.clone()).unwrap();
         assert_eq!(
-            runtime.send_queued(
-                session,
-                preview.clone(),
-                generation,
-                &VoiceContext::default()
-            ),
-            0
-        );
-        let current_generation = runtime.phrase_settings(session).unwrap().1.unwrap();
-        assert_eq!(
-            runtime.send_queued(
-                session,
-                preview,
-                current_generation,
-                &VoiceContext::default()
-            ),
+            runtime.send_queued(session, preview, &VoiceContext::default()),
             5
         );
         assert!(runtime.snapshot().preview.unwrap().sent);
@@ -652,41 +608,17 @@ mod tests {
             .unwrap();
         assert_ne!(runtime.lock().id, restarted);
         assert!(runtime.snapshot().preview.is_none());
+        let current = runtime.lock().id;
+        let waiting = runtime
+            .begin_preview(current, "Another phrase".into())
+            .unwrap();
+        let waiting = runtime.finish_preview(current, waiting, Ok(None)).unwrap();
         runtime.stop_listening();
         assert!(!runtime.snapshot().listening);
-        assert_eq!(sent.load(Ordering::Relaxed), 1);
-    }
-
-    #[test]
-    fn a_confirmed_preview_can_be_sent_after_stopping_and_is_sent_only_once() {
-        let sent = AtomicU32::new(0);
-        let counter = std::sync::Arc::new(sent);
-        let captured = counter.clone();
-        let runtime = VoiceChatbox::new(
-            tempfile::tempdir().unwrap().path().join("settings.json"),
-            VoiceContext::default,
-            move |text| {
-                assert_eq!(text, "Take a look at this.");
-                captured.fetch_add(1, Ordering::Relaxed);
-                Ok(ChatboxSendOutcome::Sent { text: text.into() })
-            },
-            || None,
+        assert_eq!(
+            runtime.send_queued(current, waiting, &VoiceContext::default()),
+            0
         );
-        {
-            let mut state = runtime.lock();
-            state.listening = true;
-            state.preview = Some(VoicePreview {
-                id: 7,
-                transcript: "来看看这个".into(),
-                translation: Some("Take a look at this.".into()),
-                send_text: Some("Take a look at this.".into()),
-                sent: false,
-            });
-        }
-        runtime.stop_listening();
-        assert_eq!(runtime.send_preview(8), Err(VoiceIssue::ContextChanged));
-        assert_eq!(runtime.send_preview(7), Ok(()));
-        assert_eq!(runtime.send_preview(7), Ok(()));
-        assert_eq!(counter.load(Ordering::Relaxed), 1);
+        assert_eq!(sent.load(Ordering::Relaxed), 1);
     }
 }
