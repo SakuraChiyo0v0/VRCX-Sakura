@@ -228,6 +228,59 @@ describe('VoiceTranscriptionPage', () => {
         expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(12);
     });
 
+    it('keeps settings and mode changes available while listening', async () => {
+        const user = userEvent.setup();
+        let snapshot = idle;
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
+        bridge.appVoiceChatboxStart.mockImplementation(async () => {
+            snapshot = { ...snapshot, listening: true, phase: 'listening' };
+        });
+        bridge.appVoiceChatboxStop.mockImplementation(async () => {
+            snapshot = { ...snapshot, listening: false, phase: 'idle' };
+        });
+        bridge.appVoiceChatboxSave.mockImplementation(async (settings) => {
+            snapshot = { ...snapshot, settings };
+        });
+        renderPage();
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'voice_tool.start_listening'
+            })
+        );
+        await screen.findByRole('button', {
+            name: 'voice_tool.stop_listening'
+        });
+        for (const name of [
+            'source_language',
+            'target_language',
+            'microphone'
+        ]) {
+            expect(
+                screen
+                    .getByRole('combobox', {
+                        name: 'view.tools.chatbox.voice.' + name
+                    })
+                    .getAttribute('aria-disabled')
+            ).not.toBe('true');
+        }
+        await user.click(
+            screen.getByRole('switch', { name: 'voice_tool.auto_send_chatbox' })
+        );
+        await screen.findByText('voice_tool.send_on_phrase_end');
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+
+        await user.click(
+            screen.getByRole('tab', { name: 'voice_tool.transcribe' })
+        );
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxStart).toHaveBeenLastCalledWith(
+                'transcription'
+            )
+        );
+        await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+    });
+
     it('uses native speech only for explicit TTS play and stop actions', async () => {
         const user = userEvent.setup();
         bridge.appHostTtsVoices.mockResolvedValue([

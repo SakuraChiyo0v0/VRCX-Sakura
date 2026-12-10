@@ -72,21 +72,23 @@ export function VoiceTranscriptionPage() {
     const listening = snapshot?.listening ?? false;
     const translating = mode === 'translate';
     const preview = showResult ? snapshot?.preview : null;
+    const partial = showResult ? snapshot?.partial : null;
 
     const listeningAction = useMutation({
-        mutationFn: async () => {
-            if (listening) {
+        mutationFn: async (next: Mode | null) => {
+            if (next === null || next === 'tts') {
                 await commands.appVoiceChatboxStop();
                 ownsListener.current = false;
             } else {
+                const wasListening = ownsListener.current;
                 ownsListener.current = true;
                 try {
                     await commands.appVoiceChatboxStart(
-                        translating ? 'translation' : 'transcription'
+                        next === 'translate' ? 'translation' : 'transcription'
                     );
                     setShowResult(true);
                 } catch (error) {
-                    ownsListener.current = false;
+                    ownsListener.current = wasListening;
                     throw error;
                 }
             }
@@ -127,6 +129,19 @@ export function VoiceTranscriptionPage() {
     const phase = snapshot?.phase ?? 'idle';
     const issue = listeningAction.error ?? saveAction.error ?? snapshot?.issue;
 
+    function changeMode(next: Mode) {
+        setMode(next);
+        listeningAction.reset();
+        sendAction.reset();
+        setShowResult(false);
+        if (listening) listeningAction.mutate(next);
+    }
+
+    const speechIssue =
+        issue ??
+        (sendAction.variables === preview?.id ? sendAction.error : null);
+    const autoSend = snapshot?.settings.autoSend ?? false;
+
     return (
         <PageScaffold>
             <ToolPageHeader toolKey="voice-transcription" />
@@ -134,17 +149,11 @@ export function VoiceTranscriptionPage() {
                 <Tabs
                     className="min-h-0 flex-1"
                     value={mode}
-                    onValueChange={(next) => {
-                        if (
-                            next !== 'translate' &&
-                            next !== 'transcribe' &&
-                            next !== 'tts'
-                        )
-                            return;
-                        setMode(next);
-                        setShowResult(false);
-                        listeningAction.reset();
-                        sendAction.reset();
+                    onValueChange={(value) => {
+                        const next = modes.find(
+                            (candidate) => candidate === value
+                        );
+                        if (next && next !== mode) changeMode(next);
                     }}
                 >
                     <TabsList className="shrink-0" aria-label={label('modes')}>
@@ -152,10 +161,7 @@ export function VoiceTranscriptionPage() {
                             <TabsTrigger
                                 key={value}
                                 value={value}
-                                disabled={
-                                    value !== mode &&
-                                    (listening || controlsBusy)
-                                }
+                                disabled={controlsBusy && value !== mode}
                             >
                                 {label(value)}
                             </TabsTrigger>
@@ -175,13 +181,9 @@ export function VoiceTranscriptionPage() {
                             >
                                 <VoiceResult
                                     title={label('source_result')}
-                                    empty={label(
-                                        listening
-                                            ? 'phase.' + phase
-                                            : 'waiting_for_speech'
-                                    )}
+                                    empty={label('waiting_for_speech')}
                                 >
-                                    {snapshot?.partial ?? preview?.transcript}
+                                    {partial ?? preview?.transcript}
                                 </VoiceResult>
                                 {translating && (
                                     <VoiceResult
@@ -196,7 +198,7 @@ export function VoiceTranscriptionPage() {
                                     </VoiceResult>
                                 )}
                             </div>
-                            {snapshot?.supported ? (
+                            {snapshot?.supported && (
                                 <>
                                     <div
                                         className={
@@ -221,7 +223,7 @@ export function VoiceTranscriptionPage() {
                                                 snapshot.settings
                                                     .sourceLanguage ?? 'english'
                                             }
-                                            disabled={listening || controlsBusy}
+                                            disabled={controlsBusy}
                                             items={sourceLanguages.map(
                                                 (value) => ({
                                                     value,
@@ -257,10 +259,7 @@ export function VoiceTranscriptionPage() {
                                                             .targetLanguage ??
                                                         'en'
                                                     }
-                                                    disabled={
-                                                        listening ||
-                                                        controlsBusy
-                                                    }
+                                                    disabled={controlsBusy}
                                                     items={languageCodes.map(
                                                         (value) => ({
                                                             value,
@@ -285,57 +284,53 @@ export function VoiceTranscriptionPage() {
                                             selected={
                                                 snapshot.settings.deviceId
                                             }
-                                            disabled={controlsBusy || listening}
+                                            disabled={controlsBusy}
                                             onChange={(deviceId) =>
                                                 updateSettings({ deviceId })
                                             }
                                         />
-                                        <div className="flex min-h-8 flex-wrap items-center gap-2">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant={
-                                                    listening
-                                                        ? 'secondary'
-                                                        : 'default'
-                                                }
-                                                disabled={controlsBusy}
-                                                onClick={() =>
-                                                    listeningAction.mutate()
-                                                }
-                                            >
-                                                {listening ? (
-                                                    <PauseIcon />
-                                                ) : (
-                                                    <MicIcon />
-                                                )}
-                                                {label(
-                                                    listening
-                                                        ? 'stop_listening'
-                                                        : 'start_listening'
-                                                )}
-                                            </Button>
-                                            <span
-                                                role="status"
-                                                className="text-muted-foreground text-sm"
-                                            >
-                                                {label('phase.' + phase)}
-                                            </span>
-                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant={
+                                                listening
+                                                    ? 'secondary'
+                                                    : 'default'
+                                            }
+                                            disabled={controlsBusy}
+                                            onClick={() =>
+                                                listeningAction.mutate(
+                                                    listening ? null : mode
+                                                )
+                                            }
+                                        >
+                                            {listening ? (
+                                                <PauseIcon />
+                                            ) : (
+                                                <MicIcon />
+                                            )}
+                                            {label(
+                                                listening
+                                                    ? 'stop_listening'
+                                                    : 'start_listening'
+                                            )}
+                                        </Button>
+                                        <span
+                                            role="status"
+                                            className="text-muted-foreground self-center text-sm"
+                                        >
+                                            {label('phase.' + phase)}
+                                        </span>
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                                    <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
                                         <Field
                                             orientation="horizontal"
                                             className="w-auto items-center gap-2"
                                         >
                                             <Switch
                                                 id={id + '-auto-send'}
-                                                checked={
-                                                    snapshot.settings.autoSend
-                                                }
-                                                disabled={
-                                                    controlsBusy || listening
-                                                }
+                                                checked={autoSend}
+                                                disabled={controlsBusy}
                                                 onCheckedChange={(autoSend) => {
                                                     sendAction.reset();
                                                     updateSettings({
@@ -349,14 +344,25 @@ export function VoiceTranscriptionPage() {
                                                 {label('auto_send_chatbox')}
                                             </FieldLabel>
                                         </Field>
-                                        {!snapshot.settings.autoSend && (
+                                        {autoSend ? (
+                                            <span
+                                                role="status"
+                                                className="text-muted-foreground text-sm"
+                                            >
+                                                {preview?.sent
+                                                    ? t(scope + '.sent')
+                                                    : label(
+                                                          'send_on_phrase_end'
+                                                      )}
+                                            </span>
+                                        ) : (
                                             <Button
                                                 type="button"
                                                 size="sm"
                                                 variant="outline"
                                                 disabled={
                                                     !preview?.sendText ||
-                                                    Boolean(snapshot.partial) ||
+                                                    Boolean(partial) ||
                                                     sendAction.isPending ||
                                                     controlsBusy ||
                                                     preview.sent
@@ -382,43 +388,36 @@ export function VoiceTranscriptionPage() {
                                         {label('kikitan_notice')}
                                     </p>
                                 </>
-                            ) : state.isError ? (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="self-start"
-                                    onClick={() => void state.refetch()}
-                                >
-                                    {t('common.action.retry')}
-                                </Button>
-                            ) : (
-                                <p
-                                    role="status"
-                                    className="text-muted-foreground text-sm"
-                                >
-                                    {snapshot
-                                        ? t(scope + '.issue.unsupported')
-                                        : label('loading')}
-                                </p>
                             )}
-                            {issue && (
+                            {!snapshot?.supported &&
+                                (state.isError ? (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="self-start"
+                                        onClick={() => void state.refetch()}
+                                    >
+                                        {t('common.action.retry')}
+                                    </Button>
+                                ) : (
+                                    <p
+                                        role="status"
+                                        className="text-muted-foreground text-sm"
+                                    >
+                                        {snapshot
+                                            ? t(scope + '.issue.unsupported')
+                                            : label('loading')}
+                                    </p>
+                                ))}
+                            {speechIssue && (
                                 <p
                                     role="alert"
                                     className="text-destructive text-sm"
                                 >
-                                    {t(voiceErrorLabel(issue))}
+                                    {t(voiceErrorLabel(speechIssue))}
                                 </p>
                             )}
-                            {sendAction.isError &&
-                                sendAction.variables === preview?.id && (
-                                    <p
-                                        role="alert"
-                                        className="text-destructive text-sm"
-                                    >
-                                        {t(voiceErrorLabel(sendAction.error))}
-                                    </p>
-                                )}
                         </TabsContent>
                     )}
                     <TabsContent

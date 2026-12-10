@@ -31,8 +31,9 @@
             "connecting": "Connecting to Kikitan speech…",
             "idle": "Listening paused",
             "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "translating": "Translating…"
         },
+        "send_on_phrase_end": "Sends after each complete phrase",
         "auto_send_chatbox": "Automatically send to VRChat",
         "result_changed": "A newer result replaced this message. Send the current result.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     audio, VoiceChatbox, VoiceContext, VoiceIssue, VoiceLanguage, VoiceListeningMode, VoicePhase,
-    VoiceSettings, TARGET_LANGUAGES,
+    VoicePreview, VoiceSettings, TARGET_LANGUAGES,
 };
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(12);
@@ -125,11 +125,17 @@ fn wav_header() -> Vec<u8> {
     wav
 }
 
-fn text_message(path: &str, payload: serde_json::Value, request_id: Option<&str>) -> Message {
+fn text_message(
+    path: &str,
+    payload: serde_json::Value,
+    request_id: Option<&str>,
+    content_type: bool,
+) -> Message {
     let mut headers = format!("X-Timestamp:{}\r\nPath:{path}", timestamp());
     if let Some(request_id) = request_id {
         let _ = write!(headers, "\r\nX-RequestId:{request_id}");
-    } else {
+    }
+    if content_type {
         headers.push_str("\r\nContent-Type:application/json");
     }
     Message::Text(format!("{headers}\r\n\r\n{payload}").into())
@@ -208,14 +214,19 @@ where
     if let Some((tag, bytes_sent)) = continuation {
         let offset = (bytes_sent / u64::from(BYTES_PER_SECOND))
             .saturating_mul(FILETIME_TICKS_PER_SECOND as u64);
-        context["audio"]["continuation"] = json!({
-            "streams": {"1": {"offset": offset.to_string()}},
+        context["continuation"] = json!({
+            "audio": {"streams": {"1": {"offset": offset.to_string()}}},
             "previousServiceTag": tag,
         });
     }
     send(
         socket,
-        text_message("speech.context", context, Some(&turn.id)),
+        text_message(
+            "speech.context",
+            context,
+            Some(&turn.id),
+            continuation.is_some(),
+        ),
     )
     .await?;
     send(socket, turn.frame(&wav_header(), true)).await
@@ -249,7 +260,11 @@ async fn connect(language: &str, proxy: Option<&str>) -> Result<(Socket, Turn), 
         "os": {"name":"Client", "platform":"Windows", "version":"10"},
         "system": {"build":"Windows-x64", "name":"SpeechSDK", "version":"1.15.0"}
     }});
-    send(&mut socket, text_message("speech.config", config, None)).await?;
+    send(
+        &mut socket,
+        text_message("speech.config", config, None, true),
+    )
+    .await?;
     let turn = Turn::new(1);
     start_turn(&mut socket, &turn, None).await?;
     Ok((socket, turn))
@@ -275,6 +290,8 @@ async fn reconnect(
 struct FinalSpeech {
     text: String,
     context: VoiceContext,
+    target_language: String,
+    auto_send_generation: Option<u32>,
 }
 
 pub(super) async fn listen(
@@ -285,6 +302,7 @@ pub(super) async fn listen(
     end: mpsc::Receiver<()>,
 ) -> Result<(), VoiceIssue> {
     let (finished, mut utterances) = async_mpsc::channel::<FinalSpeech>(8);
+    let (output, mut outgoing) = async_mpsc::channel::<(VoicePreview, u32, VoiceContext)>(8);
     let client = match mode {
         VoiceListeningMode::Translation => Some(runtime.google_client()?),
         VoiceListeningMode::Transcription => None,
@@ -298,19 +316,29 @@ pub(super) async fn listen(
                 if !runtime.set_phase(id, VoicePhase::Translating) {
                     return Ok(());
                 }
-                google_translate(client, &preview.transcript, &settings.target_language)
+                google_translate(client, &preview.transcript, &utterance.target_language)
                     .await
                     .map(Some)
             } else {
                 Ok(None)
             };
-            if let Some(chars) = runtime.finish_preview(
-                id,
-                preview,
-                translation,
-                settings.auto_send,
-                &utterance.context,
-            ) {
+            let Some(preview) = runtime.finish_preview(id, preview, translation) else {
+                return Ok(());
+            };
+            if let Some(generation) = utterance.auto_send_generation {
+                if preview.send_text.is_some() {
+                    output
+                        .try_send((preview, generation, utterance.context))
+                        .map_err(|_| VoiceIssue::ProcessingOverload)?;
+                }
+            }
+        }
+        Ok(())
+    };
+    let send_to_game = async {
+        while let Some((preview, generation, context)) = outgoing.recv().await {
+            let chars = runtime.send_queued(id, preview, generation, &context);
+            if chars > 0 {
                 tokio::time::sleep(Duration::from_millis(chars as u64 * 30)).await;
             }
         }
@@ -319,6 +347,7 @@ pub(super) async fn listen(
     tokio::select! {
         result = stream(runtime, id, &settings, end, finished) => result,
         result = process => result,
+        result = send_to_game => result,
     }
 }
 
@@ -345,10 +374,11 @@ async fn stream(
         .map_err(|_| VoiceIssue::DeviceUnavailable)?;
 
     loop {
+        let mut bytes_sent = 0_u64;
         let deadline = tokio::time::sleep(CONNECTION_TIMEOUT);
         tokio::pin!(deadline);
         let mut ready = false;
-        let mut bytes_sent = 0_u64;
+        let mut connected = false;
         let mut utterance_context = None;
         loop {
             tokio::select! {
@@ -370,6 +400,7 @@ async fn stream(
                         Event::TurnStart(tag) => {
                             turn.service_tag = tag;
                             ready = true;
+                            connected = true;
                             if !runtime.set_phase(id, VoicePhase::Listening) {
                                 return Ok(());
                             }
@@ -386,6 +417,8 @@ async fn stream(
                                 break;
                             }
                             turn = next;
+                            ready = false;
+                            deadline.as_mut().reset(tokio::time::Instant::now() + CONNECTION_TIMEOUT);
                         }
                         Event::Partial(text) => {
                             utterance_context.get_or_insert_with(|| (runtime.context)());
@@ -396,7 +429,10 @@ async fn stream(
                             let context = utterance_context.take().unwrap_or_else(|| (runtime.context)());
                             let text: String = text.trim().chars().take(4000).collect();
                             if !text.is_empty() {
-                                finished.try_send(FinalSpeech { text, context })
+                                let Some((target_language, auto_send_generation)) = runtime.phrase_settings(id) else {
+                                    return Ok(());
+                                };
+                                finished.try_send(FinalSpeech { text, context, target_language, auto_send_generation })
                                     .map_err(|_| VoiceIssue::ProcessingOverload)?;
                             }
                         }
@@ -411,7 +447,7 @@ async fn stream(
             return Ok(());
         }
         // A server that closes immediately should report a fault instead of reconnecting forever.
-        if !ready {
+        if !connected {
             return Err(VoiceIssue::ServiceUnavailable);
         }
         (socket, turn) = reconnect(language, proxy.as_deref(), &mut audio_in).await?;
@@ -537,8 +573,15 @@ mod tests {
             panic!("expected the speech context before the audio header");
         };
         assert!(context.contains("Path:speech.context"));
-        assert!(context.contains("mock-tag"));
-        assert!(context.contains("20000000"));
+        assert!(context.contains("Content-Type:application/json"));
+        let (_, body) = context.split_once("\r\n\r\n").unwrap();
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["continuation"]["previousServiceTag"], "mock-tag");
+        assert_eq!(
+            body["continuation"]["audio"]["streams"]["1"]["offset"],
+            "20000000"
+        );
+        assert!(body["audio"].get("continuation").is_none());
         let Message::Binary(header) = server.next().await.unwrap().unwrap() else {
             panic!("expected audio header");
         };

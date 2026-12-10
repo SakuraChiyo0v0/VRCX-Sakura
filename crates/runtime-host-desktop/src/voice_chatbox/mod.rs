@@ -122,7 +122,7 @@ pub enum VoicePhase {
     Translating,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceListeningMode {
     Transcription,
@@ -190,6 +190,10 @@ struct State {
     listening: bool,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     preview_id: u32,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    mode: Option<VoiceListeningMode>,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    auto_send_generation: u32,
     stop_recording: Option<mpsc::Sender<()>>,
     job: Option<tokio::task::AbortHandle>,
     preview: Option<VoicePreview>,
@@ -274,7 +278,7 @@ impl VoiceChatbox {
         }
     }
 
-    pub fn save(&self, settings: VoiceSettings) -> Result<(), VoiceIssue> {
+    pub fn save(self: &std::sync::Arc<Self>, settings: VoiceSettings) -> Result<(), VoiceIssue> {
         if !Self::supported() {
             return Err(VoiceIssue::Unsupported);
         }
@@ -292,9 +296,6 @@ impl VoiceChatbox {
         }
 
         let mut state = self.lock();
-        if state.listening {
-            return Err(VoiceIssue::InvalidSettings);
-        }
         let data = serde_json::to_vec(&StoredSettings {
             settings: settings.clone(),
         })
@@ -305,8 +306,22 @@ impl VoiceChatbox {
             .and_then(|()| temp.as_file().sync_all())
             .map_err(|_| VoiceIssue::Storage)?;
         temp.persist(&self.path).map_err(|_| VoiceIssue::Storage)?;
+        #[cfg(all(windows, feature = "voice-chatbox"))]
+        let restart = state.listening
+            && (settings.device_id != state.settings.device_id
+                || settings.source_language != state.settings.source_language);
+        #[cfg(all(windows, feature = "voice-chatbox"))]
+        if state.settings.auto_send != settings.auto_send {
+            state.auto_send_generation = state.auto_send_generation.wrapping_add(1);
+        }
         state.settings = settings;
         state.issue = None;
+        #[cfg(all(windows, feature = "voice-chatbox"))]
+        if restart {
+            if let Some(mode) = state.mode {
+                self.run_session(&mut state, mode, false);
+            }
+        }
         Ok(())
     }
 
@@ -379,16 +394,34 @@ impl VoiceChatbox {
         if state.closed {
             return Err(VoiceIssue::Unsupported);
         }
-        if state.listening {
+        if state.listening && state.mode == Some(mode) {
             return Ok(());
         }
         if self.load_failed {
             return Err(VoiceIssue::Storage);
         }
 
+        self.run_session(&mut state, mode, true);
+        Ok(())
+    }
+
+    fn run_session(
+        self: &Arc<Self>,
+        state: &mut State,
+        mode: VoiceListeningMode,
+        clear_preview: bool,
+    ) {
         let settings = state.settings.clone();
         state.cancel();
-        state.preview = None;
+        state.mode = Some(mode);
+        if clear_preview
+            || state
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.send_text.is_none())
+        {
+            state.preview = None;
+        }
         state.listening = true;
         state.phase = VoicePhase::Connecting;
         let id = state.id;
@@ -408,7 +441,6 @@ impl VoiceChatbox {
             })
             .abort_handle(),
         );
-        Ok(())
     }
 
     fn google_client(&self) -> Result<reqwest::Client, VoiceIssue> {
@@ -459,19 +491,30 @@ impl VoiceChatbox {
         Some(preview)
     }
 
+    fn phrase_settings(&self, id: u32) -> Option<(String, Option<u32>)> {
+        let state = self.lock();
+        (state.id == id).then(|| {
+            (
+                state.settings.target_language.clone(),
+                state
+                    .settings
+                    .auto_send
+                    .then_some(state.auto_send_generation),
+            )
+        })
+    }
+
     fn finish_preview(
         &self,
         id: u32,
         mut preview: VoicePreview,
         translation: Result<Option<String>, VoiceIssue>,
-        auto_send: bool,
-        context: &VoiceContext,
-    ) -> Option<usize> {
+    ) -> Option<VoicePreview> {
         let mut state = self.lock();
         if state.id != id {
             return None;
         }
-        let issue = match translation {
+        state.issue = match translation {
             Ok(translation) => {
                 preview.translation = translation;
                 let text = fit_chatbox_text(
@@ -481,32 +524,54 @@ impl VoiceChatbox {
                         .unwrap_or(&preview.transcript),
                 );
                 preview.send_text = (!text.is_empty()).then_some(text);
-                if auto_send && (self.context)() == *context {
-                    self.send(&mut preview).err()
-                } else {
-                    None
-                }
+                None
             }
             Err(issue) => {
                 tracing::warn!(?issue, "voice translation failed");
                 Some(VoiceIssue::TranslationFailed)
             }
         };
-        let sent_chars = if preview.sent {
-            preview
-                .send_text
-                .as_deref()
-                .map(str::chars)
-                .map(Iterator::count)
-        } else {
-            None
-        };
-        state.preview = Some(preview);
-        state.issue = issue;
         if state.phase == VoicePhase::Translating {
             state.phase = VoicePhase::Listening;
         }
-        sent_chars
+        state.preview = Some(preview.clone());
+        Some(preview)
+    }
+
+    fn send_queued(
+        &self,
+        id: u32,
+        mut preview: VoicePreview,
+        generation: u32,
+        context: &VoiceContext,
+    ) -> usize {
+        let mut state = self.lock();
+        if state.id != id || !state.settings.auto_send || state.auto_send_generation != generation {
+            return 0;
+        }
+        let issue = if (self.context)() == *context {
+            self.send(&mut preview).err()
+        } else {
+            Some(VoiceIssue::ContextChanged)
+        };
+        if let Some(current) = state
+            .preview
+            .as_mut()
+            .filter(|current| current.id == preview.id)
+        {
+            current.sent = preview.sent;
+        }
+        if let Some(issue) = issue {
+            state.issue = Some(issue);
+        }
+        if preview.sent {
+            preview
+                .send_text
+                .as_deref()
+                .map_or(0, |text| text.chars().count())
+        } else {
+            0
+        }
     }
 }
 
@@ -514,6 +579,83 @@ impl VoiceChatbox {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    #[test]
+    fn settings_can_change_while_running_and_old_queued_messages_cannot_send() {
+        // This runtime is entered but never polled, so the test never starts audio or networking.
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let _guard = executor.enter();
+        let directory = tempfile::tempdir().unwrap();
+        let sent = Arc::new(AtomicU32::new(0));
+        let counter = sent.clone();
+        let runtime = Arc::new(VoiceChatbox::new(
+            directory.path().join("voice.json"),
+            VoiceContext::default,
+            move |text| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                Ok(ChatboxSendOutcome::Sent { text: text.into() })
+            },
+            || None,
+        ));
+        runtime
+            .start_listening(VoiceListeningMode::Translation)
+            .unwrap();
+        let session = runtime.lock().id;
+        let mut settings = runtime.snapshot().settings;
+        settings.auto_send = true;
+        settings.target_language = "ja".into();
+        runtime.save(settings.clone()).unwrap();
+        let (language, generation) = runtime.phrase_settings(session).unwrap();
+        assert_eq!(language, "ja");
+        let generation = generation.unwrap();
+        let preview = runtime.begin_preview(session, "Hello".into()).unwrap();
+        let preview = runtime
+            .finish_preview(session, preview, Ok(Some("こんにちは".into())))
+            .unwrap();
+        assert_eq!(sent.load(Ordering::Relaxed), 0);
+        settings.auto_send = false;
+        runtime.save(settings.clone()).unwrap();
+        settings.auto_send = true;
+        runtime.save(settings.clone()).unwrap();
+        assert_eq!(
+            runtime.send_queued(
+                session,
+                preview.clone(),
+                generation,
+                &VoiceContext::default()
+            ),
+            0
+        );
+        let current_generation = runtime.phrase_settings(session).unwrap().1.unwrap();
+        assert_eq!(
+            runtime.send_queued(
+                session,
+                preview,
+                current_generation,
+                &VoiceContext::default()
+            ),
+            5
+        );
+        assert!(runtime.snapshot().preview.unwrap().sent);
+
+        settings.device_id = Some("mock-device".into());
+        runtime.save(settings).unwrap();
+        assert!(runtime.snapshot().listening);
+        assert_ne!(runtime.lock().id, session);
+        assert_eq!(runtime.lock().mode, Some(VoiceListeningMode::Translation));
+        let restarted = runtime.lock().id;
+        runtime
+            .start_listening(VoiceListeningMode::Transcription)
+            .unwrap();
+        assert_ne!(runtime.lock().id, restarted);
+        assert!(runtime.snapshot().preview.is_none());
+        runtime.stop_listening();
+        assert!(!runtime.snapshot().listening);
+        assert_eq!(sent.load(Ordering::Relaxed), 1);
+    }
 
     #[test]
     fn a_confirmed_preview_can_be_sent_after_stopping_and_is_sent_only_once() {

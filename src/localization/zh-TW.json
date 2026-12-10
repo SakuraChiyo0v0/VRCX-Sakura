@@ -31,8 +31,9 @@
             "connecting": "正在連線至 Kikitan 語音服務…",
             "idle": "已暫停監聽",
             "listening": "正在監聽語音…",
-            "translating": "正在本機翻譯…"
+            "translating": "正在翻譯…"
         },
+        "send_on_phrase_end": "一句話說完後自動傳送",
         "auto_send_chatbox": "自動傳送至 VRChat",
         "result_changed": "這條結果已由新的辨識結果取代，請傳送目前的結果。",
         "chatbox_isolated": "遊戲隔離已開啟。關閉後即可傳送至 VRChat Chatbox。",

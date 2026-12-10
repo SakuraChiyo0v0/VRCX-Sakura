@@ -31,8 +31,9 @@
             "connecting": "正在连接 Kikitan 语音服务…",
             "idle": "已暂停监听",
             "listening": "正在监听语音…",
-            "translating": "正在本地翻译…"
+            "translating": "正在翻译…"
         },
+        "send_on_phrase_end": "一句话说完后自动发送",
         "auto_send_chatbox": "自动发到 VRChat",
         "result_changed": "这条结果已被新的识别结果替换，请发送当前结果。",
         "chatbox_isolated": "游戏隔离已开启。关闭后即可发到 VRChat Chatbox。",
