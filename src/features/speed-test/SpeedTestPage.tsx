@@ -23,6 +23,7 @@ import {
     loadAvatarSpeedTestTargets,
     loadWorldSpeedTestTargets,
     MIN_EVALUABLE_BYTES,
+    speedTestFailure,
     speedTimeline,
     type SpeedTestProgressSample,
     type SpeedTestTarget,
@@ -67,10 +68,6 @@ function createSlotResult(): SlotResult {
 
 function createResultSlots(): Slots<SlotResult> {
     return { world: createSlotResult(), avatar: createSlotResult() };
-}
-
-function describeError(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
 }
 
 function formatMiB(bytes: number): string {
@@ -142,6 +139,17 @@ export function SpeedTestPage() {
         null
     );
     const runToken = useRef(0);
+    const targetLoads = useRef<Slots<number>>({ world: 0, avatar: 0 });
+    const currentUserId = useRuntimeStore((state) => state.auth.currentUserId);
+    const describeError = useCallback(
+        (error: unknown) => {
+            const failure = speedTestFailure(error);
+            return t(`${I18N_PREFIX}.${failure.key}`, {
+                status: failure.status
+            });
+        },
+        [t]
+    );
 
     const updateTargets = useCallback(
         (
@@ -171,6 +179,7 @@ export function SpeedTestPage() {
 
     const loadTargets = useCallback(
         async (kind: SpeedTestTargetKind) => {
+            const token = ++targetLoads.current[kind];
             updateTargets(kind, (slot) => ({
                 ...slot,
                 loading: true,
@@ -185,6 +194,7 @@ export function SpeedTestPage() {
                                   .currentUserSnapshot?.currentAvatar,
                               useFavoriteStore.getState().favoriteAvatarIds
                           );
+                if (token !== targetLoads.current[kind]) return;
                 updateTargets(kind, (slot) => ({
                     ...slot,
                     targets: list,
@@ -192,6 +202,7 @@ export function SpeedTestPage() {
                     loading: false
                 }));
             } catch (error) {
+                if (token !== targetLoads.current[kind]) return;
                 updateTargets(kind, (slot) => ({
                     ...slot,
                     targets: [],
@@ -200,24 +211,29 @@ export function SpeedTestPage() {
                 }));
             }
         },
-        [updateTargets]
+        [describeError, updateTargets]
     );
 
     useEffect(() => {
+        const loads = targetLoads.current;
+        setActiveKind(null);
         for (const kind of TARGET_KINDS) {
             void loadTargets(kind);
         }
         return () => {
             // 离开页面时中止尚未结束的测速。
             runToken.current += 1;
+            for (const kind of TARGET_KINDS) {
+                loads[kind] += 1;
+            }
             void commands.appSpeedTestCancel();
         };
-    }, [loadTargets]);
+    }, [currentUserId, loadTargets]);
 
     const measure = useCallback(
         async (
             kind: SpeedTestTargetKind,
-            target: SpeedTestTarget,
+            candidates: SpeedTestTarget[],
             token: number
         ): Promise<SpeedTestReport | null> => {
             updateResult(kind, () => ({
@@ -248,31 +264,51 @@ export function SpeedTestPage() {
                     .catch(() => undefined);
             }, POLL_INTERVAL_MS);
             try {
-                const report = await commands.appSpeedTestRun({
-                    url: target.url
-                });
-                if (runToken.current === token) {
-                    updateResult(kind, (slot) => ({
-                        ...slot,
-                        status: report.end === 'cancelled' ? 'stopped' : 'done',
-                        report
-                    }));
-                }
-                return report;
-            } catch (error) {
-                if (runToken.current === token) {
-                    updateResult(kind, (slot) => ({
-                        ...slot,
-                        status: 'error',
-                        error: describeError(error)
-                    }));
+                for (const [index, target] of candidates.entries()) {
+                    if (runToken.current !== token) return null;
+                    try {
+                        const report = await commands.appSpeedTestRun({
+                            url: target.url
+                        });
+                        if (runToken.current === token) {
+                            updateResult(kind, (slot) => ({
+                                ...slot,
+                                status:
+                                    report.end === 'cancelled'
+                                        ? 'stopped'
+                                        : 'done',
+                                report
+                            }));
+                        }
+                        return report;
+                    } catch (error) {
+                        if (runToken.current !== token) return null;
+                        const next = candidates[index + 1];
+                        if (next && speedTestFailure(error).tryNext) {
+                            updateTargets(kind, (slot) => ({
+                                ...slot,
+                                index: Math.max(0, slot.targets.indexOf(next))
+                            }));
+                            updateResult(kind, (slot) => ({
+                                ...slot,
+                                samples: []
+                            }));
+                            continue;
+                        }
+                        updateResult(kind, (slot) => ({
+                            ...slot,
+                            status: 'error',
+                            error: describeError(error)
+                        }));
+                        return null;
+                    }
                 }
                 return null;
             } finally {
                 window.clearInterval(timer);
             }
         },
-        [updateResult]
+        [describeError, updateResult, updateTargets]
     );
 
     const start = useCallback(async () => {
@@ -283,12 +319,14 @@ export function SpeedTestPage() {
             if (runToken.current !== token) {
                 return;
             }
-            const target = currentTarget(targets[kind]);
-            if (!target) {
-                continue;
-            }
+            const slot = targets[kind];
+            const candidates = [
+                ...slot.targets.slice(slot.index),
+                ...slot.targets.slice(0, slot.index)
+            ].slice(0, 3);
+            if (!candidates.length) continue;
             setActiveKind(kind);
-            const report = await measure(kind, target, token);
+            const report = await measure(kind, candidates, token);
             if (runToken.current !== token || report?.end === 'cancelled') {
                 return;
             }
@@ -340,11 +378,19 @@ export function SpeedTestPage() {
         const report = result.report;
         const running = result.status === 'running';
         const speeds = speedTimeline(result.samples);
+        const firstSample = result.samples.find((sample) => sample.bytes > 0);
         const lastSample = result.samples[result.samples.length - 1];
         const progress =
-            lastSample && (running || result.status === 'done')
-                ? Math.min((lastSample.elapsedMs / MAX_DURATION_MS) * 100, 100)
-                : 0;
+            result.status === 'done'
+                ? 100
+                : running && firstSample && lastSample
+                  ? Math.min(
+                        ((lastSample.elapsedMs - firstSample.elapsedMs) /
+                            MAX_DURATION_MS) *
+                            100,
+                        100
+                    )
+                  : 0;
         const verdict = evaluateSpeedTest(
             report && report.bytes >= MIN_EVALUABLE_BYTES
                 ? report.averageBytesPerSecond
@@ -371,13 +417,9 @@ export function SpeedTestPage() {
                         <Button
                             type="button"
                             className="ml-auto"
-                            disabled={
-                                activeKind !== null ||
-                                slot.loading ||
-                                slot.targets.length === 1
-                            }
+                            disabled={activeKind !== null || slot.loading}
                             onClick={() => {
-                                if (target) {
+                                if (slot.targets.length > 1) {
                                     cycleTarget(kind);
                                 } else {
                                     void loadTargets(kind);
@@ -387,9 +429,9 @@ export function SpeedTestPage() {
                             variant="outline"
                         >
                             <RefreshCwIcon />
-                            {target
+                            {slot.targets.length > 1
                                 ? t(`${I18N_PREFIX}.change_target`)
-                                : t('common.actions.refresh')}
+                                : t('common.action.refresh')}
                         </Button>
                     </CardTitle>
                     <CardDescription>

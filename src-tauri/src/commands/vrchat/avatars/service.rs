@@ -32,6 +32,14 @@ pub async fn app__vrchat_avatar_list_by_user_get(
     state: State<'_, AppState>,
     input: VrchatAvatarListByUserInput,
 ) -> Result<VrchatResponse, AppError> {
+    if input.featured_pc {
+        return state
+            .runtime_host()
+            .vrchat_remote()
+            .featured_pc_avatars(input.n)
+            .await
+            .map_err(AppError::from);
+    }
     state
         .runtime_host()
         .vrchat_remote()

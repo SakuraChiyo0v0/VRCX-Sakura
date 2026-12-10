@@ -14,6 +14,8 @@ pub struct VrchatAvatarIdInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VrchatAvatarListByUserInput {
     #[serde(default)]
+    pub(crate) featured_pc: bool,
+    #[serde(default)]
     pub(crate) user_id: String,
     #[serde(default)]
     pub(crate) user: String,

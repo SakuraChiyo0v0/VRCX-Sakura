@@ -1,9 +1,5 @@
 import { commands } from '@/platform/tauri/bindings';
-import {
-    extractFileId,
-    extractFileVersion,
-    extractVariantVersion
-} from '@/shared/utils/fileUtils';
+import { PlatformCommandError } from '@/platform/tauri/errors';
 import { isRecord } from '@/shared/utils/record';
 
 export type SpeedTestTargetKind = 'world' | 'avatar';
@@ -45,36 +41,83 @@ export const VERDICT_THRESHOLDS: {
     { level: 'poor', minBps: 512 * 1024 }
 ];
 
-const FILE_ENDPOINT = 'https://api.vrchat.cloud/api/1/file';
+const API_FILE_PATH =
+    /^\/api\/1\/file\/file_[a-z0-9-]+\/[0-9]+(?:\/[0-9]+)?\/file$/i;
+const S3_FILE_HOST =
+    /^files\.vrchat\.cloud\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$/;
 
-/**
- * 游戏下载世界和模型资源包时使用的地址：世界与模型共用同一个接口，区别只在文件。
- */
-const VRCHAT_FILE_URL =
-    /^https:\/\/api\.vrchat\.cloud\/api\/1\/file\/file_[0-9A-Za-z-]+\/[0-9]+(?:\/[0-9]+)?\/file(?:\?.*)?$/;
-
-/**
- * 解析资源下载地址。
- */
 export function resolveAssetDownloadUrl(assetUrl: string): string {
     const trimmed = assetUrl.trim();
-    // 接口给出的地址就是游戏实际使用的地址，保持原样，避免重新拼接时丢掉路径里的变体段。
-    if (VRCHAT_FILE_URL.test(trimmed)) {
-        return trimmed;
-    }
-    const fileId = extractFileId(trimmed);
-    const version = Number.parseInt(extractFileVersion(trimmed), 10);
-    if (!fileId || !Number.isFinite(version)) {
+    try {
+        const url = new URL(trimmed);
+        if (
+            url.protocol !== 'https:' ||
+            url.username ||
+            url.password ||
+            url.port
+        ) {
+            return '';
+        }
+        const host = url.hostname;
+        if (host === 'api.vrchat.cloud') {
+            return API_FILE_PATH.test(url.pathname) ? trimmed : '';
+        }
+        const officialCdn =
+            host.endsWith('.vrchat.cloud') ||
+            host.endsWith('.vrchat.com') ||
+            host === 'd348imysud55la.cloudfront.net' ||
+            S3_FILE_HOST.test(host);
+        return officialCdn && url.pathname !== '/' ? trimmed : '';
+    } catch {
         return '';
     }
-    const variantVersion =
-        Number.parseInt(extractVariantVersion(trimmed), 10) || 0;
-    return `${FILE_ENDPOINT}/${fileId}/${version}/file?v=${variantVersion}`;
 }
 
-/**
- * 取世界或模型在 PC 平台上的资源下载地址，优先使用接口给出的原始地址。
- */
+export function speedTestFailure(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    const status =
+        error instanceof PlatformCommandError ? error.statusCode : undefined;
+    if (status === 401) return { key: 'requires_login' };
+    if (status === 403) return { key: 'file_forbidden', tryNext: true };
+    if (status === 404 || status === 410 || status === 416) {
+        return { key: 'file_unavailable', tryNext: true };
+    }
+    if (status) return { key: 'http_error', status };
+    if (message.includes('speed_test_invalid_response'))
+        return { key: 'invalid_response', tryNext: true };
+    if (message.includes('speed_test_redirect'))
+        return { key: 'redirect_error', tryNext: true };
+    if (/speed_test_connect_timeout|timed out/i.test(message))
+        return { key: 'connection_timeout' };
+    return { key: 'connection_failed' };
+}
+
+function requireSuccess(response: { status: number; data: string }) {
+    if (response.status !== 200) {
+        throw new PlatformCommandError({
+            code: 'vrchat_api',
+            statusCode: response.status,
+            message: 'VRChat target discovery failed'
+        });
+    }
+    return unwrapJson(response.data);
+}
+
+async function searchWorlds() {
+    return requireSuccess(
+        await commands.appVrchatSearchWorldsGet({
+            params: {
+                n: 20,
+                sort: 'popularity',
+                order: 'descending',
+                releaseStatus: 'public',
+                platform: 'standalonewindows'
+            },
+            option: null
+        })
+    );
+}
+
 function resolveWindowsAssetUrl(asset: Record<string, unknown>): string {
     const packages = Array.isArray(asset.unityPackages)
         ? asset.unityPackages
@@ -92,6 +135,13 @@ function resolveWindowsAssetUrl(asset: Record<string, unknown>): string {
             return url;
         }
     }
+    if (
+        packages.length &&
+        !packages.some(
+            (entry) => isRecord(entry) && entry.platform === 'standalonewindows'
+        )
+    )
+        return '';
     return resolveAssetDownloadUrl(pickString(asset.assetUrl));
 }
 
@@ -134,121 +184,136 @@ function uniqueByUrls(targets: SpeedTestTarget[]): SpeedTestTarget[] {
 }
 
 export async function loadWorldSpeedTestTargets(): Promise<SpeedTestTarget[]> {
-    const response = await commands.appVrchatSearchWorldsGet({
-        params: {
-            n: 20,
-            sort: 'popularity',
-            order: 'descending',
-            releaseStatus: 'public',
-            platform: 'standalonewindows'
-        },
-        option: null
+    const worlds = await searchWorlds().catch((error: unknown) => {
+        if (speedTestFailure(error).key !== 'connection_failed') throw error;
+        return searchWorlds();
     });
-    if (response.status !== 200) {
-        throw new Error(
-            `VRChat worlds request failed with HTTP ${response.status}`
-        );
-    }
-    const targets: SpeedTestTarget[] = [];
-    // 搜索结果里的 unityPackages 不带 assetUrl，需要取完整世界对象才能得到下载地址。
-    for (const world of collectRecords(
-        unwrapJson(response.data),
-        'worlds'
-    ).slice(0, 5)) {
-        const worldId = pickString(world.id);
-        if (!worldId) {
-            continue;
-        }
-        const detail = await commands.appWorldGet({
-            worldId,
-            force: false,
-            full: true
-        });
-        if (detail.status !== 200) {
-            throw new Error(
-                `VRChat world request failed with HTTP ${detail.status}`
-            );
-        }
-        const worldJson = unwrapJson(detail.data);
-        const url = isRecord(worldJson)
-            ? resolveWindowsAssetUrl(worldJson)
-            : '';
-        if (!url) {
-            continue;
-        }
-        targets.push({
-            kind: 'world',
-            name: pickString(world.name),
-            url
-        });
-    }
+    const candidates = collectRecords(worlds, 'worlds').slice(0, 5);
+    const results = await Promise.allSettled(
+        candidates.map(async (world) => {
+            const worldId = pickString(world.id);
+            if (!worldId) return null;
+            let url = resolveWindowsAssetUrl(world);
+            if (!url) {
+                const detail = requireSuccess(
+                    await commands.appWorldGet({
+                        worldId,
+                        force: false,
+                        full: true
+                    })
+                );
+                url = isRecord(detail) ? resolveWindowsAssetUrl(detail) : '';
+            }
+            return url
+                ? { kind: 'world' as const, name: pickString(world.name), url }
+                : null;
+        })
+    );
+    const targets = results.flatMap((result) =>
+        result.status === 'fulfilled' && result.value ? [result.value] : []
+    );
+    const failure = results.find((result) => result.status === 'rejected');
+    if (!targets.length && failure) throw failure.reason;
     return uniqueByUrls(targets);
+}
+
+function avatarTarget(avatar: Record<string, unknown>): SpeedTestTarget | null {
+    if (avatar.releaseStatus !== 'public') return null;
+    const url = resolveWindowsAssetUrl(avatar);
+    return url ? { kind: 'avatar', name: pickString(avatar.name), url } : null;
+}
+
+async function loadAvatarDetails(
+    ids: readonly string[]
+): Promise<SpeedTestTarget[]> {
+    const unique = [
+        ...new Set(ids.filter((id) => id.startsWith('avtr_')))
+    ].slice(0, 5);
+    const results = await Promise.allSettled(
+        unique.map(async (avatarId) => {
+            let avatar = await commands.appAvatarGet({
+                avatarId,
+                full: true,
+                fresh: false
+            });
+            if (
+                isRecord(avatar) &&
+                avatar.releaseStatus === 'public' &&
+                !avatarTarget(avatar)
+            ) {
+                avatar = await commands.appAvatarGet({
+                    avatarId,
+                    full: true,
+                    fresh: true
+                });
+            }
+            return isRecord(avatar) ? avatarTarget(avatar) : null;
+        })
+    );
+    return results.flatMap((result) =>
+        result.status === 'fulfilled' && result.value ? [result.value] : []
+    );
 }
 
 export async function loadAvatarSpeedTestTargets(
     currentAvatarId = '',
     vrchatFavoriteAvatarIds: readonly string[] = []
 ): Promise<SpeedTestTarget[]> {
-    const response = await commands
-        .appVrchatAvatarListByUserGet({
-            user: 'me',
-            n: 20,
-            offset: 0,
-            sort: 'updated',
-            order: 'descending',
-            releaseStatus: 'public'
-        })
-        .catch(() => null);
-    const listed =
-        response?.status === 200
-            ? collectRecords(unwrapJson(response.data), 'avatars')
+    const base = {
+        n: 20,
+        sort: 'updated',
+        order: 'descending',
+        releaseStatus: 'public'
+    } as const;
+    const [own, favorites] = await Promise.all([
+        commands
+            .appVrchatAvatarListByUserGet({ ...base, user: 'me', offset: 0 })
+            .catch(() => null),
+        commands.appFavoriteList('avatar').catch(() => [])
+    ]);
+    const owned =
+        own?.status === 200
+            ? collectRecords(unwrapJson(own.data), 'avatars')
             : [];
-    const targets: SpeedTestTarget[] = [];
-    const addTarget = (avatar: Record<string, unknown>) => {
-        if (avatar.releaseStatus && avatar.releaseStatus !== 'public') {
-            return false;
-        }
-        if (
-            Array.isArray(avatar.unityPackages) &&
-            avatar.unityPackages.length &&
-            !avatar.unityPackages.some(
-                (item) =>
-                    isRecord(item) && item.platform === 'standalonewindows'
-            )
-        ) {
-            return false;
-        }
-        const url = resolveWindowsAssetUrl(avatar);
-        if (url) {
-            targets.push({
-                kind: 'avatar',
-                name: pickString(avatar.name),
-                url
-            });
-        }
-        return Boolean(url);
-    };
-    const missingDetails = listed.filter((avatar) => !addTarget(avatar));
-    if (targets.length > 0) {
-        return uniqueByUrls(targets);
+    const targets = owned.flatMap((avatar) => avatarTarget(avatar) ?? []);
+    if (!targets.length) {
+        targets.push(
+            ...(await loadAvatarDetails([
+                currentAvatarId,
+                ...owned.map((avatar) => pickString(avatar.id)),
+                ...vrchatFavoriteAvatarIds,
+                ...favorites.map((favorite) => pickString(favorite.avatarId))
+            ]))
+        );
     }
-    const favorites = await commands.appFavoriteList('avatar').catch(() => []);
-    const avatarIds = new Set(
-        [
-            currentAvatarId,
-            ...vrchatFavoriteAvatarIds,
-            ...favorites.map((favorite) => pickString(favorite.avatarId)),
-            ...missingDetails.map((avatar) => pickString(avatar.id))
-        ].filter((id) => id.startsWith('avtr_'))
-    );
+    if (targets.length >= 2) return uniqueByUrls(targets);
 
-    for (const avatarId of [...avatarIds].slice(0, 5)) {
-        const detail = await commands
-            .appAvatarGet({ avatarId, full: true, fresh: false })
-            .catch(() => null);
-        if (isRecord(detail) && detail.releaseStatus === 'public') {
-            addTarget(detail);
-        }
+    let featured: Record<string, unknown>[];
+    try {
+        featured = collectRecords(
+            requireSuccess(
+                await commands.appVrchatAvatarListByUserGet({
+                    ...base,
+                    featuredPc: true,
+                    n: 12
+                })
+            ),
+            'avatars'
+        );
+    } catch (error) {
+        if (targets.length) return uniqueByUrls(targets);
+        throw error;
+    }
+    const featuredTargets = featured.flatMap(
+        (avatar) => avatarTarget(avatar) ?? []
+    );
+    targets.push(...featuredTargets);
+    if (!featuredTargets.length) {
+        targets.push(
+            ...(await loadAvatarDetails(
+                featured.map((avatar) => pickString(avatar.id))
+            ))
+        );
     }
     return uniqueByUrls(targets);
 }

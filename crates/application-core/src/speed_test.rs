@@ -221,16 +221,14 @@ pub async fn run_download_speed_test(
     let transfer = tokio::time::timeout(timeout, port.measure(probe, Arc::clone(&tracker)))
         .await
         .map_err(|_| Error::Custom("Speed test timed out.".into()))??;
-    if transfer.status == 401 || transfer.status == 403 {
-        return Err(Error::Custom(
-            "Speed test target requires a signed-in VRChat account.".into(),
-        ));
+    if !(200..300).contains(&transfer.status) && transfer.end != DownloadSpeedEnd::Cancelled {
+        return Err(Error::VrchatApi {
+            status_code: transfer.status.into(),
+            message: format!("Speed test target returned HTTP {}.", transfer.status),
+        });
     }
-    if !(200..300).contains(&transfer.status) {
-        return Err(Error::Custom(format!(
-            "Speed test target returned HTTP {}.",
-            transfer.status
-        )));
+    if transfer.bytes == 0 && transfer.end != DownloadSpeedEnd::Cancelled {
+        return Err(Error::Custom("speed_test_invalid_response".into()));
     }
     Ok(summarize_download_speed(&tracker, transfer))
 }

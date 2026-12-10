@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commands } from '@/platform/tauri/bindings';
+import { PlatformCommandError } from '@/platform/tauri/errors';
 
 import {
     evaluateSpeedTest,
@@ -8,6 +9,7 @@ import {
     loadAvatarSpeedTestTargets,
     loadWorldSpeedTestTargets,
     resolveAssetDownloadUrl,
+    speedTestFailure,
     speedTimeline
 } from './speedTest';
 
@@ -23,7 +25,42 @@ vi.mock('@/platform/tauri/bindings', () => ({
 
 const FILE = 'https://api.vrchat.cloud/api/1/file';
 
+beforeEach(() => vi.resetAllMocks());
+
 describe('loadWorldSpeedTestTargets', () => {
+    it('keeps usable targets when another world is unavailable', async () => {
+        vi.mocked(commands.appVrchatSearchWorldsGet).mockResolvedValue({
+            status: 200,
+            data: JSON.stringify([
+                { id: 'wrld_gone' },
+                { id: 'wrld_ready', name: 'Available' }
+            ])
+        });
+        vi.mocked(commands.appWorldGet).mockImplementation(
+            async ({ worldId }) =>
+                worldId === 'wrld_gone'
+                    ? { status: 404, data: '' }
+                    : {
+                          status: 200,
+                          data: JSON.stringify({
+                              unityPackages: [
+                                  {
+                                      platform: 'standalonewindows',
+                                      assetUrl: FILE + '/file_abcd/4/file'
+                                  }
+                              ]
+                          })
+                      }
+        );
+        expect(await loadWorldSpeedTestTargets()).toEqual([
+            {
+                kind: 'world',
+                name: 'Available',
+                url: FILE + '/file_abcd/4/file'
+            }
+        ]);
+    });
+
     it('fetches the full world to resolve asset urls missing from search results', async () => {
         vi.mocked(commands.appVrchatSearchWorldsGet).mockResolvedValue({
             status: 200,
@@ -69,6 +106,43 @@ describe('loadWorldSpeedTestTargets', () => {
 });
 
 describe('loadAvatarSpeedTestTargets', () => {
+    it('uses a featured PC avatar when no user model or favorite is available', async () => {
+        vi.mocked(commands.appFavoriteList).mockResolvedValue([]);
+        vi.mocked(commands.appVrchatAvatarListByUserGet).mockImplementation(
+            async ({ featuredPc }) => ({
+                status: 200,
+                data: JSON.stringify(
+                    featuredPc
+                        ? [{ id: 'avtr_featured', releaseStatus: 'public' }]
+                        : []
+                )
+            })
+        );
+        const assetUrl =
+            'https://file-variants.vrchat.cloud/vrchat-assets/model?version=2';
+        vi.mocked(commands.appAvatarGet).mockResolvedValue({
+            name: 'Featured',
+            releaseStatus: 'public',
+            unityPackages: [
+                {
+                    platform: 'android',
+                    assetUrl: 'https://files.vrchat.cloud/android'
+                },
+                { platform: 'standalonewindows', assetUrl }
+            ]
+        });
+        expect(await loadAvatarSpeedTestTargets()).toEqual([
+            {
+                kind: 'avatar',
+                name: 'Featured',
+                url: assetUrl
+            }
+        ]);
+        expect(commands.appVrchatAvatarListByUserGet).toHaveBeenLastCalledWith(
+            expect.objectContaining({ featuredPc: true })
+        );
+    });
+
     it.each([
         { source: 'local', vrchatIds: [] },
         { source: 'VRChat', vrchatIds: ['avtr_favorite'] }
@@ -126,12 +200,18 @@ describe('loadAvatarSpeedTestTargets', () => {
 });
 
 describe('resolveAssetDownloadUrl', () => {
-    it('builds the file endpoint used by the game', () => {
+    it('preserves the official CDN URL and its signature', () => {
+        const url =
+            'https://files.vrchat.cloud.s3.us-east-1.amazonaws.com/model?X-Amz-Signature=abc%2F123';
+        expect(resolveAssetDownloadUrl(url)).toBe(url);
+        const legacy = 'https://files.vrchat.cloud/file_1234-abcd/3/file?v=2';
+        expect(resolveAssetDownloadUrl(legacy)).toBe(legacy);
         expect(
-            resolveAssetDownloadUrl(
-                'https://files.vrchat.cloud/file_1234-abcd/3/file?v=2'
-            )
-        ).toBe('https://api.vrchat.cloud/api/1/file/file_1234-abcd/3/file?v=2');
+            resolveAssetDownloadUrl('https://example.com/file_1234/3/1/file')
+        ).toBe('');
+        expect(
+            resolveAssetDownloadUrl('https://api.vrchat.cloud/api/1/auth/user')
+        ).toBe('');
     });
 
     it('keeps api.vrchat.cloud file urls untouched', () => {
@@ -143,6 +223,33 @@ describe('resolveAssetDownloadUrl', () => {
     it('returns an empty string when no file can be resolved', () => {
         expect(resolveAssetDownloadUrl('')).toBe('');
         expect(resolveAssetDownloadUrl('https://example.com/a')).toBe('');
+    });
+});
+
+describe('speedTestFailure', () => {
+    it('classifies a transport failure and only rotates inaccessible targets', () => {
+        expect(
+            speedTestFailure(
+                new Error(
+                    'app__vrchat_search_worlds_get: error sending request for url'
+                )
+            ).key
+        ).toBe('connection_failed');
+        const forbidden = new PlatformCommandError({
+            code: 'vrchat_api',
+            statusCode: 403,
+            message: 'HTTP 403'
+        });
+        const loggedOut = new PlatformCommandError({
+            code: 'vrchat_api',
+            statusCode: 401,
+            message: 'HTTP 401'
+        });
+        expect(speedTestFailure(forbidden)).toEqual({
+            key: 'file_forbidden',
+            tryNext: true
+        });
+        expect(speedTestFailure(loggedOut)).toEqual({ key: 'requires_login' });
     });
 });
 

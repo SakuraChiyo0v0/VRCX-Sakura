@@ -8592,6 +8592,7 @@ export type VrchatAvatarIdInput = {
 };
 
 export type VrchatAvatarListByUserInput = {
+    featuredPc?: boolean;
     userId?: string;
     user?: string;
     n?: number;

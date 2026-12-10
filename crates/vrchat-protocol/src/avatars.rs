@@ -93,6 +93,19 @@ pub fn avatar_list_by_user_get_input(
     Ok((display, get_input(input.endpoint, "avatars", params)))
 }
 
+pub fn featured_pc_avatars_get_input(endpoint: String, n: i32) -> VrchatRequest {
+    get_input(
+        endpoint,
+        "avatars",
+        HashMap::from([
+            ("featured".into(), json!(true)),
+            ("platform".into(), json!("standalonewindows")),
+            ("releaseStatus".into(), json!("public")),
+            ("n".into(), json!(n)),
+        ]),
+    )
+}
+
 pub fn avatar_styles_get_input(endpoint: String) -> VrchatRequest {
     get_input(endpoint, "avatarStyles", HashMap::new())
 }

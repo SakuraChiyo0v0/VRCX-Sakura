@@ -17,9 +17,16 @@ impl DownloadSpeedAdapter {
     }
 }
 
-fn transfer_end(metrics: &DownloadSpeedTransferMetrics, cancelled: bool) -> DownloadSpeedEnd {
+fn transfer_end(
+    metrics: &DownloadSpeedTransferMetrics,
+    max_bytes: u64,
+    cancelled: bool,
+) -> DownloadSpeedEnd {
     if cancelled {
         return DownloadSpeedEnd::Cancelled;
+    }
+    if metrics.bytes >= max_bytes {
+        return DownloadSpeedEnd::MaxBytes;
     }
     if metrics.exhausted {
         return DownloadSpeedEnd::Exhausted;
@@ -44,18 +51,12 @@ impl DownloadSpeedPort for DownloadSpeedAdapter {
                 &mut |elapsed: Duration, bytes: u64| tracker.record(elapsed, bytes, false),
             )
             .await?;
-        if !(200..300).contains(&metrics.status) {
-            return Err(Error::Custom(format!(
-                "VRChat file request failed with HTTP {}",
-                metrics.status
-            )));
-        }
         tracker.record(metrics.total_elapsed, metrics.bytes, true);
         Ok(DownloadSpeedTransfer {
             status: metrics.status,
             time_to_first_byte: metrics.time_to_first_byte,
             bytes: metrics.bytes,
-            end: transfer_end(&metrics, tracker.is_cancelled()),
+            end: transfer_end(&metrics, probe.max_bytes, tracker.is_cancelled()),
         })
     }
 }
@@ -74,9 +75,22 @@ mod tests {
             bytes: 10,
             exhausted: false,
         };
-        assert_eq!(transfer_end(&metrics, true), DownloadSpeedEnd::Cancelled);
-        assert_eq!(transfer_end(&metrics, false), DownloadSpeedEnd::MaxDuration);
+        assert_eq!(
+            transfer_end(&metrics, 100, true),
+            DownloadSpeedEnd::Cancelled
+        );
+        assert_eq!(
+            transfer_end(&metrics, 100, false),
+            DownloadSpeedEnd::MaxDuration
+        );
+        assert_eq!(
+            transfer_end(&metrics, 10, false),
+            DownloadSpeedEnd::MaxBytes
+        );
         metrics.exhausted = true;
-        assert_eq!(transfer_end(&metrics, false), DownloadSpeedEnd::Exhausted);
+        assert_eq!(
+            transfer_end(&metrics, 100, false),
+            DownloadSpeedEnd::Exhausted
+        );
     }
 }

@@ -3,7 +3,7 @@ use vrcx_0_contracts::vrchat_api::{VrchatResponse, VrchatScope};
 use vrcx_0_core::vrchat_endpoints::VRCHAT_API_DEFAULT_ENDPOINT;
 use vrcx_0_vrchat_protocol::avatars::{
     avatar_gallery_get_input, avatar_list_by_user_get_input, avatar_styles_get_input,
-    AvatarListByUserGetInput,
+    featured_pc_avatars_get_input, AvatarListByUserGetInput,
 };
 use vrcx_0_vrchat_protocol::query::{AvatarListSort, QueryOrder, ReleaseStatusFilter};
 
@@ -50,6 +50,16 @@ impl VrchatRemoteFacade {
             "app__vrchat_avatar_list_by_user_get",
             format!("Getting avatars for {display_user}."),
             request,
+            VrchatScope::Vrchat,
+        )
+        .await
+    }
+
+    pub async fn featured_pc_avatars(&self, n: i32) -> Result<VrchatResponse> {
+        self.execute(
+            "app__vrchat_avatar_list_by_user_get",
+            "Getting featured PC avatars.",
+            featured_pc_avatars_get_input(VRCHAT_API_DEFAULT_ENDPOINT.into(), n.clamp(1, 20)),
             VrchatScope::Vrchat,
         )
         .await
