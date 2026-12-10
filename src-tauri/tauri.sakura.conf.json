@@ -25,7 +25,10 @@
     "bundle": {
         "createUpdaterArtifacts": false,
         "resources": {
-            "resources/kikitan-bridge/": "voice/"
+            "resources/kikitan-bridge/kikitan-voice.exe": "voice/kikitan-voice.exe",
+            "resources/kikitan-bridge/LICENSE-Kikitan.md": "voice/LICENSE-Kikitan.md",
+            "resources/kikitan-bridge/LICENSE-dotnet.txt": "voice/LICENSE-dotnet.txt",
+            "resources/kikitan-bridge/THIRD-PARTY-NOTICES-dotnet.txt": "voice/THIRD-PARTY-NOTICES-dotnet.txt"
         },
         "windows": {
             "certificateThumbprint": null,
