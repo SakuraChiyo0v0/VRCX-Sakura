@@ -149,18 +149,13 @@ export const commands = {
         __TAURI_INVOKE<VoiceSnapshot>('app__voice_chatbox_snapshot'),
     appVoiceChatboxDevices: () =>
         __TAURI_INVOKE<VoiceDevice[]>('app__voice_chatbox_devices'),
-    appVoiceChatboxSave: (settings: VoiceSettings, key: VoiceKeyUpdate) =>
-        __TAURI_INVOKE<null>('app__voice_chatbox_save', { settings, key }),
+    appVoiceChatboxSave: (settings: VoiceSettings) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_save', { settings }),
     appVoiceChatboxStart: (mode: VoiceListeningMode) =>
         __TAURI_INVOKE<null>('app__voice_chatbox_start', { mode }),
     appVoiceChatboxStop: () => __TAURI_INVOKE<void>('app__voice_chatbox_stop'),
-    appVoiceChatboxSend: (id: number, translation: string | null) =>
-        __TAURI_INVOKE<null>('app__voice_chatbox_send', { id, translation }),
-    appVoiceChatboxGoogleTranslate: (text: string, target: string) =>
-        __TAURI_INVOKE<string>('app__voice_chatbox_google_translate', {
-            text,
-            target
-        }),
+    appVoiceChatboxSend: (id: number) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_send', { id }),
     appHeartRateStatusGet: () =>
         __TAURI_INVOKE<HeartRateStatus>('app__heart_rate_status_get'),
     appHeartRateConnectedSet: (connected: boolean) =>
@@ -8491,62 +8486,38 @@ export type VoiceIssue =
     | 'mic_format'
     | 'mic_open_failed'
     | 'processing_overload'
-    | 'no_speech'
-    | 'missing_key'
-    | 'invalid_key'
     | 'rate_limited'
     | 'timeout'
     | 'network_unavailable'
     | 'service_rejected'
     | 'invalid_response'
     | 'service_unavailable'
-    | 'model_download_failed'
-    | 'model_unavailable'
     | 'storage'
     | 'invalid_settings'
     | 'context_changed'
-    | 'chatbox_unavailable';
-
-export type VoiceKeyUpdate =
-    | { type: 'keep' }
-    | { type: 'replace'; value: string }
-    | { type: 'remove' };
+    | 'chatbox_isolated'
+    | 'chatbox_unavailable'
+    | 'translation_failed';
 
 export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
 
-export type VoiceListeningMode =
-    | 'transcription'
-    | 'translation'
-    | 'offline_english';
+export type VoiceListeningMode = 'transcription' | 'translation';
 
-export type VoicePhase =
-    | 'idle'
-    | 'preparing'
-    | 'connecting'
-    | 'listening'
-    | 'transcribing'
-    | 'translating'
-    | 'preview';
+export type VoicePhase = 'idle' | 'connecting' | 'listening' | 'translating';
 
 export type VoicePreview = {
     id: number;
     transcript: string;
     translation: string | null;
-    sendText: string;
+    sendText: string | null;
     sent: boolean;
 };
 
-export type VoiceProvider = 'local' | 'groq' | 'kikitan';
-
 export type VoiceSettings = {
-    provider?: VoiceProvider;
-    autoSend?: boolean;
-    translate?: boolean;
     deviceId?: string | null;
     sourceLanguage?: VoiceLanguage;
-    targetLanguage?: VoiceLanguage;
-    speechModel?: string;
-    translationModel?: string;
+    targetLanguage?: string;
+    autoSend?: boolean;
 };
 
 export type VoiceSnapshot = {
@@ -8554,8 +8525,6 @@ export type VoiceSnapshot = {
     listening: boolean;
     phase: VoicePhase;
     settings: VoiceSettings;
-    hasApiKey: boolean;
-    modelDownloadProgress: number | null;
     issue: VoiceIssue | null;
     preview: VoicePreview | null;
     partial: string | null;

@@ -164,13 +164,37 @@ impl ChatboxRuntime {
         let mut state = self.lock_state();
         let config = self.settings(&mut state).config;
         let gate = self.gate(&config, is_game_running);
+        Self::send_chatbox(&mut state, &config, gate, text)
+    }
+
+    pub(crate) fn send_voice(
+        &self,
+        text: &str,
+    ) -> vrcx_0_application_core::Result<ChatboxSendOutcome> {
+        let mut state = self.lock_state();
+        let config = self.settings(&mut state).config;
+        // The voice tool owns its output switch. Game isolation still disables outbound OSC.
+        let gate = if self.game_isolation.is_enabled() {
+            ChatboxGate::Paused(ChatboxPauseReason::Isolated)
+        } else {
+            ChatboxGate::Ready
+        };
+        Self::send_chatbox(&mut state, &config, gate, text)
+    }
+
+    fn send_chatbox(
+        state: &mut ChatboxRuntimeState,
+        config: &ChatboxConfig,
+        gate: ChatboxGate,
+        text: &str,
+    ) -> vrcx_0_application_core::Result<ChatboxSendOutcome> {
         let text = match ChatboxScheduler::prepare_manual(gate, text) {
             Ok(text) => text,
             Err(error) => return Ok(error.into()),
         };
         Self::transmit(
-            &mut state,
-            &config,
+            state,
+            config,
             &chatbox_input_message(&text, config.messages.notify_sound),
         )
         .map_err(|error| vrcx_0_application_core::Error::Custom(error.to_string()))?;

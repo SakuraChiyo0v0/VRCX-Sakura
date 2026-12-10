@@ -1,15 +1,10 @@
 {
     "voice_tool": {
-        "provider_kikitan": "Kikitan streaming",
-        "kikitan_notice": "Kikitan sends microphone audio to Bing while you listen. In Translation mode, recognized text and manual text are sent to Google Translate.",
-        "google_usage": "Translation uses Google Translate. Select the language you speak before starting the microphone.",
-        "local_timeout": "Local speech processing timed out for this segment. Try speaking in shorter phrases.",
-        "input_settings": "Input settings",
+        "kikitan_notice": "Listening sends audio to Bing. Translation sends recognized text to Google Translate.",
         "source_result": "Recognized speech",
         "translation_result": "Translation result",
         "waiting_for_speech": "Start listening to see your speech here.",
         "waiting_for_translation": "Your translation will appear here.",
-        "manual_input": "Type text",
         "mic_permission": "Windows denied microphone access. Allow desktop apps to use the microphone under Privacy & security → Microphone.",
         "mic_busy": "The microphone is in use. Close any app holding it in exclusive mode and try again.",
         "mic_format": "Sakura could not open any compatible recording format for this input. Check its format under Windows Sound → Input or choose another device.",
@@ -22,12 +17,7 @@
         "tts": "Text to speech",
         "start_listening": "Start listening",
         "stop_listening": "Stop listening",
-        "offline_english": "English (offline speech translation)",
-        "manual_text": "Text to translate",
-        "translate_text": "Translate text",
-        "translation_setup": "For typed text and additional languages, enable a translation provider under Settings → Integrations → Translation API.",
-        "text_usage": "Your chosen translation provider receives the text to translate.",
-        "translation_failed": "Translation failed. Check your translation provider configuration and connection.",
+        "translation_failed": "Google Translate could not translate this result. Check your connection and retry.",
         "translating": "Translating…",
         "tts_voice": "System voice",
         "default_voice": "System default",
@@ -36,18 +26,18 @@
         "stop_playback": "Stop playback",
         "tts_failed": "Could not use the system speech service.",
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
-        "save_key": "Save key",
-        "groq_usage": "When Groq is selected, it receives each speech segment for transcription.",
         "loading": "Reading voice settings…",
         "phase": {
             "connecting": "Connecting to Kikitan speech…",
             "idle": "Listening stopped",
             "listening": "Listening for speech…",
-            "preparing": "Preparing the speech model…",
-            "transcribing": "Transcribing…",
-            "translating": "Translating locally…",
-            "preview": "Preview ready"
-        }
+            "translating": "Translating locally…"
+        },
+        "auto_send_chatbox": "Automatically send to VRChat",
+        "result_changed": "A newer result replaced this message. Send the current result.",
+        "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
+        "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
     },
     "empty_state": {
         "dashboard_title": "Monte seu painel",

@@ -344,7 +344,7 @@ impl DesktopRuntimeHostState {
                     },
                 }
             },
-            move |text| voice_sender.send_manual(text),
+            move |text| voice_sender.send_voice(text),
             move || voice_web_client.proxy_url().map(str::to_owned),
         ));
         Ok(Self {

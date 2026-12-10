@@ -1,35 +1,333 @@
-use std::process::Stdio;
+// The wire format follows Kikitan Translator 2.0.2 (MIT).
+use std::fmt::Write as _;
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use chrono::Utc;
+use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc as async_mpsc;
+use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http, Message};
+use tokio_tungstenite::{client_async_tls, MaybeTlsStream, WebSocketStream};
+use uuid::Uuid;
 
-use super::{audio, VoiceChatbox, VoiceIssue, VoiceLanguage, VoicePhase, VoiceSettings};
+use super::{
+    audio, VoiceChatbox, VoiceContext, VoiceIssue, VoiceLanguage, VoiceListeningMode, VoicePhase,
+    VoiceSettings, TARGET_LANGUAGES,
+};
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(12);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const STREAMS_PER_CONNECTION: u8 = 19;
+const SAMPLE_RATE: u32 = 16_000;
+const BYTES_PER_SECOND: u32 = SAMPLE_RATE * 2;
+const WINDOWS_UNIX_EPOCH_DIFF: i64 = 11_644_473_600;
+const FILETIME_TICKS_PER_SECOND: i64 = 10_000_000;
+const STREAM_HOST: &str = "speech.platform.bing.com";
+const STREAM_ENDPOINT: &str =
+    "wss://speech.platform.bing.com/speech/recognition/edge/interactive/v1";
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", content = "text", rename_all = "snake_case")]
-enum BridgeEvent {
-    Connecting,
-    Disconnected,
-    Capture,
-    Ready,
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type AudioReceiver = async_mpsc::Receiver<Result<Vec<u8>, VoiceIssue>>;
+
+struct Turn {
+    id: String,
+    number: u8,
+    service_tag: Option<String>,
+}
+
+impl Turn {
+    fn new(number: u8) -> Self {
+        Self {
+            id: Uuid::new_v4().simple().to_string(),
+            number,
+            service_tag: None,
+        }
+    }
+
+    fn frame(&self, pcm: &[u8], header: bool) -> Message {
+        let content = if header {
+            "\r\nContent-Type:audio/x-wav"
+        } else {
+            ""
+        };
+        let headers = format!(
+            "X-Timestamp:{}\r\nPath:audio\r\nX-RequestId:{}{content}\r\nX-StreamId:{}",
+            timestamp(),
+            self.id,
+            self.number
+        );
+        let header_length = (headers.len() as u16).to_be_bytes();
+        let mut frame = Vec::with_capacity(2 + headers.len() + pcm.len());
+        frame.extend_from_slice(&header_length);
+        frame.extend_from_slice(headers.as_bytes());
+        frame.extend_from_slice(pcm);
+        Message::Binary(frame.into())
+    }
+}
+
+fn timestamp() -> String {
+    Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+fn client_signature(client: &str, unix_seconds: i64) -> String {
+    let seconds = (unix_seconds + WINDOWS_UNIX_EPOCH_DIFF).div_euclid(30) * 30;
+    let mut digest = Sha256::new();
+    digest.update((seconds * FILETIME_TICKS_PER_SECOND).to_string().as_bytes());
+    digest.update(client.as_bytes());
+    let mut signature = String::with_capacity(64);
+    for byte in digest.finalize() {
+        let _ = write!(signature, "{byte:02X}");
+    }
+    signature
+}
+
+fn request(language: &str, client: &str, version: &str) -> Result<http::Request<()>, VoiceIssue> {
+    let mut url = url::Url::parse(STREAM_ENDPOINT).map_err(|_| VoiceIssue::InvalidSettings)?;
+    let signature = client_signature(client, Utc::now().timestamp());
+    url.query_pairs_mut().extend_pairs([
+        ("TrustedClientToken", client),
+        ("Sec-MS-GEC", &signature),
+        ("Sec-MS-GEC-Version", version),
+        ("language", language),
+        ("profanity", "raw"),
+    ]);
+
+    let mut request = url
+        .as_str()
+        .into_client_request()
+        .map_err(|_| VoiceIssue::InvalidSettings)?;
+    let connection_id = Uuid::new_v4().simple().to_string();
+    let id =
+        http::HeaderValue::from_str(&connection_id).map_err(|_| VoiceIssue::InvalidSettings)?;
+    request.headers_mut().insert("x-connectionid", id);
+    Ok(request)
+}
+
+fn wav_header() -> Vec<u8> {
+    let mut wav = Vec::with_capacity(44);
+    wav.extend(b"RIFF");
+    wav.extend(0_u32.to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16_u32.to_le_bytes());
+    wav.extend(1_u16.to_le_bytes());
+    wav.extend(1_u16.to_le_bytes());
+    wav.extend(SAMPLE_RATE.to_le_bytes());
+    wav.extend(BYTES_PER_SECOND.to_le_bytes());
+    wav.extend(2_u16.to_le_bytes());
+    wav.extend(16_u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend(0_u32.to_le_bytes());
+    wav
+}
+
+fn text_message(path: &str, payload: serde_json::Value, request_id: Option<&str>) -> Message {
+    let mut headers = format!("X-Timestamp:{}\r\nPath:{path}", timestamp());
+    if let Some(request_id) = request_id {
+        let _ = write!(headers, "\r\nX-RequestId:{request_id}");
+    } else {
+        headers.push_str("\r\nContent-Type:application/json");
+    }
+    Message::Text(format!("{headers}\r\n\r\n{payload}").into())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Event {
+    TurnStart(Option<String>),
+    TurnEnd,
     Partial(String),
     Final(String),
-    Error,
+    Other,
+}
+
+#[derive(Deserialize)]
+struct ServerEvent {
+    #[serde(rename = "Text")]
+    text: Option<String>,
+    #[serde(rename = "DisplayText")]
+    display_text: Option<String>,
+    #[serde(default)]
+    context: ServerContext,
+}
+
+#[derive(Default, Deserialize)]
+struct ServerContext {
+    #[serde(rename = "serviceTag")]
+    service_tag: Option<String>,
+}
+
+fn parse_event(message: &str) -> Result<Event, VoiceIssue> {
+    let (headers, body) = message
+        .split_once("\r\n\r\n")
+        .or_else(|| message.split_once("\n\n"))
+        .unwrap_or((message, ""));
+    let path = headers.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.eq_ignore_ascii_case("path").then_some(value.trim())
+    });
+    match path {
+        Some("turn.end") => Ok(Event::TurnEnd),
+        Some("turn.start") if body.trim().is_empty() => Ok(Event::TurnStart(None)),
+        Some(path @ ("turn.start" | "speech.hypothesis" | "speech.phrase")) => {
+            let event: ServerEvent =
+                serde_json::from_str(body).map_err(|_| VoiceIssue::InvalidResponse)?;
+            let event = match path {
+                "turn.start" => Event::TurnStart(event.context.service_tag),
+                "speech.hypothesis" => event.text.map(Event::Partial).unwrap_or(Event::Other),
+                _ => event.display_text.map(Event::Final).unwrap_or(Event::Other),
+            };
+            Ok(event)
+        }
+        _ => Ok(Event::Other),
+    }
+}
+
+async fn send<S>(socket: &mut WebSocketStream<S>, message: Message) -> Result<(), VoiceIssue>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    tokio::time::timeout(WRITE_TIMEOUT, socket.send(message))
+        .await
+        .map_err(|_| VoiceIssue::Timeout)?
+        .map_err(|_| VoiceIssue::NetworkUnavailable)
+}
+
+async fn start_turn<S>(
+    socket: &mut WebSocketStream<S>,
+    turn: &Turn,
+    continuation: Option<(&str, u64)>,
+) -> Result<(), VoiceIssue>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut context = json!({"audio": {"streams": {"1": null}}});
+    if let Some((tag, bytes_sent)) = continuation {
+        let offset = (bytes_sent / u64::from(BYTES_PER_SECOND))
+            .saturating_mul(FILETIME_TICKS_PER_SECOND as u64);
+        context["audio"]["continuation"] = json!({
+            "streams": {"1": {"offset": offset.to_string()}},
+            "previousServiceTag": tag,
+        });
+    }
+    send(
+        socket,
+        text_message("speech.context", context, Some(&turn.id)),
+    )
+    .await?;
+    send(socket, turn.frame(&wav_header(), true)).await
+}
+
+async fn connect(language: &str, proxy: Option<&str>) -> Result<(Socket, Turn), VoiceIssue> {
+    let client = option_env!("SAKURA_KIKITAN_CLIENT").ok_or(VoiceIssue::ServiceUnavailable)?;
+    let version =
+        option_env!("SAKURA_KIKITAN_CLIENT_VERSION").ok_or(VoiceIssue::ServiceUnavailable)?;
+    let handshake = request(language, client, version)?;
+    let mut socket = tokio::time::timeout(CONNECTION_TIMEOUT, async {
+        let stream = vrcx_0_vrchat_client::realtime::resolve_tcp_stream(STREAM_HOST, 443, proxy)
+            .await
+            .map_err(|_| VoiceIssue::NetworkUnavailable)?;
+        client_async_tls(handshake, stream)
+            .await
+            .map(|(socket, _)| socket)
+            .map_err(|error| match error {
+                tungstenite::Error::Http(response) if response.status() == 429 => {
+                    VoiceIssue::RateLimited
+                }
+                tungstenite::Error::Http(_) => VoiceIssue::ServiceRejected,
+                _ => VoiceIssue::NetworkUnavailable,
+            })
+    })
+    .await
+    .map_err(|_| VoiceIssue::Timeout)??;
+    let config = json!({"context": {
+        "audio": {"source": {"bitspersample":"16", "channelcount":"1", "model":"",
+            "samplerate": SAMPLE_RATE.to_string(), "type":"Stream"}},
+        "os": {"name":"Client", "platform":"Windows", "version":"10"},
+        "system": {"build":"Windows-x64", "name":"SpeechSDK", "version":"1.15.0"}
+    }});
+    send(&mut socket, text_message("speech.config", config, None)).await?;
+    let turn = Turn::new(1);
+    start_turn(&mut socket, &turn, None).await?;
+    Ok((socket, turn))
+}
+
+async fn reconnect(
+    language: &str,
+    proxy: Option<&str>,
+    audio: &mut AudioReceiver,
+) -> Result<(Socket, Turn), VoiceIssue> {
+    let connection = connect(language, proxy);
+    tokio::pin!(connection);
+    loop {
+        tokio::select! {
+            result = &mut connection => return result,
+            frame = audio.recv() => {
+                frame.ok_or(VoiceIssue::DeviceUnavailable)??;
+            }
+        }
+    }
+}
+
+struct FinalSpeech {
+    text: String,
+    context: VoiceContext,
 }
 
 pub(super) async fn listen(
     runtime: &Arc<VoiceChatbox>,
     id: u32,
     settings: VoiceSettings,
+    mode: VoiceListeningMode,
     end: mpsc::Receiver<()>,
+) -> Result<(), VoiceIssue> {
+    let (finished, mut utterances) = async_mpsc::channel::<FinalSpeech>(8);
+    let client = match mode {
+        VoiceListeningMode::Translation => Some(runtime.google_client()?),
+        VoiceListeningMode::Transcription => None,
+    };
+    let process = async {
+        while let Some(utterance) = utterances.recv().await {
+            let Some(preview) = runtime.begin_preview(id, utterance.text) else {
+                return Ok(());
+            };
+            let translation = if let Some(ref client) = client {
+                if !runtime.set_phase(id, VoicePhase::Translating) {
+                    return Ok(());
+                }
+                google_translate(client, &preview.transcript, &settings.target_language)
+                    .await
+                    .map(Some)
+            } else {
+                Ok(None)
+            };
+            if let Some(chars) = runtime.finish_preview(
+                id,
+                preview,
+                translation,
+                settings.auto_send,
+                &utterance.context,
+            ) {
+                tokio::time::sleep(Duration::from_millis(chars as u64 * 30)).await;
+            }
+        }
+        Ok(())
+    };
+    tokio::select! {
+        result = stream(runtime, id, &settings, end, finished) => result,
+        result = process => result,
+    }
+}
+
+async fn stream(
+    runtime: &Arc<VoiceChatbox>,
+    id: u32,
+    settings: &VoiceSettings,
+    end: mpsc::Receiver<()>,
+    finished: async_mpsc::Sender<FinalSpeech>,
 ) -> Result<(), VoiceIssue> {
     let language = match settings.source_language {
         VoiceLanguage::Chinese => "zh-CN",
@@ -37,87 +335,86 @@ pub(super) async fn listen(
         VoiceLanguage::English => "en-US",
         VoiceLanguage::Auto => return Err(VoiceIssue::InvalidSettings),
     };
-    let path = std::env::current_exe()
-        .map_err(|_| VoiceIssue::ServiceUnavailable)?
-        .with_file_name("voice")
-        .join("kikitan-voice.exe");
-    let mut child = Command::new(path)
-        .arg(language)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| VoiceIssue::ServiceUnavailable)?;
-    let mut stdin = child.stdin.take().ok_or(VoiceIssue::ServiceUnavailable)?;
-    let stdout = child.stdout.take().ok_or(VoiceIssue::ServiceUnavailable)?;
-    let mut messages = BufReader::new(stdout).lines();
+    let proxy = (runtime.network_proxy)();
+    let (mut socket, mut turn) = connect(language, proxy.as_deref()).await?;
     let (audio_out, mut audio_in) = async_mpsc::channel(64);
-    let mut capture = Some((settings.device_id, end, audio_out));
-    let deadline = tokio::time::sleep(CONNECTION_TIMEOUT);
-    tokio::pin!(deadline);
-    let mut connected = false;
-    let context = (runtime.context)();
-    let mut utterance_started = None;
+    let device = settings.device_id.clone();
+    std::thread::Builder::new()
+        .name("sakura-kikitan-input".into())
+        .spawn(move || audio::native::record_stream(device, end, audio_out))
+        .map_err(|_| VoiceIssue::DeviceUnavailable)?;
 
     loop {
-        tokio::select! {
-            _ = &mut deadline, if !connected => return Err(VoiceIssue::Timeout),
-            audio = audio_in.recv() => {
-                let data: Vec<u8> = audio.ok_or(VoiceIssue::DeviceUnavailable)??;
-                if (runtime.context)() != context {
-                    return Err(VoiceIssue::ContextChanged);
+        let deadline = tokio::time::sleep(CONNECTION_TIMEOUT);
+        tokio::pin!(deadline);
+        let mut ready = false;
+        let mut bytes_sent = 0_u64;
+        let mut utterance_context = None;
+        loop {
+            tokio::select! {
+                _ = &mut deadline, if !ready => return Err(VoiceIssue::Timeout),
+                audio = audio_in.recv() => {
+                    let pcm = audio.ok_or(VoiceIssue::DeviceUnavailable)??;
+                    if send(&mut socket, turn.frame(&pcm, false)).await.is_err() {
+                        break;
+                    }
+                    bytes_sent = bytes_sent.saturating_add(pcm.len() as u64);
                 }
-                tokio::time::timeout(WRITE_TIMEOUT, stdin.write_all(&data))
-                    .await
-                    .map_err(|_| VoiceIssue::Timeout)?
-                    .map_err(|_| VoiceIssue::ServiceUnavailable)?;
-            }
-            message = messages.next_line() => {
-                let line = message.map_err(|_| VoiceIssue::ServiceUnavailable)?
-                    .ok_or(VoiceIssue::ServiceUnavailable)?;
-                let event: BridgeEvent = serde_json::from_str(&line).map_err(|_| VoiceIssue::InvalidResponse)?;
-                match event {
-                    BridgeEvent::Capture => {
-                        if let Some((device, end, output)) = capture.take() {
-                            std::thread::Builder::new()
-                                .name("sakura-kikitan-input".into())
-                                .spawn(move || audio::native::record_stream(device, end, output))
-                                .map_err(|_| VoiceIssue::DeviceUnavailable)?;
+                incoming = socket.next() => {
+                    let event = match incoming {
+                        Some(Ok(Message::Text(text))) => parse_event(&text)?,
+                        None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
+                        _ => continue,
+                    };
+                    match event {
+                        Event::TurnStart(tag) => {
+                            turn.service_tag = tag;
+                            ready = true;
+                            if !runtime.set_phase(id, VoicePhase::Listening) {
+                                return Ok(());
+                            }
                         }
-                    }
-                    BridgeEvent::Ready => {
-                        connected = true;
-                        if !runtime.set_phase(id, VoicePhase::Listening) {
-                            return Ok(());
+                        Event::TurnEnd => {
+                            runtime.set_partial(id, None);
+                            utterance_context = None;
+                            if turn.number >= STREAMS_PER_CONNECTION {
+                                break;
+                            }
+                            let next = Turn::new(turn.number + 1);
+                            let continuation = turn.service_tag.as_deref().map(|tag| (tag, bytes_sent));
+                            if start_turn(&mut socket, &next, continuation).await.is_err() {
+                                break;
+                            }
+                            turn = next;
                         }
-                    }
-                    BridgeEvent::Disconnected | BridgeEvent::Connecting => {
-                        if connected {
-                            deadline.as_mut().reset(tokio::time::Instant::now() + CONNECTION_TIMEOUT);
-                            connected = false;
+                        Event::Partial(text) => {
+                            utterance_context.get_or_insert_with(|| (runtime.context)());
+                            runtime.set_partial(id, Some(text.chars().take(4000).collect()));
                         }
-                        runtime.set_partial(id, None);
-                        utterance_started = None;
-                        if !runtime.set_phase(id, VoicePhase::Connecting) {
-                            return Ok(());
+                        Event::Final(text) => {
+                            runtime.set_partial(id, None);
+                            let context = utterance_context.take().unwrap_or_else(|| (runtime.context)());
+                            let text: String = text.trim().chars().take(4000).collect();
+                            if !text.is_empty() {
+                                finished.try_send(FinalSpeech { text, context })
+                                    .map_err(|_| VoiceIssue::ProcessingOverload)?;
+                            }
                         }
-                    }
-                    BridgeEvent::Error => return Err(VoiceIssue::ServiceUnavailable),
-                    BridgeEvent::Partial(text) => {
-                        utterance_started.get_or_insert_with(Instant::now);
-                        runtime.set_partial(id, Some(text));
-                    }
-                    BridgeEvent::Final(transcript) => {
-                        runtime.finish(
-                            id, context.clone(), transcript, Ok(None), settings.auto_send,
-                            utterance_started.take().unwrap_or_else(Instant::now),
-                        );
+                        Event::Other => {}
                     }
                 }
             }
         }
+
+        runtime.set_partial(id, None);
+        if !runtime.set_phase(id, VoicePhase::Connecting) {
+            return Ok(());
+        }
+        // A server that closes immediately should report a fault instead of reconnecting forever.
+        if !ready {
+            return Err(VoiceIssue::ServiceUnavailable);
+        }
+        (socket, turn) = reconnect(language, proxy.as_deref(), &mut audio_in).await?;
     }
 }
 
@@ -137,13 +434,7 @@ pub(super) async fn google_translate(
     target: &str,
 ) -> Result<String, VoiceIssue> {
     let text = text.trim();
-    if text.is_empty()
-        || text.chars().count() > 4000
-        || !matches!(
-            target,
-            "cs" | "de" | "en" | "es" | "fr" | "ja" | "ko" | "pt" | "ru" | "zh-CN" | "zh-TW"
-        )
-    {
+    if text.is_empty() || text.chars().count() > 4000 || !TARGET_LANGUAGES.contains(&target) {
         return Err(VoiceIssue::InvalidSettings);
     }
     let mut url = reqwest::Url::parse("https://translate.googleapis.com/translate_a/single")
@@ -194,18 +485,79 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_partial_and_final_events_from_the_same_bridge_format() {
-        assert!(matches!(
-            serde_json::from_str::<BridgeEvent>(r#"{"kind":"partial","text":"hello"}"#).unwrap(),
-            BridgeEvent::Partial(text) if text == "hello"
-        ));
-        assert!(matches!(
-            serde_json::from_str::<BridgeEvent>(r#"{"kind":"final","text":"hello!"}"#).unwrap(),
-            BridgeEvent::Final(text) if text == "hello!"
-        ));
-        assert!(matches!(
-            serde_json::from_str::<BridgeEvent>(r#"{"kind":"ready","text":null}"#).unwrap(),
-            BridgeEvent::Ready
-        ));
+    fn speech_messages_keep_partial_and_final_results_distinct() {
+        assert_eq!(
+            parse_event("X-RequestId:123\r\nPath:speech.hypothesis\r\n\r\n{\"Text\":\"hello\"}")
+                .unwrap(),
+            Event::Partial("hello".into())
+        );
+        assert_eq!(
+            parse_event("Path:speech.phrase\n\n{\"DisplayText\":\"hello!\"}").unwrap(),
+            Event::Final("hello!".into())
+        );
+        assert_eq!(
+            parse_event("Path:turn.start\r\n\r\n{\"context\":{\"serviceTag\":\"stream\"}}")
+                .unwrap(),
+            Event::TurnStart(Some("stream".into()))
+        );
+        assert_eq!(
+            parse_event("Path:turn.end\r\n\r\n").unwrap(),
+            Event::TurnEnd
+        );
+    }
+
+    #[test]
+    fn audio_frame_contains_the_stream_headers_and_unmodified_pcm() {
+        let turn = Turn::new(3);
+        let Message::Binary(frame) = turn.frame(&[1, 2, 3, 4], false) else {
+            panic!("expected binary frame");
+        };
+        let header_end = 2 + usize::from(u16::from_be_bytes([frame[0], frame[1]]));
+        let headers = std::str::from_utf8(&frame[2..header_end]).unwrap();
+        assert!(headers.contains("Path:audio\r\n"));
+        assert!(headers.ends_with("X-StreamId:3"));
+        assert_eq!(&frame[header_end..], &[1, 2, 3, 4]);
+        let wav = wav_header();
+        assert_eq!(wav.len(), 44);
+        assert_eq!(&wav[24..28], &16_000_u32.to_le_bytes());
+        assert_eq!(&wav[40..44], &[0; 4]);
+    }
+
+    #[tokio::test]
+    async fn sends_continuation_and_header_in_order_over_a_mock_socket() {
+        use tokio_tungstenite::tungstenite::protocol::Role;
+        let (left, right) = tokio::io::duplex(4096);
+        let mut client = WebSocketStream::from_raw_socket(left, Role::Client, None).await;
+        let mut server = WebSocketStream::from_raw_socket(right, Role::Server, None).await;
+        let turn = Turn::new(2);
+        start_turn(&mut client, &turn, Some(("mock-tag", 64_000)))
+            .await
+            .unwrap();
+        let Message::Text(context) = server.next().await.unwrap().unwrap() else {
+            panic!("expected the speech context before the audio header");
+        };
+        assert!(context.contains("Path:speech.context"));
+        assert!(context.contains("mock-tag"));
+        assert!(context.contains("20000000"));
+        let Message::Binary(header) = server.next().await.unwrap().unwrap() else {
+            panic!("expected audio header");
+        };
+        assert!(header.ends_with(&wav_header()));
+    }
+
+    #[test]
+    fn signature_uses_the_same_filetime_window_without_real_client_values() {
+        assert_eq!(
+            client_signature("fixture", 0),
+            client_signature("fixture", 29)
+        );
+        assert_ne!(
+            client_signature("fixture", 29),
+            client_signature("fixture", 30)
+        );
+        let handshake = request("zh-CN", "fixture", "1-fixture").unwrap();
+        assert_eq!(handshake.uri().host(), Some("speech.platform.bing.com"));
+        assert!(handshake.uri().query().unwrap().contains("language=zh-CN"));
+        assert!(handshake.headers().contains_key("x-connectionid"));
     }
 }

@@ -1,6 +1,6 @@
 {
     "productName": "VRCX-Sakura",
-    "version": "2.36.0-sakura.11",
+    "version": "2.36.0-sakura.12",
     "mainBinaryName": "vrcx-sakura",
     "identifier": "com.sakurachiyo.vrcx-sakura",
     "app": {
@@ -25,10 +25,7 @@
     "bundle": {
         "createUpdaterArtifacts": false,
         "resources": {
-            "resources/kikitan-bridge/kikitan-voice.exe": "voice/kikitan-voice.exe",
-            "resources/kikitan-bridge/LICENSE-Kikitan.md": "voice/LICENSE-Kikitan.md",
-            "resources/kikitan-bridge/LICENSE-dotnet.txt": "voice/LICENSE-dotnet.txt",
-            "resources/kikitan-bridge/THIRD-PARTY-NOTICES-dotnet.txt": "voice/THIRD-PARTY-NOTICES-dotnet.txt"
+            "../LICENSES/Kikitan-MIT.txt": "licenses/Kikitan-MIT.txt"
         },
         "windows": {
             "certificateThumbprint": null,

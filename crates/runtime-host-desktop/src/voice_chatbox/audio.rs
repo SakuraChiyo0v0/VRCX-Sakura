@@ -1,35 +1,7 @@
 use super::VoiceIssue;
 
-pub(super) const MAX_SECONDS: u64 = 20;
 const OUTPUT_HZ: u32 = 16_000;
-
-pub(super) fn encode_wav(samples: &[f32], rate: u32) -> Result<Vec<u8>, VoiceIssue> {
-    if rate == 0 || samples.len() < rate as usize / 5 {
-        return Err(VoiceIssue::NoSpeech);
-    }
-    let energy = samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32;
-    if !energy.is_finite() || energy.sqrt() < 0.0005 {
-        return Err(VoiceIssue::NoSpeech);
-    }
-    let output_len = samples.len() * OUTPUT_HZ as usize / rate as usize;
-    let data_len = (output_len * 2) as u32;
-    let mut wav = Vec::with_capacity(44 + data_len as usize);
-    wav.extend(b"RIFF");
-    wav.extend((36 + data_len).to_le_bytes());
-    wav.extend(b"WAVEfmt ");
-    wav.extend(16_u32.to_le_bytes());
-    wav.extend(1_u16.to_le_bytes());
-    wav.extend(1_u16.to_le_bytes());
-    wav.extend(OUTPUT_HZ.to_le_bytes());
-    wav.extend((OUTPUT_HZ * 2).to_le_bytes());
-    wav.extend(2_u16.to_le_bytes());
-    wav.extend(16_u16.to_le_bytes());
-    wav.extend(b"data");
-    wav.extend(data_len.to_le_bytes());
-
-    append_pcm(&mut wav, samples, rate, output_len);
-    Ok(wav)
-}
+const FRAME_MS: usize = 20;
 
 fn append_pcm(output: &mut Vec<u8>, samples: &[f32], rate: u32, output_len: usize) {
     let ratio = f64::from(rate) / f64::from(OUTPUT_HZ);
@@ -68,93 +40,16 @@ fn resample(samples: &[f32], position: f64, cutoff: f64) -> f32 {
     (weighted_sample / total_weight) as f32
 }
 
-const FRAME_MS: usize = 20;
-const START_FRAMES: usize = 3;
-const MIN_SPEECH_FRAMES: usize = 6;
-const QUIET_FRAMES: usize = 30;
-const CONTEXT_FRAMES: usize = 10;
-
-struct SpeechSegmenter {
-    frame_size: usize,
-    noise_floor: f32,
-    leading: std::collections::VecDeque<Vec<f32>>,
-    voiced: usize,
-    quiet: usize,
-    active: Option<Vec<f32>>,
-}
-
-impl SpeechSegmenter {
-    fn new(frame_size: usize) -> Self {
-        Self {
-            frame_size,
-            noise_floor: 0.002,
-            leading: std::collections::VecDeque::with_capacity(CONTEXT_FRAMES),
-            voiced: 0,
-            quiet: 0,
-            active: None,
-        }
-    }
-
-    fn is_active(&self) -> bool {
-        self.active.is_some()
-    }
-
-    fn push(&mut self, frame: &[f32]) -> Option<Vec<f32>> {
-        let level =
-            (frame.iter().map(|sample| sample * sample).sum::<f32>() / frame.len() as f32).sqrt();
-        let speech = level.is_finite() && level > (self.noise_floor * 3.0).clamp(0.008, 0.035);
-        if let Some(active) = self.active.as_mut() {
-            active.extend_from_slice(frame);
-            if speech {
-                self.voiced += 1;
-                self.quiet = 0;
-            } else {
-                self.quiet += 1;
-            }
-            let max_frames = MAX_SECONDS as usize * 1000 / FRAME_MS;
-            if self.quiet < QUIET_FRAMES && active.len() < max_frames * self.frame_size {
-                return None;
-            }
-            let mut clip = self.active.take().expect("active speech");
-            clip.truncate(clip.len() - self.quiet.saturating_sub(6) * self.frame_size);
-            let worth_transcribing = self.voiced >= MIN_SPEECH_FRAMES;
-            self.voiced = 0;
-            self.quiet = 0;
-            return worth_transcribing.then_some(clip);
-        }
-
-        if speech {
-            self.voiced += 1;
-        } else {
-            self.voiced = 0;
-            if level.is_finite() {
-                self.noise_floor = self.noise_floor * 0.96 + level.min(0.012) * 0.04;
-            }
-        }
-        if self.leading.len() == CONTEXT_FRAMES {
-            self.leading.pop_front();
-        }
-        self.leading.push_back(frame.to_vec());
-        if self.voiced == START_FRAMES {
-            self.active = Some(self.leading.drain(..).flatten().collect());
-        }
-        None
-    }
-}
-
-#[cfg(all(windows, feature = "voice-chatbox"))]
 pub(super) mod native {
     use std::sync::{mpsc, Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedStreamConfig};
     use tokio::sync::mpsc::{error::TrySendError, Sender};
 
-    use super::{append_pcm, encode_wav, SpeechSegmenter, VoiceIssue, FRAME_MS, OUTPUT_HZ};
-    use crate::voice_chatbox::{VoiceContext, VoiceDevice};
-
-    pub(in crate::voice_chatbox) type Utterance = (Vec<u8>, VoiceContext, Instant);
+    use super::{append_pcm, VoiceIssue, FRAME_MS, OUTPUT_HZ};
+    use crate::voice_chatbox::VoiceDevice;
 
     pub(crate) fn devices() -> Result<Vec<VoiceDevice>, VoiceIssue> {
         let host = cpal::default_host();
@@ -172,17 +67,6 @@ pub(super) mod native {
             .collect();
         devices.sort_by_cached_key(|device| device.name.to_lowercase());
         Ok(devices)
-    }
-
-    pub(in crate::voice_chatbox) fn record(
-        device: Option<String>,
-        end: mpsc::Receiver<()>,
-        output: Sender<Result<Utterance, VoiceIssue>>,
-        context: impl Fn() -> VoiceContext,
-    ) {
-        if let Err(issue) = capture(device, end, &output, context) {
-            let _ = output.blocking_send(Err(issue));
-        }
     }
 
     pub(in crate::voice_chatbox) fn record_stream(
@@ -207,30 +91,6 @@ pub(super) mod native {
             Err(TrySendError::Closed(_)) => Ok(false),
             Err(TrySendError::Full(_)) => Err(VoiceIssue::ProcessingOverload),
         }
-    }
-
-    fn capture(
-        device: Option<String>,
-        end: mpsc::Receiver<()>,
-        output: &Sender<Result<Utterance, VoiceIssue>>,
-        context: impl Fn() -> VoiceContext,
-    ) -> Result<(), VoiceIssue> {
-        let mut speech = None;
-        let mut clip_context = None;
-        capture_frames(device, end, |frame, rate| {
-            let speech = speech.get_or_insert_with(|| SpeechSegmenter::new(frame.len()));
-            let was_active = speech.is_active();
-            let clip = speech.push(frame);
-            if !was_active && speech.is_active() {
-                clip_context = Some(context());
-            }
-            if let Some(clip) = clip {
-                if let (Some(ctx), Ok(wav)) = (clip_context.take(), encode_wav(&clip, rate)) {
-                    return send_frame(output, (wav, ctx, Instant::now()));
-                }
-            }
-            Ok(true)
-        })
     }
 
     fn capture_frames(
@@ -408,48 +268,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_two_utterances_and_ignores_silence_and_clicks() {
-        let mut speech = SpeechSegmenter::new(320);
-        let quiet = [0.0; 320];
-        let voiced = [0.1; 320];
-        let mut clips = Vec::new();
-        assert!(speech.push(&voiced).is_none());
-        for _ in 0..50 {
-            assert!(speech.push(&quiet).is_none());
-        }
-        for _ in 0..2 {
-            for _ in 0..12 {
-                assert!(speech.push(&voiced).is_none());
-            }
-            for _ in 0..QUIET_FRAMES {
-                if let Some(clip) = speech.push(&quiet) {
-                    clips.push(clip);
-                }
-            }
-        }
-        assert_eq!(clips.len(), 2);
-        assert!(clips.iter().all(|clip| clip.contains(&0.1)));
-    }
-
-    #[test]
-    fn resamples_synthetic_audio_to_mono_pcm() {
-        let samples = (0..48_000)
-            .map(|i| (i as f32 / 11.0).sin() * 0.2)
-            .collect::<Vec<_>>();
-        let wav = encode_wav(&samples, 48_000).unwrap();
-        assert_eq!(&wav[..4], b"RIFF");
-        assert_eq!(&wav[22..24], &1_u16.to_le_bytes());
-        assert_eq!(&wav[24..28], &16_000_u32.to_le_bytes());
-        assert_eq!(wav.len(), 44 + 16_000 * 2);
-        assert!(wav[44..].iter().any(|byte| *byte != 0));
-    }
-
-    #[test]
-    fn refuses_silent_or_short_input() {
-        assert_eq!(
-            encode_wav(&[0.0; 16_000], 16_000),
-            Err(VoiceIssue::NoSpeech)
-        );
-        assert_eq!(encode_wav(&[0.5; 500], 16_000), Err(VoiceIssue::NoSpeech));
+    fn converts_microphone_frames_to_16_khz_little_endian_pcm() {
+        let mut pcm = Vec::new();
+        append_pcm(&mut pcm, &[0.5; 960], 48_000, 320);
+        assert_eq!(pcm.len(), 640);
+        assert!(pcm
+            .chunks_exact(2)
+            .all(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) == 16384));
     }
 }

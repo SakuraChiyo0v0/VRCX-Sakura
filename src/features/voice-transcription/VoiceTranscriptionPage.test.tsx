@@ -7,31 +7,21 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoiceSnapshot } from '@/platform/tauri/bindings';
-import { useNavigationCacheStore } from '@/state/navigationCacheStore';
 
 import { VoiceTranscriptionPage } from './VoiceTranscriptionPage';
 
-const { bridge, translate, translationConfig } = vi.hoisted(() => ({
-    bridge: {
-        appVoiceChatboxSnapshot: vi.fn(),
-        appVoiceChatboxDevices: vi.fn(),
-        appVoiceChatboxSave: vi.fn(),
-        appVoiceChatboxStart: vi.fn(),
-        appVoiceChatboxStop: vi.fn(),
-        appVoiceChatboxSend: vi.fn(),
-        appVoiceChatboxGoogleTranslate: vi.fn(),
-        appHostTtsVoices: vi.fn(),
-        appHostTtsSpeak: vi.fn()
-    },
-    translate: vi.fn(),
-    translationConfig: vi.fn()
+const bridge = vi.hoisted(() => ({
+    appVoiceChatboxSnapshot: vi.fn(),
+    appVoiceChatboxDevices: vi.fn(),
+    appVoiceChatboxSave: vi.fn(),
+    appVoiceChatboxStart: vi.fn(),
+    appVoiceChatboxStop: vi.fn(),
+    appVoiceChatboxSend: vi.fn(),
+    appHostTtsVoices: vi.fn(),
+    appHostTtsSpeak: vi.fn()
 }));
 
 vi.mock('@/platform/tauri/bindings', () => ({ commands: bridge }));
-vi.mock('@/services/translationService', () => ({
-    getTranslationConfig: translationConfig,
-    translateTextDetailed: translate
-}));
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ t: (key: string) => key })
 }));
@@ -41,17 +31,11 @@ const idle: VoiceSnapshot = {
     listening: false,
     phase: 'idle',
     settings: {
-        provider: 'local',
-        autoSend: false,
-        translate: false,
         deviceId: null,
-        sourceLanguage: 'auto',
-        targetLanguage: 'english',
-        speechModel: 'whisper-large-v3-turbo',
-        translationModel: 'llama-3.3-70b-versatile'
+        autoSend: false,
+        sourceLanguage: 'chinese',
+        targetLanguage: 'en'
     },
-    hasApiKey: false,
-    modelDownloadProgress: null,
     issue: null,
     preview: null,
     partial: null
@@ -73,21 +57,19 @@ function renderPage() {
 describe('VoiceTranscriptionPage', () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        useNavigationCacheStore.setState({ hydrated: true, settingsCards: {} });
         bridge.appVoiceChatboxSnapshot.mockResolvedValue(idle);
         bridge.appVoiceChatboxDevices.mockResolvedValue([
             { id: 'usb', name: 'USB Microphone' }
         ]);
         bridge.appVoiceChatboxStart.mockResolvedValue(undefined);
         bridge.appVoiceChatboxStop.mockResolvedValue(undefined);
-        translationConfig.mockResolvedValue({ enabled: true });
     });
     afterEach(cleanup);
 
-    it('loads input devices automatically and listens only after clicking start', async () => {
+    it('automatically lists input devices and shows live partials only after an explicit start', async () => {
         const user = userEvent.setup();
-        renderPage();
-        await screen.findByRole('button', {
+        const view = renderPage();
+        const start = await screen.findByRole('button', {
             name: 'voice_tool.start_listening'
         });
         await waitFor(() =>
@@ -102,196 +84,84 @@ describe('VoiceTranscriptionPage', () => {
                 name: 'voice_tool.translation_result'
             })
         ).toBeTruthy();
-        await user.click(
-            screen.getByRole('tab', { name: 'voice_tool.transcribe' })
-        );
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(
+            screen.queryByRole('combobox', {
+                name: 'view.tools.chatbox.voice.provider'
+            })
+        ).toBeNull();
 
         bridge.appVoiceChatboxStart.mockImplementation(async () => {
             bridge.appVoiceChatboxSnapshot.mockResolvedValue({
                 ...idle,
                 listening: true,
-                phase: 'listening'
+                phase: 'listening',
+                partial: '正在说话'
             });
         });
-        await user.click(
-            screen.getByRole('button', { name: 'voice_tool.start_listening' })
-        );
-        expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith(
-            'transcription'
-        );
-
-        bridge.appVoiceChatboxStop.mockImplementation(async () => {
-            bridge.appVoiceChatboxSnapshot.mockResolvedValue(idle);
-        });
-        await user.click(
-            await screen.findByRole('button', {
-                name: 'voice_tool.stop_listening'
+        await user.click(start);
+        expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith('translation');
+        await screen.findByText('正在说话');
+        expect(
+            screen.queryByRole('button', {
+                name: 'view.tools.chatbox.voice.send'
             })
-        );
-        await screen.findByRole('button', {
-            name: 'voice_tool.start_listening'
-        });
+        ).toBeNull();
+        expect(bridge.appVoiceChatboxSend).not.toHaveBeenCalled();
+        view.unmount();
         expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
     });
 
-    it('translates typed French and passes confirmed speech translations to the preview sender', async () => {
+    it('sends an already finalized translation after listening stops and shows precise OSC errors', async () => {
         const user = userEvent.setup();
-        translate.mockImplementation(async (text: string) => ({
-            text: text === 'Hello' ? 'Bonjour' : 'Bienvenue'
-        }));
-        renderPage();
-        await screen.findByRole('button', {
-            name: 'voice_tool.start_listening'
-        });
-        await user.click(
-            screen.getByRole('combobox', {
-                name: 'view.tools.chatbox.voice.target_language'
-            })
-        );
-        await user.click(
-            await screen.findByRole('option', { name: /Français/ })
-        );
-        await user.click(
-            screen.getByRole('button', { name: 'voice_tool.manual_input' })
-        );
-        await user.type(
-            await screen.findByRole('textbox', {
-                name: 'voice_tool.manual_text'
-            }),
-            'Hello'
-        );
-        await user.click(
-            screen.getByRole('button', { name: 'voice_tool.translate_text' })
-        );
-        await screen.findByText('Bonjour');
-        expect(translate).toHaveBeenCalledWith('Hello', 'fr');
-
-        bridge.appVoiceChatboxStart.mockImplementation(async () => {
-            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-                ...idle,
-                listening: true,
-                phase: 'listening',
-                preview: {
-                    id: 7,
-                    transcript: 'Welcome',
-                    sendText: 'Welcome',
-                    translation: null,
-                    sent: false
-                }
+        const preview = {
+            id: 7,
+            transcript: '来看看这个',
+            translation: 'Take a look at this.',
+            sendText: 'Take a look at this.',
+            sent: false
+        };
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({ ...idle, preview });
+        bridge.appVoiceChatboxSend
+            .mockRejectedValueOnce('chatbox_isolated')
+            .mockImplementationOnce(async () => {
+                bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+                    ...idle,
+                    preview: { ...preview, sent: true }
+                });
             });
-        });
-        await user.click(
-            screen.getByRole('button', { name: 'voice_tool.start_listening' })
-        );
-        await screen.findByText('Bienvenue');
-        expect(translate).toHaveBeenCalledWith('Welcome', 'fr');
-        expect(bridge.appVoiceChatboxSend).not.toHaveBeenCalled();
-        await user.click(
-            screen.getByRole('button', {
-                name: 'view.tools.chatbox.voice.send'
-            })
-        );
-        expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(7, 'Bienvenue');
-    });
-
-    it('shows the input controls and the specific microphone failure', async () => {
-        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-            ...idle,
-            issue: 'mic_busy'
-        });
         renderPage();
-        const error = await screen.findByRole('alert');
-        expect(error.textContent).toBe('voice_tool.mic_busy');
-        expect(
-            screen.getByRole('combobox', {
-                name: 'view.tools.chatbox.voice.microphone'
-            })
-        ).toBeTruthy();
+        await screen.findByText('Take a look at this.');
+        const send = await screen.findByRole('button', {
+            name: 'view.tools.chatbox.voice.send'
+        });
+        await user.click(send);
+        expect(bridge.appVoiceChatboxSend).toHaveBeenCalledWith(7);
+        expect((await screen.findByRole('alert')).textContent).toBe(
+            'voice_tool.chatbox_isolated'
+        );
+        await user.click(send);
+        await screen.findByRole('button', {
+            name: 'view.tools.chatbox.voice.sent'
+        });
     });
 
-    it('replaces the in-progress message with a recoverable local timeout', async () => {
-        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-            ...idle,
-            listening: true,
-            phase: 'transcribing'
-        });
-        renderPage();
-        expect(
-            await screen.findAllByText('voice_tool.phase.transcribing')
-        ).toHaveLength(2);
-        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-            ...idle,
-            issue: 'timeout'
-        });
-        const error = await screen.findByRole('alert');
-        expect(error.textContent).toBe('voice_tool.local_timeout');
-        const start = screen.getByRole('button', {
-            name: 'voice_tool.start_listening'
-        });
-        expect(start.hasAttribute('disabled')).toBe(false);
-    });
-
-    it('shows partial Kikitan results and uses Google for finalized and typed text', async () => {
+    it('persists explicit automatic Chatbox sending without starting the microphone', async () => {
         const user = userEvent.setup();
-        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-            ...idle,
-            settings: {
-                ...idle.settings,
-                provider: 'kikitan',
-                sourceLanguage: 'chinese'
-            }
-        });
-        bridge.appVoiceChatboxGoogleTranslate.mockResolvedValue('hello');
         renderPage();
-        await screen.findByText('voice_tool.kikitan_notice');
         await user.click(
-            screen.getByRole('button', { name: 'voice_tool.manual_input' })
-        );
-        await user.type(
-            await screen.findByRole('textbox', {
-                name: 'voice_tool.manual_text'
-            }),
-            '你好'
-        );
-        await user.click(
-            screen.getByRole('button', { name: 'voice_tool.translate_text' })
-        );
-        await waitFor(() =>
-            expect(bridge.appVoiceChatboxGoogleTranslate).toHaveBeenCalledWith(
-                '你好',
-                'en'
-            )
-        );
-        bridge.appVoiceChatboxStart.mockImplementation(async () =>
-            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
-                ...idle,
-                settings: {
-                    ...idle.settings,
-                    provider: 'kikitan',
-                    sourceLanguage: 'chinese'
-                },
-                listening: true,
-                phase: 'listening',
-                partial: '还在说'
+            await screen.findByRole('switch', {
+                name: 'voice_tool.auto_send_chatbox'
             })
         );
-        await user.click(
-            screen.getByRole('button', { name: 'voice_tool.start_listening' })
-        );
-        const clientUpdate = screen.findByText('还在说');
-        await waitFor(() =>
-            expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith(
-                'translation'
-            )
-        );
-        await clientUpdate;
-        expect(bridge.appVoiceChatboxGoogleTranslate).not.toHaveBeenCalledWith(
-            '还在说',
-            'en'
-        );
+        expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith({
+            ...idle.settings,
+            autoSend: true
+        });
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
     });
 
-    it('uses native speech only for explicit play and stop actions', async () => {
+    it('uses native speech only for explicit TTS play and stop actions', async () => {
         const user = userEvent.setup();
         bridge.appHostTtsVoices.mockResolvedValue([
             { id: 'system-en', name: 'Test voice', language: 'en-US' }

@@ -165,7 +165,8 @@ pub async fn connect_websocket(
         .map_err(|error| websocket_connect_error("websocket connect", error))
 }
 
-async fn resolve_tcp_stream(
+/// Open a TCP stream through the configured proxy or connect directly.
+pub async fn resolve_tcp_stream(
     target_host: &str,
     target_port: u16,
     proxy_url: Option<&str>,

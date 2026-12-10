@@ -64,9 +64,6 @@ jobs:
                   cache-key: sakura-release-windows-x86_64
                   save-cache: 'true'
             - uses: ./.github/actions/setup-node
-            - uses: actions/setup-dotnet@v5
-              with:
-                  dotnet-version: '10.0.405'
             - name: Build the Windows x64 installer
               shell: pwsh
               env:
@@ -83,9 +80,6 @@ jobs:
                   $name = "VRCX-Sakura_${version}_x64-setup.exe"
                   New-Item -ItemType Directory release-assets | Out-Null
                   Copy-Item -LiteralPath "target/release/bundle/nsis/$name" -Destination release-assets
-                  $installerScript = 'target/release/nsis/x64/installer.nsi'
-                  $component = Select-String -LiteralPath $installerScript -SimpleMatch '"/oname=voice\kikitan-voice.exe"' -Quiet
-                  if (!$component) { throw 'NSIS did not include the Kikitan voice component' }
             - name: Sign and stage updater assets
               shell: pwsh
               env:

@@ -1,15 +1,10 @@
 {
     "voice_tool": {
-        "provider_kikitan": "Kikitan 串流辨識",
-        "kikitan_notice": "監聽時，Kikitan 會將麥克風音訊傳送至 Bing。翻譯模式下，辨識原文和手動輸入會傳送至 Google 翻譯。",
-        "google_usage": "此模式使用 Google 翻譯。開始監聽前，請選定實際說話語言。",
-        "local_timeout": "本機語音處理逾時，未能完成這段語音。可以試著每次說短一點。",
-        "input_settings": "輸入設定",
+        "kikitan_notice": "監聽時，音訊會傳送至 Bing。翻譯模式下，辨識原文會傳送至 Google 翻譯。",
         "source_result": "辨識原文",
         "translation_result": "翻譯結果",
         "waiting_for_speech": "開始監聽後，辨識結果會顯示在這裡。",
         "waiting_for_translation": "譯文會顯示在這裡。",
-        "manual_input": "手動輸入",
         "mic_permission": "Windows 拒絕存取麥克風。請在「隱私權與安全性 → 麥克風」允許桌面應用程式存取。",
         "mic_busy": "麥克風正在使用中。關閉獨佔此裝置的應用程式後再試。",
         "mic_format": "Sakura 無法使用這個裝置支援的錄音格式。請在「音效 → 輸入」檢查裝置格式，或改用其他裝置。",
@@ -22,12 +17,7 @@
         "tts": "文字朗讀",
         "start_listening": "開始監聽",
         "stop_listening": "停止監聽",
-        "offline_english": "英語（離線語音翻譯）",
-        "manual_text": "待翻譯文字",
-        "translate_text": "翻譯文字",
-        "translation_setup": "若要翻譯手動輸入的文字或使用更多目標語言，請前往「設定 → 整合 → 翻譯 API」啟用翻譯服務。",
-        "text_usage": "待翻譯的文字會傳送給你選擇的翻譯服務。",
-        "translation_failed": "翻譯失敗，請檢查翻譯服務的設定與網路連線。",
+        "translation_failed": "Google 翻譯無法處理這條結果，請檢查網路後再試。",
         "translating": "正在翻譯…",
         "tts_voice": "系統語音",
         "default_voice": "系統預設",
@@ -36,18 +26,18 @@
         "stop_playback": "停止朗讀",
         "tts_failed": "無法使用系統朗讀服務。",
         "no_voices": "沒有可用的系統語音，請在系統語言設定中安裝語音。",
-        "save_key": "儲存金鑰",
-        "groq_usage": "選擇 Groq 後，每段語音會傳送給 Groq 進行轉寫。",
         "loading": "正在讀取語音設定…",
         "phase": {
             "connecting": "正在連線至 Kikitan 語音服務…",
             "idle": "已停止監聽",
             "listening": "正在監聽語音…",
-            "preparing": "正在準備語音模型…",
-            "transcribing": "正在轉寫…",
-            "translating": "正在本機翻譯…",
-            "preview": "預覽就緒"
-        }
+            "translating": "正在本機翻譯…"
+        },
+        "auto_send_chatbox": "自動傳送至 VRChat",
+        "result_changed": "這條結果已由新的辨識結果取代，請傳送目前的結果。",
+        "chatbox_isolated": "遊戲隔離已開啟。關閉後即可傳送至 VRChat Chatbox。",
+        "chatbox_send_failed": "無法傳送至 VRChat 的 OSC 位址。請檢查 Chatbox 設定中的 OSC 主機和連接埠。",
+        "streaming_failed": "無法連線 Kikitan 語音服務，請檢查網路後再試。"
     },
     "empty_state": {
         "dashboard_title": "打造你的儀表板",
