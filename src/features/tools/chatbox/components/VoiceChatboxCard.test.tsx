@@ -33,8 +33,9 @@ const snapshot: VoiceSnapshot = {
     supported: true,
     phase: 'idle',
     settings: {
-        // 预览和设置只在启用后出现，卡片在启用时默认展开。
+        // 启用时，默认展开语音设置。
         enabled: true,
+        provider: 'local',
         autoSend: false,
         translate: false,
         shortcut: 'Ctrl+Shift+F9',
@@ -45,6 +46,7 @@ const snapshot: VoiceSnapshot = {
         translationModel: 'llama-3.3-70b-versatile'
     },
     hasApiKey: false,
+    modelDownloadProgress: null,
     issue: null,
     preview: null
 };
@@ -66,6 +68,57 @@ describe('VoiceChatboxCard', () => {
         bridge.appVoiceChatboxSnapshot.mockResolvedValue(snapshot);
     });
     afterEach(cleanup);
+
+    it('enables on-device transcription without a Groq API key', async () => {
+        const disabled = { ...snapshot.settings, enabled: false };
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...snapshot,
+            settings: disabled
+        });
+        bridge.appVoiceChatboxSave.mockResolvedValue(undefined);
+        renderCard();
+
+        expect(screen.queryByLabelText(`${scope}.api_key`)).toBeNull();
+        fireEvent.click(
+            await screen.findByRole('switch', { name: `${scope}.enabled` })
+        );
+
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith(
+                { ...disabled, enabled: true },
+                { type: 'keep' }
+            )
+        );
+    });
+
+    it('shows model preparation progress and allows retrying a model failure', async () => {
+        bridge.appVoiceChatboxSnapshot.mockResolvedValueOnce({
+            ...snapshot,
+            phase: 'preparing',
+            modelDownloadProgress: 40
+        });
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...snapshot,
+            issue: 'model_download_failed'
+        });
+        bridge.appVoiceChatboxSave.mockResolvedValue(undefined);
+        renderCard();
+
+        const progress = await screen.findByRole('progressbar', {
+            name: `${scope}.phase.preparing`
+        });
+        expect(progress.getAttribute('aria-valuenow')).toBe('40');
+
+        fireEvent.click(
+            await screen.findByRole('button', { name: 'common.action.retry' })
+        );
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith(
+                snapshot.settings,
+                { type: 'keep' }
+            )
+        );
+    });
 
     it('reads no device inventory until explicitly requested', async () => {
         bridge.appVoiceChatboxDevices.mockResolvedValue([
@@ -89,6 +142,18 @@ describe('VoiceChatboxCard', () => {
         expect(bridge.appVoiceChatboxDevices).toHaveBeenCalledTimes(1);
     });
 
+    it('shows Groq controls only when the cloud provider is selected', async () => {
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...snapshot,
+            settings: { ...snapshot.settings, provider: 'groq' }
+        });
+        renderCard();
+
+        expect(await screen.findByLabelText(`${scope}.api_key`)).toBeTruthy();
+        expect(screen.getByText(`${scope}.cloud_usage`)).toBeTruthy();
+        expect(screen.queryByText(`${scope}.local_usage`)).toBeNull();
+    });
+
     it('saves each changed option immediately without a save button', async () => {
         bridge.appVoiceChatboxSave.mockResolvedValue(undefined);
         renderCard();
@@ -98,16 +163,23 @@ describe('VoiceChatboxCard', () => {
                 name: `${scope}.refresh_devices`
             })
         ).toBeTruthy();
+        expect(screen.queryByLabelText(`${scope}.api_key`)).toBeNull();
         expect(
             screen.queryByRole('button', { name: 'common.action.save' })
         ).toBeNull();
         fireEvent.click(
-            await screen.findByRole('switch', { name: `${scope}.translate` })
+            await screen.findByRole('switch', {
+                name: `${scope}.translate_english`
+            })
         );
 
         await waitFor(() =>
             expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith(
-                { ...snapshot.settings, translate: true },
+                {
+                    ...snapshot.settings,
+                    translate: true,
+                    targetLanguage: 'english'
+                },
                 { type: 'keep' }
             )
         );

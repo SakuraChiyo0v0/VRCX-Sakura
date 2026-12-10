@@ -371,9 +371,12 @@ fn external_url_allowed(url: &Url, scope: ExternalApiScope, policy: &ExternalApi
             origin == STATUS_API_ORIGIN && url.path().starts_with("/api/v2/")
         }
         ExternalApiScope::UpdateRelease => {
-            origin == GITHUB_API_ORIGIN
+            (origin == GITHUB_API_ORIGIN
                 && url.path().starts_with("/repos/")
-                && url.path().ends_with("/releases")
+                && url.path().ends_with("/releases"))
+                || (origin == "https://github.com"
+                    && url.path() == "/SakuraChiyo0v0/VRCX-Sakura/releases.atom"
+                    && url.query().is_none())
         }
         ExternalApiScope::GithubContributors => {
             origin == GITHUB_API_ORIGIN

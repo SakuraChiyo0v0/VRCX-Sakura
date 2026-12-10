@@ -8,17 +8,18 @@ export const APP_RELEASE_REPOSITORY = IS_SAKURA_BUILD
     ? 'SakuraChiyo0v0/VRCX-Sakura'
     : 'Map1en/VRCX-0';
 
+const repositoryUrl = `https://github.com/${APP_RELEASE_REPOSITORY}`;
+
 const links: Record<string, string> = {
-    wiki: 'https://github.com/Map1en/VRCX-0/wiki',
-    github: 'https://github.com/Map1en/VRCX-0',
+    wiki: IS_SAKURA_BUILD ? repositoryUrl : `${repositoryUrl}/wiki`,
+    github: repositoryUrl,
     githubSponsors: 'https://github.com/sponsors/Map1en',
     afdian: 'https://ifdian.net/a/map1en_',
     kofi: 'https://ko-fi.com/map1en_',
-    issues: 'https://github.com/Map1en/VRCX-0/issues',
+    issues: IS_SAKURA_BUILD ? repositoryUrl : `${repositoryUrl}/issues`,
     releases: `https://github.com/${APP_RELEASE_REPOSITORY}/releases`,
-    contributorsApi:
-        'https://api.github.com/repos/Map1en/VRCX-0/contributors?per_page=100',
-    license: 'https://github.com/Map1en/VRCX-0/blob/master/LICENSE',
+    contributorsApi: `https://api.github.com/repos/${APP_RELEASE_REPOSITORY}/contributors?per_page=100`,
+    license: `${repositoryUrl}/blob/master/LICENSE`,
     discord: 'https://discord.gg/fehKP3SVPN',
     vrchatStatus: 'https://status.vrchat.com/',
     vrchatDocsConfigurationFile:

@@ -17,7 +17,7 @@ import { toast } from '@/services/toastService';
 import { runAfterRestoringNormalWindow } from '@/services/windowModeService';
 import { getBuildBadgeLabel, isDeveloperToolsBuild } from '@/shared/buildLabel';
 import { appDisplayName } from '@/shared/constants/appBrand';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import { formatReleaseDisplayVersion } from '@/shared/utils/releaseVersion';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { Badge } from '@/ui/shadcn/badge';
@@ -245,11 +245,13 @@ export function AppMenuBar({ showHelp = true }: { showHelp?: boolean }) {
                                 >
                                     {t('app_menu.send_feedback')}
                                 </MenuItem>
-                                <MenuItem
-                                    onClick={() => openLink(links.issues)}
-                                >
-                                    {t('app_menu.report_issue')}
-                                </MenuItem>
+                                {!IS_SAKURA_BUILD ? (
+                                    <MenuItem
+                                        onClick={() => openLink(links.issues)}
+                                    >
+                                        {t('app_menu.report_issue')}
+                                    </MenuItem>
+                                ) : null}
                             </MenubarGroup>
                             <MenubarSeparator />
                             <MenubarGroup>
@@ -261,11 +263,13 @@ export function AppMenuBar({ showHelp = true }: { showHelp?: boolean }) {
                                 >
                                     GitHub
                                 </MenuItem>
-                                <MenuItem
-                                    onClick={() => openLink(links.discord)}
-                                >
-                                    Discord
-                                </MenuItem>
+                                {!IS_SAKURA_BUILD ? (
+                                    <MenuItem
+                                        onClick={() => openLink(links.discord)}
+                                    >
+                                        Discord
+                                    </MenuItem>
+                                ) : null}
                             </MenubarGroup>
                             <MenubarSeparator />
                             {developerToolsAvailable ? (

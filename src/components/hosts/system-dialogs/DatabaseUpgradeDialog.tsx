@@ -17,6 +17,7 @@ import {
     updateAppForNewerDatabase
 } from '@/services/databaseUpgradeService';
 import { restartApplication } from '@/services/shellIntegrationService';
+import { IS_SAKURA_BUILD } from '@/shared/constants/link';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { Button } from '@/ui/shadcn/button';
 import {
@@ -172,7 +173,9 @@ function DatabaseUpgradeFailureView({
                             void createDatabaseUpgradeGitHubIssue();
                         }}
                     >
-                        {t('message.database.create_github_issue')}
+                        {IS_SAKURA_BUILD
+                            ? 'GitHub'
+                            : t('message.database.create_github_issue')}
                     </Button>
                 </div>
             </div>
@@ -299,15 +302,17 @@ export function DatabaseUpgradeDialog({ open }: { open: boolean }) {
                             >
                                 {t('message.database.use_new_database')}
                             </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => {
-                                    void openDatabaseUpgradeDiscord();
-                                }}
-                            >
-                                {t('message.database.contact_discord')}
-                            </Button>
+                            {!IS_SAKURA_BUILD ? (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => {
+                                        void openDatabaseUpgradeDiscord();
+                                    }}
+                                >
+                                    {t('message.database.contact_discord')}
+                                </Button>
+                            ) : null}
                             <Button
                                 type="button"
                                 disabled={updating}

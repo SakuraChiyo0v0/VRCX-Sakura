@@ -1,6 +1,9 @@
 name: Sakura Windows Release
 
 on:
+    push:
+        branches: [master]
+        paths: [src-tauri/tauri.sakura.conf.json]
     workflow_dispatch:
 
 concurrency:
@@ -11,11 +14,42 @@ permissions:
     contents: read
 
 jobs:
-    package:
+    version:
         if: github.repository == 'SakuraChiyo0v0/VRCX-Sakura' && github.ref == 'refs/heads/master'
-        runs-on: windows-latest
+        runs-on: ubuntu-24.04
         outputs:
-            version: ${{ steps.package.outputs.version }}
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - name: Check for a new Sakura version
+              id: version
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  version=$(jq -er .version src-tauri/tauri.sakura.conf.json)
+                  latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+                  pattern='^[1-9][0-9]*\.[0-9]+\.[0-9]+-sakura\.[1-9][0-9]*$'
+                  [[ "$version" =~ $pattern && "${latest#v}" =~ $pattern ]]
+                  if [[ "v$version" == "$latest" ]]; then
+                      echo "Sakura $version is already published."
+                      exit 0
+                  fi
+                  newest=$(printf '%s\n' "$latest" "v$version" | sort -V | tail -1)
+                  if [[ "$newest" != "v$version" ]]; then
+                      echo "Sakura $version is older than $latest." >&2
+                      exit 1
+                  fi
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    package:
+        needs: version
+        if: needs.version.outputs.version != ''
+        runs-on: windows-latest
+        env:
+            SAKURA_VERSION: ${{ needs.version.outputs.version }}
         steps:
             - uses: actions/checkout@v7
               with:
@@ -23,15 +57,14 @@ jobs:
             - uses: dtolnay/rust-toolchain@stable
             - uses: ./.github/actions/setup-node
             - name: Build the Windows x64 installer
-              id: package
               shell: pwsh
               env:
                   TAURI_UPDATER_PUBLIC_KEY: ${{ vars.SAKURA_UPDATER_PUBLIC_KEY }}
               run: |
                   if (!$env:TAURI_UPDATER_PUBLIC_KEY) { throw 'Missing updater public key' }
-                  $version = (Get-Content -Raw src-tauri/tauri.sakura.conf.json | ConvertFrom-Json).version
-                  if ($version -notmatch '^[1-9][0-9]*\.\d+\.\d+-sakura\.[1-9][0-9]*$') {
-                      throw "Invalid Sakura version: $version"
+                  $version = $env:SAKURA_VERSION
+                  if ($version -cne (Get-Content -Raw src-tauri/tauri.sakura.conf.json | ConvertFrom-Json).version) {
+                      throw 'Sakura configuration version differs from the release version'
                   }
                   $env:Path = "${env:ProgramFiles}/LLVM/bin;$env:Path"
                   npm run tauri:build:sakura
@@ -39,11 +72,9 @@ jobs:
                   $name = "VRCX-Sakura_${version}_x64-setup.exe"
                   New-Item -ItemType Directory release-assets | Out-Null
                   Copy-Item -LiteralPath "target/release/bundle/nsis/$name" -Destination release-assets
-                  "version=$version" >> $env:GITHUB_OUTPUT
             - name: Sign and stage updater assets
               shell: pwsh
               env:
-                  SAKURA_VERSION: ${{ steps.package.outputs.version }}
                   TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.SAKURA_UPDATER_PRIVATE_KEY }}
                   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.SAKURA_UPDATER_PRIVATE_KEY_PASSWORD }}
               run: |
@@ -67,8 +98,8 @@ jobs:
                   path: release-assets/*
                   if-no-files-found: error
 
-    draft:
-        needs: package
+    release:
+        needs: [version, package]
         runs-on: ubuntu-24.04
         permissions:
             contents: write
@@ -77,13 +108,64 @@ jobs:
               with:
                   name: sakura-windows-release
                   path: release-assets
-            - name: Create a draft release
+            - name: Verify signed installer and ZIP
+              shell: bash
+              env:
+                  SAKURA_VERSION: ${{ needs.version.outputs.version }}
+                  TAURI_UPDATER_PUBLIC_KEY: ${{ vars.SAKURA_UPDATER_PUBLIC_KEY }}
+              run: |
+                  sudo apt-get update -qq
+                  sudo apt-get install -y -qq minisign
+                  base="VRCX-Sakura_${SAKURA_VERSION}_x64"
+                  installer="${base}-setup.exe"
+                  detached="release-assets/$installer.sig"
+                  zip="release-assets/${base}-Windows.zip"
+                  key=$(mktemp)
+                  signature=$(mktemp)
+                  trap 'rm -f "$key" "$signature"' EXIT
+                  printf '%s' "$TAURI_UPDATER_PUBLIC_KEY" | base64 -d > "$key"
+                  base64 -d "$detached" > "$signature"
+                  minisign -Vm "release-assets/$installer" -p "$key" -x "$signature"
+                  trusted=$(sed -n '3s/^trusted comment: //p' "$signature")
+                  case $'\t'"$trusted"$'\t' in
+                      *$'\t'"version:$SAKURA_VERSION"$'\t'*) ;;
+                      *) echo "Installer signature is bound to a different version." >&2; exit 1 ;;
+                  esac
+                  url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$SAKURA_VERSION/$installer"
+                  jq -e --arg version "$SAKURA_VERSION" --arg url "$url" --rawfile signature "$detached" '
+                    .version == $version and
+                    .platforms["windows-x86_64-stable"].url == $url and
+                    .platforms["windows-x86_64-stable"].signature == ($signature | sub("[[:space:]]+$"; ""))
+                  ' release-assets/latest_windows.json
+                  [[ "$(unzip -Z -1 "$zip")" == "$installer" ]]
+                  unzip -p "$zip" "$installer" | cmp - "release-assets/$installer"
+            - name: Publish the verified release
               shell: bash
               env:
                   GH_TOKEN: ${{ github.token }}
-                  SAKURA_VERSION: ${{ needs.package.outputs.version }}
+                  SAKURA_VERSION: ${{ needs.version.outputs.version }}
               run: |
-                  gh release create "v$SAKURA_VERSION" release-assets/* \
-                      --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-                      --title "VRCX-Sakura $SAKURA_VERSION" --generate-notes \
-                      --draft --latest
+                  tag="v$SAKURA_VERSION"
+                  latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+                  if [[ "$latest" == "$tag" ]]; then
+                      echo "$tag is already published."
+                      exit 0
+                  fi
+                  newest=$(printf '%s\n' "$latest" "$tag" | sort -V | tail -1)
+                  [[ "$newest" == "$tag" ]]
+                  refs=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" "refs/tags/${tag}^{}")
+                  tagged_commit=$(awk '{print $1}' <<< "$refs" | tail -1)
+                  if [[ -n "$tagged_commit" && "$tagged_commit" != "$GITHUB_SHA" ]]; then
+                      echo "$tag already targets a different commit." >&2
+                      exit 1
+                  fi
+                  existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish 2>/dev/null || true)
+                  if [[ -n "$existing" ]]; then
+                      jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$existing"
+                      gh release upload "$tag" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+                  else
+                      gh release create "$tag" release-assets/* \
+                          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                          --title "VRCX-Sakura $SAKURA_VERSION" --generate-notes --draft
+                  fi
+                  gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

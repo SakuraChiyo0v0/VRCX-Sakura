@@ -431,7 +431,7 @@
         "avatar": "Avatar",
         "preparing": "Préparation des fichiers de test…",
         "target_unnamed": "Sans nom",
-        "no_target_hint": "Assure-toi d'être connecté à VRChat, puis rouvre cette page. Le test des avatars utilise tes propres avatars publics ; si tu n'en as pas, reporte-toi au résultat du monde.",
+        "no_target_hint": "Aucun avatar public pour PC trouvé. Connectez-vous ou ajoutez un avatar public pour PC aux favoris, puis rouvrez cette page.",
         "change_target": "Utiliser un autre fichier",
         "live_speed": "Vitesse actuelle",
         "average_speed": "Vitesse moyenne",
@@ -2637,7 +2637,24 @@
             },
             "filter_placeholder": "Filtrer les outils",
             "filter_empty": "Aucun outil ne correspond",
-            "sections": "Sections"
+            "sections": "Sections",
+            "chatbox": {
+                "voice": {
+                    "enabled": "Activer la saisie vocale",
+                    "provider": "Transcription",
+                    "provider_local": "Sur cet appareil",
+                    "provider_groq": "Cloud Groq",
+                    "translate_english": "Traduire en anglais",
+                    "local_usage": "À la première utilisation, Sakura télécharge le modèle vocal. Ensuite, la transcription fonctionne hors ligne et les enregistrements restent sur cet appareil.",
+                    "phase": {
+                        "preparing": "Préparation du modèle vocal…"
+                    },
+                    "issue": {
+                        "model_download_failed": "Impossible de télécharger le modèle vocal. Vérifiez le réseau ou le proxy et réessayez.",
+                        "model_unavailable": "Impossible de charger le modèle vocal local. Réessayez."
+                    }
+                }
+            }
         },
         "profile": {
             "game_info": {

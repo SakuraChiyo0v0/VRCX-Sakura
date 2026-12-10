@@ -14,7 +14,7 @@ import {
     restartApplication
 } from '@/services/shellIntegrationService';
 import { isUpdateCheckDisabledBuild } from '@/shared/buildLabel';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import { compareReleaseVersions } from '@/shared/utils/releaseVersion';
 import { useModalStore } from '@/state/modalStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
@@ -30,7 +30,9 @@ type FailureRecoveryOptions = {
     freshStartAvailable?: boolean;
 };
 
-const DATABASE_UPGRADE_ISSUE_URL = `${links.issues}/new?template=bug_report.yml`;
+const DATABASE_UPGRADE_ISSUE_URL = IS_SAKURA_BUILD
+    ? links.github
+    : `${links.issues}/new?template=bug_report.yml`;
 const DATABASE_UPGRADE_PROGRESS_POLL_INTERVAL_MS = 100;
 const DATABASE_UPGRADE_DIALOG_OPEN_DELAY_MS = 400;
 const DATABASE_UPGRADE_DIALOG_MIN_VISIBLE_MS = 600;

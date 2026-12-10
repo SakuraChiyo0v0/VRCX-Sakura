@@ -566,7 +566,7 @@
         "avatar": "Avatar",
         "preparing": "Testdateien werden vorbereitet…",
         "target_unnamed": "Ohne Namen",
-        "no_target_hint": "Stelle sicher, dass du bei VRChat angemeldet bist, und öffne diese Seite erneut. Der Avatar-Test verwendet deine eigenen öffentlichen Avatare; falls du keine hast, orientiere dich am Welt-Ergebnis.",
+        "no_target_hint": "Kein öffentlicher PC-Avatar gefunden. Melde dich an oder favorisiere einen öffentlichen PC-Avatar und öffne diese Seite erneut.",
         "change_target": "Andere Datei verwenden",
         "live_speed": "Aktuelle Geschwindigkeit",
         "average_speed": "Durchschnitt",
@@ -2978,6 +2978,21 @@
             "filter_empty": "Keine passenden Werkzeuge",
             "sections": "Abschnitte",
             "chatbox": {
+                "voice": {
+                    "enabled": "Spracheingabe aktivieren",
+                    "provider": "Transkription",
+                    "provider_local": "Lokal",
+                    "provider_groq": "Groq-Cloud",
+                    "translate_english": "Ins Englische übersetzen",
+                    "local_usage": "Beim ersten Einsatz lädt Sakura das Sprachmodell herunter. Danach erfolgt die Transkription offline und Aufnahmen bleiben auf diesem Gerät.",
+                    "phase": {
+                        "preparing": "Sprachmodell wird vorbereitet…"
+                    },
+                    "issue": {
+                        "model_download_failed": "Das Sprachmodell konnte nicht heruntergeladen werden. Prüfe Netzwerk oder Proxy und versuche es erneut.",
+                        "model_unavailable": "Das lokale Sprachmodell konnte nicht geöffnet werden. Versuche es erneut."
+                    }
+                },
                 "title": "Chatbox",
                 "description": "Zeigt Uhrzeit, laufende Musik und eigene Texte in der Chatbox im Spiel an. Nachrichten kannst du direkt oder übersetzt senden.",
                 "save_failed": "Chatbox-Einstellungen konnten nicht gespeichert werden.",

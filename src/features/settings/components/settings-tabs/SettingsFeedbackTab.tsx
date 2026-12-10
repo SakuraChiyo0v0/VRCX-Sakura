@@ -6,7 +6,7 @@ import { SettingsCard } from '@/components/layout/SettingsCard';
 import { openExternalLink } from '@/services/entityMediaService';
 import { submitTelemetryFeedback } from '@/services/telemetry/telemetryEvent';
 import { toast } from '@/services/toastService';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import {
     feedbackCooldownRemainingMs,
     useFeedbackDraftStore
@@ -103,6 +103,25 @@ export function SettingsFeedbackTab() {
             );
         }
         return null;
+    }
+
+    if (IS_SAKURA_BUILD) {
+        return (
+            <SettingsTabContent value="feedback">
+                <SettingsCard
+                    cardId="feedback.message"
+                    title={t('view.settings.feedback.title')}
+                >
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void openExternalLink(links.github)}
+                    >
+                        GitHub
+                    </Button>
+                </SettingsCard>
+            </SettingsTabContent>
+        );
     }
 
     return (

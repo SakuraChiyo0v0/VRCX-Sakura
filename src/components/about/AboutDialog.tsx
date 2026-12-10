@@ -1,11 +1,11 @@
-import { CoffeeIcon, HeartIcon, type LucideIcon } from 'lucide-react';
+import { CoffeeIcon, HeartIcon, StarIcon, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '@/lib/utils';
 import { openExternalLink } from '@/services/entityMediaService';
 import { appDisplayName } from '@/shared/constants/appBrand';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import { formatReleaseDisplayVersion } from '@/shared/utils/releaseVersion';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { Avatar, AvatarFallback, AvatarImage } from '@/ui/shadcn/avatar';
@@ -251,37 +251,51 @@ export function AboutVrcxDialog({
                     </p>
                 </section>
 
-                <div className="mt-6 flex flex-col items-center gap-3">
-                    <span
-                        id="about-support-title"
-                        className="text-muted-foreground/60 text-[10px] font-medium tracking-[0.16em] uppercase"
-                    >
-                        {t('support_vrcx.title')}
-                    </span>
-                    <div
-                        className="flex flex-wrap justify-center gap-2"
-                        role="group"
-                        aria-labelledby="about-support-title"
-                    >
-                        {SUPPORT_LINKS.map(
-                            ({ key, label, href, icon: Icon }) => (
-                                <Button
-                                    key={key}
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="text-muted-foreground hover:text-foreground"
-                                    onClick={() => {
-                                        openExternalLink(href);
-                                    }}
-                                >
-                                    <Icon data-icon="inline-start" />
-                                    {label}
-                                </Button>
-                            )
-                        )}
+                {IS_SAKURA_BUILD ? (
+                    <div className="mt-6 flex justify-center">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void openExternalLink(links.github)}
+                        >
+                            <StarIcon data-icon="inline-start" />
+                            {t('dialog.change_log.star_on_github')}
+                        </Button>
                     </div>
-                </div>
+                ) : (
+                    <div className="mt-6 flex flex-col items-center gap-3">
+                        <span
+                            id="about-support-title"
+                            className="text-muted-foreground/60 text-[10px] font-medium tracking-[0.16em] uppercase"
+                        >
+                            {t('support_vrcx.title')}
+                        </span>
+                        <div
+                            className="flex flex-wrap justify-center gap-2"
+                            role="group"
+                            aria-labelledby="about-support-title"
+                        >
+                            {SUPPORT_LINKS.map(
+                                ({ key, label, href, icon: Icon }) => (
+                                    <Button
+                                        key={key}
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-muted-foreground hover:text-foreground"
+                                        onClick={() => {
+                                            openExternalLink(href);
+                                        }}
+                                    >
+                                        <Icon data-icon="inline-start" />
+                                        {label}
+                                    </Button>
+                                )
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                     <Button

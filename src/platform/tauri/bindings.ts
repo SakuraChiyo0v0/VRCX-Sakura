@@ -426,9 +426,7 @@ export const commands = {
             input
         }),
     appSpeedTestRun: (input: SpeedTestRunInput) =>
-        __TAURI_INVOKE<SpeedTestReport>('app__speed_test_run', {
-            input
-        }),
+        __TAURI_INVOKE<SpeedTestReport>('app__speed_test_run', { input }),
     appSpeedTestProgress: () =>
         __TAURI_INVOKE<SpeedTestProgress>('app__speed_test_progress'),
     appSpeedTestCancel: () => __TAURI_INVOKE<void>('app__speed_test_cancel'),
@@ -8219,35 +8217,43 @@ export type SocialUnfriendBatchTarget = {
     displayName?: string;
 };
 
-export type SqliteErrorCategory =
-    | 'malformed'
-    | 'disk_full'
-    | 'locked'
-    | 'io_error';
-
+/**  测速下载结束的原因。 */
 export type SpeedTestEnd =
+    /**  已下载数据量上限。 */
     | 'maxBytes'
+    /**  已达到最长时长。 */
     | 'maxDuration'
+    /**  目标文件已全部下载完。 */
     | 'exhausted'
+    /**  用户中止。 */
     | 'cancelled';
 
 export type SpeedTestProgress = {
     bytes: number;
+    /**  自发起请求起经过的时间（毫秒）。 */
     elapsedMs: number;
 };
 
 export type SpeedTestReport = {
     bytes: number;
+    /**  从发起请求到收到响应头的时间（毫秒）。 */
     timeToFirstByteMs: number;
+    /**  收到首字节后到下载结束的时间（毫秒）。 */
     elapsedMs: number;
-    averageBytesPerSecond: number;
-    peakBytesPerSecond: number;
+    averageBytesPerSecond: number | null;
+    peakBytesPerSecond: number | null;
     end: SpeedTestEnd;
 };
 
 export type SpeedTestRunInput = {
     url: string;
 };
+
+export type SqliteErrorCategory =
+    | 'malformed'
+    | 'disk_full'
+    | 'locked'
+    | 'io_error';
 
 export type StartupBootstrapSnapshot = {
     hostCapabilities: HostCapabilities;
@@ -8482,6 +8488,8 @@ export type VoiceIssue =
     | 'service_rejected'
     | 'invalid_response'
     | 'service_unavailable'
+    | 'model_download_failed'
+    | 'model_unavailable'
     | 'storage'
     | 'invalid_settings'
     | 'shortcut_unavailable'
@@ -8497,6 +8505,7 @@ export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
 
 export type VoicePhase =
     | 'idle'
+    | 'preparing'
     | 'recording'
     | 'transcribing'
     | 'translating'
@@ -8510,8 +8519,11 @@ export type VoicePreview = {
     sent: boolean;
 };
 
+export type VoiceProvider = 'local' | 'groq';
+
 export type VoiceSettings = {
     enabled?: boolean;
+    provider?: VoiceProvider;
     autoSend?: boolean;
     translate?: boolean;
     shortcut?: string;
@@ -8527,6 +8539,7 @@ export type VoiceSnapshot = {
     phase: VoicePhase;
     settings: VoiceSettings;
     hasApiKey: boolean;
+    modelDownloadProgress: number | null;
     issue: VoiceIssue | null;
     preview: VoicePreview | null;
 };

@@ -3,3 +3,13 @@ rustflags = ["-C", "target-cpu=x86-64-v2"]
 
 [target.'cfg(all(windows, target_env = "msvc"))']
 linker = "lld-link.exe"
+
+[env]
+# Keep the native Whisper CPU library compatible with the app's x86-64-v2 baseline.
+GGML_NATIVE = "OFF"
+GGML_SSE42 = "ON"
+GGML_AVX = "OFF"
+GGML_AVX2 = "OFF"
+GGML_BMI2 = "OFF"
+GGML_FMA = "OFF"
+GGML_F16C = "OFF"

@@ -215,6 +215,30 @@ fn fixed_external_scopes_keep_origin_and_path_restrictions() {
     )
     .is_err());
 
+    for (url, allowed) in [
+        (
+            "https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases.atom",
+            true,
+        ),
+        ("https://github.com/Map1en/VRCX-0/releases.atom", false),
+        (
+            "https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases.atom?page=2",
+            false,
+        ),
+    ] {
+        let request = github_releases_get_input(url, Default::default());
+        assert_eq!(
+            build_web_execute_request_with_policy(
+                request,
+                ExternalApiScope::UpdateRelease,
+                &policy
+            )
+            .is_ok(),
+            allowed,
+            "{url}"
+        );
+    }
+
     assert!(build_web_execute_request_with_policy(
         ExternalHttpRequestInput {
             url: Some("https://api.github.com/repos/Map1en/VRCX-0/contributors".into()),

@@ -566,7 +566,7 @@
         "avatar": "Avatar",
         "preparing": "Preparando archivos de prueba…",
         "target_unnamed": "Sin nombre",
-        "no_target_hint": "Asegúrate de haber iniciado sesión en VRChat y vuelve a abrir esta página. La prueba de avatares usa tus propios avatares públicos; si no tienes ninguno, consulta el resultado del mundo.",
+        "no_target_hint": "No se encontró un avatar público para PC. Inicia sesión o añade uno a tus favoritos y vuelve a abrir esta página.",
         "change_target": "Usar otro archivo",
         "live_speed": "Velocidad actual",
         "average_speed": "Velocidad media",
@@ -2982,6 +2982,21 @@
             "filter_empty": "Ninguna herramienta coincide",
             "sections": "Secciones",
             "chatbox": {
+                "voice": {
+                    "enabled": "Activar la entrada de voz",
+                    "provider": "Transcripción",
+                    "provider_local": "En el dispositivo",
+                    "provider_groq": "Nube de Groq",
+                    "translate_english": "Traducir al inglés",
+                    "local_usage": "La primera vez, Sakura descarga el modelo de voz. Después, la transcripción funciona sin conexión y las grabaciones se quedan en el dispositivo.",
+                    "phase": {
+                        "preparing": "Preparando el modelo de voz…"
+                    },
+                    "issue": {
+                        "model_download_failed": "No se pudo descargar el modelo de voz. Revisa la red o el proxy y vuelve a intentarlo.",
+                        "model_unavailable": "No se pudo abrir el modelo de voz local. Vuelve a intentarlo."
+                    }
+                },
                 "title": "Chatbox",
                 "description": "Muestra la hora, lo que estás escuchando y tus propios textos en el Chatbox del juego, o envía mensajes escritos o traducidos.",
                 "save_failed": "No se pudo guardar la configuración del Chatbox.",

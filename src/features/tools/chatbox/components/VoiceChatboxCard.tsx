@@ -8,12 +8,15 @@ import {
     type VoiceKeyUpdate,
     type VoiceSettings
 } from '@/platform/tauri/bindings';
+import { useNavigationCacheStore } from '@/state/navigationCacheStore';
 import { Button } from '@/ui/shadcn/button';
+import { Progress, ProgressValue } from '@/ui/shadcn/progress';
 import { Switch } from '@/ui/shadcn/switch';
 
 import { VoiceChatboxSettings, voiceErrorLabel } from './VoiceChatboxSettings';
 
 const scope = 'view.tools.chatbox.voice';
+const cardId = 'chatbox.voice';
 
 export function VoiceChatboxCard() {
     const { t } = useTranslation();
@@ -39,6 +42,9 @@ export function VoiceChatboxCard() {
 
     const preview = snapshot?.preview;
     const enabled = snapshot?.settings.enabled ?? false;
+    const modelFailed =
+        snapshot?.issue === 'model_download_failed' ||
+        snapshot?.issue === 'model_unavailable';
     const errors = [
         sendError && sendError.id === preview?.id
             ? sendError.label
@@ -55,6 +61,14 @@ export function VoiceChatboxCard() {
         settings: VoiceSettings,
         key: VoiceKeyUpdate = { type: 'keep' }
     ) {
+        if (
+            settings.provider !== snapshot?.settings.provider ||
+            (settings.enabled && !enabled)
+        ) {
+            useNavigationCacheStore
+                .getState()
+                .setSettingsCardOpen(cardId, true);
+        }
         setBusy(true);
         setSaveError(null);
         try {
@@ -84,23 +98,25 @@ export function VoiceChatboxCard() {
 
     return (
         <SettingsCard
-            cardId="chatbox.voice"
+            cardId={cardId}
             title={t(`${scope}.title`)}
             description={t(
                 enabled
                     ? `${scope}.phase.${snapshot?.phase}`
-                    : `${scope}.disabled`
+                    : `${scope}.disabled`,
+                { shortcut: snapshot?.settings.shortcut ?? 'Ctrl+Shift+F9' }
             )}
-            defaultOpen={enabled}
+            defaultOpen={enabled || state.isError}
             bodyClassName="flex flex-col gap-3 py-3"
             action={
                 <Switch
                     aria-label={t(`${scope}.enabled`)}
                     checked={enabled}
                     disabled={busy || !snapshot}
-                    onCheckedChange={(next) =>
-                        void save({ ...snapshot?.settings, enabled: next })
-                    }
+                    onCheckedChange={(next) => {
+                        if (!snapshot) return;
+                        void save({ ...snapshot.settings, enabled: next });
+                    }}
                 />
             }
         >
@@ -115,6 +131,27 @@ export function VoiceChatboxCard() {
                             {t(error)}
                         </p>
                     ))}
+                    {snapshot.phase === 'preparing' ? (
+                        <Progress
+                            aria-label={t(`${scope}.phase.preparing`)}
+                            value={snapshot.modelDownloadProgress}
+                            className="gap-1"
+                        >
+                            <ProgressValue />
+                        </Progress>
+                    ) : null}
+                    {modelFailed && enabled ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="self-start"
+                            disabled={busy}
+                            onClick={() => void save(snapshot.settings)}
+                        >
+                            {t('common.action.retry')}
+                        </Button>
+                    ) : null}
                     <VoiceChatboxSettings
                         settings={snapshot.settings}
                         hasApiKey={snapshot.hasApiKey}

@@ -565,7 +565,7 @@
         "avatar": "아바타",
         "preparing": "측정 파일 준비 중…",
         "target_unnamed": "이름 없음",
-        "no_target_hint": "VRChat에 로그인했는지 확인한 후 이 페이지를 다시 열어 주세요. 아바타 측정에는 본인이 공개한 아바타가 사용되며, 없는 경우 월드 결과를 참고하세요.",
+        "no_target_hint": "측정할 수 있는 공개 PC 아바타를 찾지 못했습니다. 로그인하거나 공개 PC 아바타를 즐겨찾기에 추가한 후 이 페이지를 다시 열어 주세요.",
         "change_target": "다른 리소스 사용",
         "live_speed": "실시간 속도",
         "average_speed": "평균 속도",
@@ -2908,6 +2908,21 @@
             "filter_empty": "일치하는 도구가 없습니다",
             "sections": "섹션",
             "chatbox": {
+                "voice": {
+                    "enabled": "음성 입력 켜기",
+                    "provider": "음성 인식 방식",
+                    "provider_local": "기기 내 인식",
+                    "provider_groq": "Groq 클라우드",
+                    "translate_english": "영어로 번역",
+                    "local_usage": "처음 사용할 때 음성 모델을 다운로드합니다. 이후에는 오프라인에서도 변환할 수 있으며 녹음은 기기에 저장됩니다.",
+                    "phase": {
+                        "preparing": "음성 모델 준비 중…"
+                    },
+                    "issue": {
+                        "model_download_failed": "음성 모델을 다운로드하지 못했습니다. 네트워크 또는 프록시를 확인하고 다시 시도하세요.",
+                        "model_unavailable": "기기의 음성 모델을 불러올 수 없습니다. 다시 시도하세요."
+                    }
+                },
                 "title": "Chatbox",
                 "description": "게임 안 Chatbox에 시간, 재생 중인 곡, 직접 쓴 문구를 표시하고 메시지를 바로 또는 번역해서 보냅니다.",
                 "save_failed": "Chatbox 설정을 저장하지 못했습니다.",

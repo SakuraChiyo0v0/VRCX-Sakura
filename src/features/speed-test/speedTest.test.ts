@@ -5,6 +5,7 @@ import { commands } from '@/platform/tauri/bindings';
 import {
     evaluateSpeedTest,
     formatSpeed,
+    loadAvatarSpeedTestTargets,
     loadWorldSpeedTestTargets,
     resolveAssetDownloadUrl,
     speedTimeline
@@ -13,7 +14,10 @@ import {
 vi.mock('@/platform/tauri/bindings', () => ({
     commands: {
         appVrchatSearchWorldsGet: vi.fn(),
-        appWorldGet: vi.fn()
+        appWorldGet: vi.fn(),
+        appVrchatAvatarListByUserGet: vi.fn(),
+        appFavoriteList: vi.fn(),
+        appAvatarGet: vi.fn()
     }
 }));
 
@@ -64,6 +68,63 @@ describe('loadWorldSpeedTestTargets', () => {
     });
 });
 
+describe('loadAvatarSpeedTestTargets', () => {
+    it.each([
+        { source: 'local', vrchatIds: [] },
+        { source: 'VRChat', vrchatIds: ['avtr_favorite'] }
+    ])(
+        'uses a public PC $source favorite when no uploaded avatar is available',
+        async ({ vrchatIds }) => {
+            vi.mocked(commands.appVrchatAvatarListByUserGet).mockResolvedValue({
+                status: 200,
+                data: '[]'
+            });
+            vi.mocked(commands.appFavoriteList).mockResolvedValue(
+                vrchatIds.length
+                    ? []
+                    : [
+                          {
+                              avatarId: 'avtr_favorite',
+                              groupId: 1,
+                              groupName: 'avatars',
+                              createdAt: ''
+                          }
+                      ]
+            );
+            vi.mocked(commands.appAvatarGet).mockImplementation(
+                async ({ avatarId }) =>
+                    avatarId === 'avtr_current'
+                        ? { releaseStatus: 'private' }
+                        : {
+                              name: 'Favorite',
+                              releaseStatus: 'public',
+                              unityPackages: [
+                                  {
+                                      platform: 'standalonewindows',
+                                      assetUrl:
+                                          FILE + '/file_aaaa-1/12/file?v=3'
+                                  }
+                              ]
+                          }
+            );
+            expect(
+                await loadAvatarSpeedTestTargets('avtr_current', vrchatIds)
+            ).toEqual([
+                {
+                    kind: 'avatar',
+                    name: 'Favorite',
+                    url: FILE + '/file_aaaa-1/12/file?v=3'
+                }
+            ]);
+            expect(commands.appAvatarGet).toHaveBeenCalledWith({
+                avatarId: 'avtr_favorite',
+                full: true,
+                fresh: false
+            });
+        }
+    );
+});
+
 describe('resolveAssetDownloadUrl', () => {
     it('builds the file endpoint used by the game', () => {
         expect(
@@ -88,7 +149,10 @@ describe('resolveAssetDownloadUrl', () => {
 describe('evaluateSpeedTest', () => {
     it('maps average speed to a verdict level', () => {
         expect(evaluateSpeedTest(20 * 1024 * 1024).level).toBe('excellent');
-        expect(evaluateSpeedTest(5 * 1024 * 1024).level).toBe('good');
+        expect(evaluateSpeedTest(5 * 1024 * 1024)).toEqual({
+            level: 'good',
+            key: 'speed_test.verdict_good'
+        });
         expect(evaluateSpeedTest(2 * 1024 * 1024).level).toBe('fair');
         expect(evaluateSpeedTest(0.6 * 1024 * 1024).level).toBe('poor');
         expect(evaluateSpeedTest(0.3 * 1024 * 1024).level).toBe('bad');

@@ -23,7 +23,7 @@ import {
     type ChangelogSection
 } from '@/services/changelogService';
 import { openExternalLink } from '@/services/entityMediaService';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import { Badge } from '@/ui/shadcn/badge';
 import { Button } from '@/ui/shadcn/button';
 import {
@@ -261,10 +261,12 @@ export function ChangelogDialog({
             .catch((nextError: unknown) => {
                 if (active) {
                     setError(
-                        userFacingErrorMessage(
-                            nextError,
-                            t('dialog.change_log.failed_to_load')
-                        )
+                        IS_SAKURA_BUILD
+                            ? t('dialog.change_log.failed_to_load')
+                            : userFacingErrorMessage(
+                                  nextError,
+                                  t('dialog.change_log.failed_to_load')
+                              )
                     );
                 }
             })
@@ -361,6 +363,10 @@ export function ChangelogDialog({
                 ) : error ? (
                     <div className="text-muted-foreground self-start rounded-md border p-3 text-sm">
                         {error}
+                        {' · '}
+                        <MarkdownLink href={links.releases}>
+                            {t('dialog.change_log.view_on_github')}
+                        </MarkdownLink>
                     </div>
                 ) : sections.length ? (
                     <div className="grid min-h-0 grid-cols-[9rem_minmax(0,1fr)] gap-4">
@@ -426,16 +432,18 @@ export function ChangelogDialog({
                         </div>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => {
-                                openExternalLink(links.githubSponsors);
-                            }}
-                        >
-                            <HeartIcon data-icon="inline-start" />
-                            {t('dialog.change_log.support_development')}
-                        </Button>
+                        {!IS_SAKURA_BUILD ? (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => {
+                                    openExternalLink(links.githubSponsors);
+                                }}
+                            >
+                                <HeartIcon data-icon="inline-start" />
+                                {t('dialog.change_log.support_development')}
+                            </Button>
+                        ) : null}
                         <Button
                             type="button"
                             onClick={() => {

@@ -565,7 +565,7 @@
         "avatar": "アバター",
         "preparing": "測定ファイルを準備中…",
         "target_unnamed": "名称未設定",
-        "no_target_hint": "VRChat にログインしていることを確認してから、このページを開き直してください。アバターの測定には自分で公開したアバターを使用します。ない場合はワールドの結果を参考にしてください。",
+        "no_target_hint": "測定できる公開 PC アバターが見つかりません。ログインするか、公開 PC アバターをお気に入りに追加してから、このページを開き直してください。",
         "change_target": "別のリソースを使用",
         "live_speed": "現在の速度",
         "average_speed": "平均速度",
@@ -2967,6 +2967,21 @@
             "filter_empty": "一致するツールはありません",
             "sections": "セクション",
             "chatbox": {
+                "voice": {
+                    "enabled": "音声入力を有効にする",
+                    "provider": "文字起こし方法",
+                    "provider_local": "端末内",
+                    "provider_groq": "Groq クラウド",
+                    "translate_english": "英語に翻訳",
+                    "local_usage": "初回に音声モデルをダウンロードします。ダウンロード後は端末内でオフラインで文字起こしできます。",
+                    "phase": {
+                        "preparing": "音声モデルを準備しています…"
+                    },
+                    "issue": {
+                        "model_download_failed": "音声モデルをダウンロードできませんでした。ネットワークやプロキシを確認して再試行してください。",
+                        "model_unavailable": "端末内の音声モデルを読み込めませんでした。再試行してください。"
+                    }
+                },
                 "title": "Chatbox",
                 "description": "ゲーム内の Chatbox に時刻や再生中の曲、好きな文章を表示します。入力したメッセージをそのまま、または翻訳して送ることもできます。",
                 "save_failed": "Chatbox の設定を保存できませんでした。",

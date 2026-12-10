@@ -73,11 +73,11 @@ export function resolveAssetDownloadUrl(assetUrl: string): string {
 }
 
 /**
- * 取世界在 PC 平台上的资源下载地址，优先使用接口给出的原始地址。
+ * 取世界或模型在 PC 平台上的资源下载地址，优先使用接口给出的原始地址。
  */
-function resolveWorldAssetUrl(world: Record<string, unknown>): string {
-    const packages = Array.isArray(world.unityPackages)
-        ? world.unityPackages
+function resolveWindowsAssetUrl(asset: Record<string, unknown>): string {
+    const packages = Array.isArray(asset.unityPackages)
+        ? asset.unityPackages
         : [];
     for (let index = packages.length - 1; index >= 0; index -= 1) {
         const unityPackage = packages[index];
@@ -92,7 +92,7 @@ function resolveWorldAssetUrl(world: Record<string, unknown>): string {
             return url;
         }
     }
-    return resolveAssetDownloadUrl(pickString(world.assetUrl));
+    return resolveAssetDownloadUrl(pickString(asset.assetUrl));
 }
 
 function unwrapJson(data: string): unknown {
@@ -170,7 +170,9 @@ export async function loadWorldSpeedTestTargets(): Promise<SpeedTestTarget[]> {
             );
         }
         const worldJson = unwrapJson(detail.data);
-        const url = isRecord(worldJson) ? resolveWorldAssetUrl(worldJson) : '';
+        const url = isRecord(worldJson)
+            ? resolveWindowsAssetUrl(worldJson)
+            : '';
         if (!url) {
             continue;
         }
@@ -183,27 +185,70 @@ export async function loadWorldSpeedTestTargets(): Promise<SpeedTestTarget[]> {
     return uniqueByUrls(targets);
 }
 
-export async function loadAvatarSpeedTestTargets(): Promise<SpeedTestTarget[]> {
-    const response = await commands.appVrchatAvatarListByUserGet({
-        user: 'me',
-        n: 20,
-        offset: 0,
-        sort: 'updated',
-        order: 'descending',
-        releaseStatus: 'public'
-    });
-    if (response.status !== 200) {
-        throw new Error(
-            `VRChat avatars request failed with HTTP ${response.status}`
-        );
-    }
+export async function loadAvatarSpeedTestTargets(
+    currentAvatarId = '',
+    vrchatFavoriteAvatarIds: readonly string[] = []
+): Promise<SpeedTestTarget[]> {
+    const response = await commands
+        .appVrchatAvatarListByUserGet({
+            user: 'me',
+            n: 20,
+            offset: 0,
+            sort: 'updated',
+            order: 'descending',
+            releaseStatus: 'public'
+        })
+        .catch(() => null);
+    const listed =
+        response?.status === 200
+            ? collectRecords(unwrapJson(response.data), 'avatars')
+            : [];
     const targets: SpeedTestTarget[] = [];
-    for (const avatar of collectRecords(unwrapJson(response.data), 'avatars')) {
-        const url = resolveAssetDownloadUrl(pickString(avatar.assetUrl));
-        if (!url) {
-            continue;
+    const addTarget = (avatar: Record<string, unknown>) => {
+        if (avatar.releaseStatus && avatar.releaseStatus !== 'public') {
+            return false;
         }
-        targets.push({ kind: 'avatar', name: pickString(avatar.name), url });
+        if (
+            Array.isArray(avatar.unityPackages) &&
+            avatar.unityPackages.length &&
+            !avatar.unityPackages.some(
+                (item) =>
+                    isRecord(item) && item.platform === 'standalonewindows'
+            )
+        ) {
+            return false;
+        }
+        const url = resolveWindowsAssetUrl(avatar);
+        if (url) {
+            targets.push({
+                kind: 'avatar',
+                name: pickString(avatar.name),
+                url
+            });
+        }
+        return Boolean(url);
+    };
+    const missingDetails = listed.filter((avatar) => !addTarget(avatar));
+    if (targets.length > 0) {
+        return uniqueByUrls(targets);
+    }
+    const favorites = await commands.appFavoriteList('avatar').catch(() => []);
+    const avatarIds = new Set(
+        [
+            currentAvatarId,
+            ...vrchatFavoriteAvatarIds,
+            ...favorites.map((favorite) => pickString(favorite.avatarId)),
+            ...missingDetails.map((avatar) => pickString(avatar.id))
+        ].filter((id) => id.startsWith('avtr_'))
+    );
+
+    for (const avatarId of [...avatarIds].slice(0, 5)) {
+        const detail = await commands
+            .appAvatarGet({ avatarId, full: true, fresh: false })
+            .catch(() => null);
+        if (isRecord(detail) && detail.releaseStatus === 'public') {
+            addTarget(detail);
+        }
     }
     return uniqueByUrls(targets);
 }
@@ -218,14 +263,14 @@ export function evaluateSpeedTest(
     ) {
         return {
             level: 'unknown',
-            key: 'view.tools.speed_test.verdict_unknown'
+            key: 'speed_test.verdict_unknown'
         };
     }
     const threshold = VERDICT_THRESHOLDS.find(
         (item) => averageBytesPerSecond >= item.minBps
     );
     const level = threshold?.level ?? 'bad';
-    return { level, key: `view.tools.speed_test.verdict_${level}` };
+    return { level, key: `speed_test.verdict_${level}` };
 }
 
 export function formatSpeed(bytesPerSecond: number | null | undefined): string {

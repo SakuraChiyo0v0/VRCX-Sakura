@@ -1,6 +1,8 @@
 #[cfg(any(test, all(windows, feature = "voice-chatbox")))]
 mod audio;
 #[cfg(all(windows, feature = "voice-chatbox"))]
+mod local;
+#[cfg(all(windows, feature = "voice-chatbox"))]
 mod provider;
 
 #[cfg(all(windows, feature = "voice-chatbox"))]
@@ -51,10 +53,19 @@ impl VoiceLanguage {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceProvider {
+    #[default]
+    Local,
+    Groq,
+}
+
 #[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct VoiceSettings {
     pub enabled: bool,
+    pub provider: VoiceProvider,
     pub auto_send: bool,
     pub translate: bool,
     pub shortcut: String,
@@ -69,12 +80,13 @@ impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            provider: VoiceProvider::Local,
             auto_send: false,
             translate: false,
             shortcut: "Ctrl+Shift+F9".into(),
             device_id: None,
             source_language: VoiceLanguage::Auto,
-            target_language: VoiceLanguage::Japanese,
+            target_language: VoiceLanguage::English,
             speech_model: "whisper-large-v3-turbo".into(),
             translation_model: "llama-3.3-70b-versatile".into(),
         }
@@ -123,6 +135,10 @@ pub enum VoiceIssue {
     InvalidResponse,
     #[error("voice service is unavailable")]
     ServiceUnavailable,
+    #[error("could not download or verify the local speech model")]
+    ModelDownloadFailed,
+    #[error("the local speech model could not run")]
+    ModelUnavailable,
     #[error("voice settings could not be stored securely")]
     Storage,
     #[error("invalid voice settings")]
@@ -135,11 +151,12 @@ pub enum VoiceIssue {
     ChatboxUnavailable,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Type)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum VoicePhase {
     #[default]
     Idle,
+    Preparing,
     Recording,
     Transcribing,
     Translating,
@@ -169,6 +186,7 @@ pub struct VoiceSnapshot {
     pub phase: VoicePhase,
     pub settings: VoiceSettings,
     pub has_api_key: bool,
+    pub model_download_progress: Option<u8>,
     pub issue: Option<VoiceIssue>,
     pub preview: Option<VoicePreview>,
 }
@@ -188,7 +206,11 @@ pub struct VoiceChatbox {
     path: PathBuf,
     load_failed: bool,
     #[cfg(all(windows, feature = "voice-chatbox"))]
-    provider: tokio::sync::OnceCell<provider::Groq>,
+    groq: tokio::sync::OnceCell<provider::Groq>,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    local: local::LocalWhisper,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    model_proxy: Box<dyn Fn() -> Option<String> + Send + Sync>,
     context: Box<dyn Fn() -> VoiceContext + Send + Sync>,
     send_to_chatbox: Box<SendToChatbox>,
     inner: Mutex<State>,
@@ -232,8 +254,11 @@ impl VoiceChatbox {
             + Send
             + Sync
             + 'static,
+        model_proxy: impl Fn() -> Option<String> + Send + Sync + 'static,
     ) -> Self {
-        let (stored, load_failed) = match std::fs::read(&path) {
+        #[cfg(not(all(windows, feature = "voice-chatbox")))]
+        let _ = model_proxy;
+        let (mut stored, load_failed) = match std::fs::read(&path) {
             Ok(data) => match serde_json::from_slice(&data) {
                 Ok(stored) => (stored, false),
                 Err(_) => (StoredSettings::default(), true),
@@ -243,11 +268,16 @@ impl VoiceChatbox {
             }
             Err(_) => (StoredSettings::default(), true),
         };
+        normalize_local_settings(&mut stored.settings);
         Self {
             path,
             load_failed,
             #[cfg(all(windows, feature = "voice-chatbox"))]
-            provider: tokio::sync::OnceCell::new(),
+            groq: tokio::sync::OnceCell::new(),
+            #[cfg(all(windows, feature = "voice-chatbox"))]
+            local: local::LocalWhisper::default(),
+            #[cfg(all(windows, feature = "voice-chatbox"))]
+            model_proxy: Box::new(model_proxy),
             context: Box::new(context),
             send_to_chatbox: Box::new(send_to_chatbox),
             inner: Mutex::new(State {
@@ -264,11 +294,17 @@ impl VoiceChatbox {
 
     pub fn snapshot(&self) -> VoiceSnapshot {
         let state = self.lock();
+        #[cfg(all(windows, feature = "voice-chatbox"))]
+        let model_download_progress =
+            (state.phase == VoicePhase::Preparing).then(|| self.local.download_progress());
+        #[cfg(not(all(windows, feature = "voice-chatbox")))]
+        let model_download_progress = None;
         VoiceSnapshot {
             supported: Self::supported(),
             phase: state.phase,
             settings: state.stored.settings.clone(),
             has_api_key: state.stored.api_key.is_some(),
+            model_download_progress,
             issue: state.issue,
             preview: state.preview.as_ref().map(|(preview, _)| preview.clone()),
         }
@@ -281,6 +317,7 @@ impl VoiceChatbox {
         if self.load_failed {
             return Err(VoiceIssue::Storage);
         }
+        normalize_local_settings(&mut settings);
         settings.shortcut = settings.shortcut.trim().to_owned();
         settings.speech_model = settings.speech_model.trim().to_owned();
         settings.translation_model = settings.translation_model.trim().to_owned();
@@ -290,8 +327,9 @@ impl VoiceChatbox {
                 .device_id
                 .as_ref()
                 .is_some_and(|id| id.is_empty() || id.len() > 2048 || id.contains('\0'))
-            || !valid_model(&settings.speech_model)
-            || !valid_model(&settings.translation_model)
+            || (settings.provider == VoiceProvider::Groq
+                && (!valid_model(&settings.speech_model)
+                    || !valid_model(&settings.translation_model)))
             || (settings.translate && settings.target_language == VoiceLanguage::Auto)
         {
             return Err(VoiceIssue::InvalidSettings);
@@ -311,7 +349,10 @@ impl VoiceChatbox {
             }
             VoiceKeyUpdate::Remove => None,
         };
-        if settings.enabled && api_key.as_deref().and_then(open_device_secret).is_none() {
+        if settings.enabled
+            && settings.provider == VoiceProvider::Groq
+            && api_key.as_deref().and_then(open_device_secret).is_none()
+        {
             return Err(VoiceIssue::MissingKey);
         }
         let next = StoredSettings { settings, api_key };
@@ -326,7 +367,12 @@ impl VoiceChatbox {
         if state.stored.settings.shortcut != next.settings.shortcut || !next.settings.enabled {
             state.pressed = false;
         }
-        state.cancel();
+        let keep_preparing = state.phase == VoicePhase::Preparing
+            && next.settings.enabled
+            && next.settings.provider == VoiceProvider::Local;
+        if !keep_preparing {
+            state.cancel();
+        }
         state.stored = next;
         Ok(())
     }
@@ -383,6 +429,12 @@ impl VoiceChatbox {
     }
 }
 
+fn normalize_local_settings(settings: &mut VoiceSettings) {
+    if settings.provider == VoiceProvider::Local {
+        settings.target_language = VoiceLanguage::English;
+    }
+}
+
 fn valid_model(model: &str) -> bool {
     !model.is_empty()
         && model.len() <= 128
@@ -393,6 +445,45 @@ fn valid_model(model: &str) -> bool {
 
 #[cfg(all(windows, feature = "voice-chatbox"))]
 impl VoiceChatbox {
+    pub fn prepare_local_model(self: &Arc<Self>) {
+        self.prepare_local_model_locked(&mut self.lock());
+    }
+
+    fn prepare_local_model_locked(self: &Arc<Self>, state: &mut State) {
+        if state.closed
+            || !state.stored.settings.enabled
+            || state.stored.settings.provider != VoiceProvider::Local
+            || self.local.is_ready()
+            || state.phase == VoicePhase::Preparing
+        {
+            return;
+        }
+
+        state.cancel();
+        state.phase = VoicePhase::Preparing;
+        let id = state.id;
+        let runtime = self.clone();
+        state.job = Some(
+            tokio::spawn(async move {
+                let result = match runtime.path.parent() {
+                    Some(parent) => runtime.local.prepare(parent, (runtime.model_proxy)()).await,
+                    None => Err(VoiceIssue::Storage),
+                };
+                match result {
+                    Err(issue) => runtime.fail(id, issue),
+                    Ok(()) => {
+                        let mut state = runtime.lock();
+                        if state.id == id {
+                            state.phase = VoicePhase::Idle;
+                            state.job = None;
+                        }
+                    }
+                }
+            })
+            .abort_handle(),
+        );
+    }
+
     pub fn shortcut(self: &Arc<Self>, pressed: bool) {
         let mut state = self.lock();
         if !pressed {
@@ -407,13 +498,25 @@ impl VoiceChatbox {
         if state.closed || !state.stored.settings.enabled || state.pressed {
             return;
         }
+        let settings = state.stored.settings.clone();
+        if settings.provider == VoiceProvider::Local
+            && (!self.local.is_ready() || state.phase == VoicePhase::Preparing)
+        {
+            state.pressed = true;
+            self.prepare_local_model_locked(&mut state);
+            return;
+        }
         state.pressed = true;
         state.cancel();
-        let Some(key) = state.stored.api_key.as_deref().and_then(open_device_secret) else {
-            state.issue = Some(VoiceIssue::MissingKey);
-            return;
+        let key = if settings.provider == VoiceProvider::Groq {
+            let Some(key) = state.stored.api_key.as_deref().and_then(open_device_secret) else {
+                state.issue = Some(VoiceIssue::MissingKey);
+                return;
+            };
+            Some(key)
+        } else {
+            None
         };
-        let settings = state.stored.settings.clone();
         let context = (self.context)();
         let id = state.id;
         let (stop, end) = mpsc::channel();
@@ -441,40 +544,12 @@ impl VoiceChatbox {
                 if !runtime.set_phase(id, VoicePhase::Transcribing) {
                     return;
                 }
-                let groq = match runtime
-                    .provider
-                    .get_or_try_init(|| async { provider::Groq::new() })
+                let (transcript, translation) = match runtime
+                    .recognize(id, &settings, key.as_deref(), submitted)
                     .await
                 {
-                    Ok(groq) => groq,
+                    Ok(result) => result,
                     Err(issue) => return runtime.fail(id, issue),
-                };
-                let transcript = match groq
-                    .transcribe(
-                        &key,
-                        &settings.speech_model,
-                        settings.source_language,
-                        submitted,
-                    )
-                    .await
-                {
-                    Ok(text) => text,
-                    Err(issue) => return runtime.fail(id, issue),
-                };
-                let translation = if settings.translate {
-                    if !runtime.set_phase(id, VoicePhase::Translating) {
-                        return;
-                    }
-                    groq.translate(
-                        &key,
-                        &settings.translation_model,
-                        settings.target_language,
-                        &transcript,
-                    )
-                    .await
-                    .map(Some)
-                } else {
-                    Ok(None)
                 };
                 runtime.finish(
                     id,
@@ -487,6 +562,58 @@ impl VoiceChatbox {
             })
             .abort_handle(),
         );
+    }
+
+    async fn recognize(
+        &self,
+        id: u32,
+        settings: &VoiceSettings,
+        key: Option<&str>,
+        wav: Vec<u8>,
+    ) -> Result<(String, Result<Option<String>, VoiceIssue>), VoiceIssue> {
+        if let Some(key) = key {
+            let groq = self
+                .groq
+                .get_or_try_init(|| async { provider::Groq::new() })
+                .await?;
+            let transcript = groq
+                .transcribe(key, &settings.speech_model, settings.source_language, wav)
+                .await?;
+            let translation = if settings.translate {
+                if !self.set_phase(id, VoicePhase::Translating) {
+                    return Err(VoiceIssue::ContextChanged);
+                }
+                groq.translate(
+                    key,
+                    &settings.translation_model,
+                    settings.target_language,
+                    &transcript,
+                )
+                .await
+                .map(Some)
+            } else {
+                Ok(None)
+            };
+            return Ok((transcript, translation));
+        }
+
+        let transcript = self
+            .local
+            .transcribe(&wav, settings.source_language, false)
+            .await?;
+        let translation =
+            if settings.translate && settings.source_language != VoiceLanguage::English {
+                if !self.set_phase(id, VoicePhase::Translating) {
+                    return Err(VoiceIssue::ContextChanged);
+                }
+                self.local
+                    .transcribe(&wav, settings.source_language, true)
+                    .await
+                    .map(Some)
+            } else {
+                Ok(None)
+            };
+        Ok((transcript, translation))
     }
 
     fn fail(&self, id: u32, issue: VoiceIssue) {
@@ -602,8 +729,42 @@ mod tests {
                     Ok(ChatboxSendOutcome::Sent { text: text.into() })
                 }
             },
+            || None,
         );
         (runtime, count, ctx)
+    }
+
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    #[tokio::test]
+    async fn saving_local_preferences_keeps_preparation_until_disabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut runtime, _, _) = mocked_runtime();
+        runtime.path = directory.path().join("voice-chatbox-settings.json");
+        let pending = tokio::spawn(std::future::pending::<()>());
+        {
+            let mut state = runtime.lock();
+            state.id = 4;
+            state.phase = VoicePhase::Preparing;
+            state.job = Some(pending.abort_handle());
+        }
+        let mut settings = VoiceSettings {
+            enabled: true,
+            translate: true,
+            target_language: VoiceLanguage::Japanese,
+            ..VoiceSettings::default()
+        };
+        runtime
+            .save(settings.clone(), VoiceKeyUpdate::Keep)
+            .unwrap();
+        assert_eq!(runtime.snapshot().phase, VoicePhase::Preparing);
+        assert_eq!(runtime.lock().id, 4);
+        assert!(runtime.snapshot().settings.target_language == VoiceLanguage::English);
+        assert!(!pending.is_finished());
+
+        settings.enabled = false;
+        runtime.save(settings, VoiceKeyUpdate::Keep).unwrap();
+        assert_eq!(runtime.snapshot().phase, VoicePhase::Idle);
+        assert!(pending.await.unwrap_err().is_cancelled());
     }
 
     #[test]

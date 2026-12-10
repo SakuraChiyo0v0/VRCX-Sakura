@@ -5,6 +5,7 @@ import {
     type FeedLoggerSyncEvent
 } from '@/platform/tauri/bindings';
 import { PlatformCommandError } from '@/platform/tauri/errors';
+import { links } from '@/shared/constants/link';
 import { isRecord } from '@/shared/utils/record';
 import { useModalStore } from '@/state/modalStore';
 import { useOfflineRecordStore } from '@/state/offlineRecordStore';
@@ -14,7 +15,7 @@ import { toast } from './toastService';
 
 export type OfflineRecordHealthLevel = 'ok' | 'warning' | 'error';
 
-const GUIDE_BASE_URL = 'https://github.com/Map1en/VRCX-0/blob/master/guides/';
+const GUIDE_BASE_URL = `${links.github}/blob/master/guides/`;
 const GUIDE_FILES: Record<string, string> = {
     'zh-CN': 'recorder.zh-CN.md',
     'zh-TW': 'recorder.zh-Hant.md',

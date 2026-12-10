@@ -324,6 +324,7 @@ impl DesktopRuntimeHostState {
         let session = runtime.desktop_assembly().session().clone();
         let voice_log = desktop.services.game_log_snapshot_handle();
         let voice_sender = desktop.services.chatbox();
+        let voice_web_client = Arc::clone(runtime.web_client());
         let voice_chatbox = Arc::new(crate::voice_chatbox::VoiceChatbox::new(
             runtime.paths().app_data.join("voice-chatbox-settings.json"),
             move || {
@@ -344,6 +345,7 @@ impl DesktopRuntimeHostState {
                 }
             },
             move |text| voice_sender.send_manual(text),
+            move || voice_web_client.proxy_url().map(str::to_owned),
         ));
         Ok(Self {
             runtime,

@@ -7,7 +7,7 @@ description = "Desktop runtime composition"
 
 [features]
 default = []
-voice-chatbox = ["dep:cpal", "dep:reqwest"]
+voice-chatbox = ["dep:cpal", "dep:reqwest", "dep:whisper-rs"]
 steamvr-overlay = ["vrcx-0-overlay-runtime/steamvr-overlay"]
 openxr-overlay = ["vrcx-0-overlay-runtime/openxr-overlay"]
 test-utils = [
@@ -67,6 +67,7 @@ vrcx-0-overlay-runtime = { path = "../overlay-runtime" }
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.18.2", optional = true }
 reqwest = { workspace = true, optional = true, features = ["json", "multipart"] }
+whisper-rs = { version = "0.16", optional = true }
 
 [dev-dependencies]
 vrcx-0-application = { path = "../application", features = ["test-utils"] }

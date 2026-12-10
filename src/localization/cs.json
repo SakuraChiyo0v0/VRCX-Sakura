@@ -568,7 +568,7 @@
         "avatar": "Avatar",
         "preparing": "Příprava testovacích souborů…",
         "target_unnamed": "Bez názvu",
-        "no_target_hint": "Ujisti se, že jsi přihlášený do VRChatu, a znovu otevři tuto stránku. Test avatarů používá tvé vlastní veřejné avatary; pokud žádné nemáš, řiď se výsledkem světa.",
+        "no_target_hint": "Nebyl nalezen veřejný avatar pro PC. Přihlaste se nebo přidejte veřejný avatar pro PC do oblíbených a znovu otevřete tuto stránku.",
         "change_target": "Použít jiný soubor",
         "live_speed": "Aktuální rychlost",
         "average_speed": "Průměrná rychlost",
@@ -3006,6 +3006,21 @@
             "filter_empty": "Žádné nástroje neodpovídají",
             "sections": "Sekce",
             "chatbox": {
+                "voice": {
+                    "enabled": "Zapnout hlasový vstup",
+                    "provider": "Přepis řeči",
+                    "provider_local": "V tomto zařízení",
+                    "provider_groq": "Cloud Groq",
+                    "translate_english": "Přeložit do angličtiny",
+                    "local_usage": "Při prvním použití Sakura stáhne model řeči. Poté přepis funguje offline a nahrávky zůstanou v zařízení.",
+                    "phase": {
+                        "preparing": "Příprava modelu řeči…"
+                    },
+                    "issue": {
+                        "model_download_failed": "Model řeči se nepodařilo stáhnout. Zkontrolujte síť nebo proxy a zkuste to znovu.",
+                        "model_unavailable": "Místní model řeči se nepodařilo otevřít. Zkuste to znovu."
+                    }
+                },
                 "title": "Chatbox",
                 "description": "Zobrazuje v Chatboxu ve hře čas, právě hrající hudbu a vlastní texty. Zprávy můžeš poslat přímo nebo přeložené.",
                 "save_failed": "Nastavení Chatboxu se nepodařilo uložit.",

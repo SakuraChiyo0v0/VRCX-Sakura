@@ -61,6 +61,7 @@ mod native {
                 Ok(next) => {
                     shared.active_id.store(next.id(), Ordering::Release);
                     *current = Some(next);
+                    prepare_local_model(voice.clone());
                 }
                 Err(_) => voice.shortcut_failed(),
             }
@@ -80,7 +81,9 @@ mod native {
         let voice = app.state::<AppState>().runtime_host().voice_chatbox();
         let next = parse(&settings)?;
         if next == *current {
-            return voice.save(settings, key);
+            voice.save(settings, key)?;
+            prepare_local_model(voice);
+            return Ok(());
         }
         if let Some(next) = next {
             register(app, next)?;
@@ -97,7 +100,16 @@ mod native {
         if let Some(previous) = std::mem::replace(&mut *current, next) {
             unregister(app, previous);
         }
+        prepare_local_model(voice);
         Ok(())
+    }
+
+    fn prepare_local_model(
+        voice: std::sync::Arc<vrcx_0_runtime_host_desktop::voice_chatbox::VoiceChatbox>,
+    ) {
+        tauri::async_runtime::spawn(async move {
+            voice.prepare_local_model();
+        });
     }
 
     fn parse(settings: &VoiceSettings) -> Result<Option<Shortcut>, VoiceIssue> {

@@ -75,11 +75,20 @@ pub(crate) fn configure_macos_app_menu(app: &AppHandle, language: &str) -> tauri
         .text("mac-menu-changelog", help_i18n.changelog)
         .text("mac-menu-keyboard-shortcuts", help_i18n.keyboard_shortcuts)
         .separator()
-        .text("mac-menu-send-feedback", help_i18n.send_feedback)
-        .text("mac-menu-report-issue", help_i18n.report_issue)
+        .text("mac-menu-send-feedback", help_i18n.send_feedback);
+    let help_menu = if cfg!(feature = "sakura-build") {
+        help_menu
+    } else {
+        help_menu.text("mac-menu-report-issue", help_i18n.report_issue)
+    };
+    let help_menu = help_menu
         .separator()
-        .text("mac-menu-github", help_i18n.github)
-        .text("mac-menu-discord", help_i18n.discord);
+        .text("mac-menu-github", help_i18n.github);
+    let help_menu = if cfg!(feature = "sakura-build") {
+        help_menu
+    } else {
+        help_menu.text("mac-menu-discord", help_i18n.discord)
+    };
     #[cfg(feature = "devtools")]
     let help_menu = help_menu
         .separator()

@@ -6,6 +6,8 @@ import { PageBody, PageScaffold } from '@/components/layout/PageScaffold';
 import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
 import { cn } from '@/lib/utils';
 import { commands, type SpeedTestReport } from '@/platform/tauri/bindings';
+import { useFavoriteStore } from '@/state/favoriteStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { Button } from '@/ui/shadcn/button';
 import {
     Card,
@@ -169,11 +171,20 @@ export function SpeedTestPage() {
 
     const loadTargets = useCallback(
         async (kind: SpeedTestTargetKind) => {
+            updateTargets(kind, (slot) => ({
+                ...slot,
+                loading: true,
+                error: null
+            }));
             try {
                 const list =
                     kind === 'world'
                         ? await loadWorldSpeedTestTargets()
-                        : await loadAvatarSpeedTestTargets();
+                        : await loadAvatarSpeedTestTargets(
+                              useRuntimeStore.getState().auth
+                                  .currentUserSnapshot?.currentAvatar,
+                              useFavoriteStore.getState().favoriteAvatarIds
+                          );
                 updateTargets(kind, (slot) => ({
                     ...slot,
                     targets: list,
@@ -310,16 +321,16 @@ export function SpeedTestPage() {
     const hasResult = TARGET_KINDS.some(
         (kind) => results[kind].samples.length > 0
     );
-    const doneReports = TARGET_KINDS.map((kind) => results[kind].report).filter(
-        (report): report is SpeedTestReport =>
-            report !== null && report.bytes >= MIN_EVALUABLE_BYTES
-    );
+    const measuredRates = TARGET_KINDS.flatMap((kind) => {
+        const report = results[kind].report;
+        return report &&
+            report.bytes >= MIN_EVALUABLE_BYTES &&
+            report.averageBytesPerSecond !== null
+            ? [report.averageBytesPerSecond]
+            : [];
+    });
     const overallVerdict = evaluateSpeedTest(
-        doneReports.length > 0
-            ? Math.min(
-                  ...doneReports.map((report) => report.averageBytesPerSecond)
-              )
-            : null
+        measuredRates.length ? Math.min(...measuredRates) : null
     );
 
     function renderSlot(kind: SpeedTestTargetKind) {
@@ -361,14 +372,24 @@ export function SpeedTestPage() {
                             type="button"
                             className="ml-auto"
                             disabled={
-                                activeKind !== null || slot.targets.length < 2
+                                activeKind !== null ||
+                                slot.loading ||
+                                slot.targets.length === 1
                             }
-                            onClick={() => cycleTarget(kind)}
+                            onClick={() => {
+                                if (target) {
+                                    cycleTarget(kind);
+                                } else {
+                                    void loadTargets(kind);
+                                }
+                            }}
                             size="sm"
                             variant="outline"
                         >
                             <RefreshCwIcon />
-                            {t(`${I18N_PREFIX}.change_target`)}
+                            {target
+                                ? t(`${I18N_PREFIX}.change_target`)
+                                : t('common.actions.refresh')}
                         </Button>
                     </CardTitle>
                     <CardDescription>
@@ -384,7 +405,9 @@ export function SpeedTestPage() {
                                 ? t(`${I18N_PREFIX}.error`, {
                                       message: slot.error
                                   })
-                                : t(`${I18N_PREFIX}.no_target_hint`)}
+                                : kind === 'avatar'
+                                  ? t(`${I18N_PREFIX}.no_target_hint`)
+                                  : t('common.no_data')}
                     </CardDescription>
                 </CardHeader>
                 {target ? (
@@ -501,7 +524,7 @@ export function SpeedTestPage() {
                                 {t(`${I18N_PREFIX}.overall_title`)}
                             </span>
                             <span className="text-sm">
-                                {doneReports.length > 0
+                                {measuredRates.length > 0
                                     ? t(overallVerdict.key)
                                     : t(`${I18N_PREFIX}.overall_pending`)}
                             </span>
