@@ -207,6 +207,28 @@ describe('VoiceTranscriptionPage', () => {
         ).toBeTruthy();
     });
 
+    it('replaces the in-progress message with a recoverable local timeout', async () => {
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            listening: true,
+            phase: 'transcribing'
+        });
+        renderPage();
+        expect(
+            await screen.findAllByText('voice_tool.phase.transcribing')
+        ).toHaveLength(2);
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            issue: 'timeout'
+        });
+        const error = await screen.findByRole('alert');
+        expect(error.textContent).toBe('voice_tool.local_timeout');
+        const start = screen.getByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        expect(start.hasAttribute('disabled')).toBe(false);
+    });
+
     it('uses native speech only for explicit play and stop actions', async () => {
         const user = userEvent.setup();
         bridge.appHostTtsVoices.mockResolvedValue([

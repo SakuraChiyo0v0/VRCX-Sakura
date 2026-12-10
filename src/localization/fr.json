@@ -1,5 +1,6 @@
 {
     "voice_tool": {
+        "local_timeout": "Local speech processing timed out for this segment. Try speaking in shorter phrases.",
         "input_settings": "Input settings",
         "source_result": "Recognized speech",
         "translation_result": "Translation result",

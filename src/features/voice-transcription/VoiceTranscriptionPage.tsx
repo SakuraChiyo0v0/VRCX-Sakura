@@ -287,7 +287,18 @@ export function VoiceTranscriptionPage() {
                                     <div className="flex min-w-0 flex-col gap-2">
                                         <VoiceResult
                                             title={label('source_result')}
-                                            empty={label('waiting_for_speech')}
+                                            empty={label(
+                                                snapshot?.phase ===
+                                                    'transcribing' ||
+                                                    snapshot?.phase ===
+                                                        'preparing' ||
+                                                    snapshot?.phase ===
+                                                        'translating'
+                                                    ? 'phase.' + snapshot.phase
+                                                    : listening
+                                                      ? 'phase.listening'
+                                                      : 'waiting_for_speech'
+                                            )}
                                         >
                                             {previewVisible
                                                 ? preview.transcript
@@ -529,7 +540,10 @@ export function VoiceTranscriptionPage() {
                                         role="alert"
                                         className="text-destructive text-sm"
                                     >
-                                        {t(voiceErrorLabel(issue))}
+                                        {issue === 'timeout' &&
+                                        snapshot?.settings.provider !== 'groq'
+                                            ? label('local_timeout')
+                                            : t(voiceErrorLabel(issue))}
                                     </p>
                                 )}
                                 {setupError && (

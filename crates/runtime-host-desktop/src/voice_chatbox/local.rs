@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use sha2::{Digest, Sha256};
@@ -22,6 +22,7 @@ const MODEL_SHA256: [u8; 32] = [
     0x42, 0x2f, 0x1a, 0xe4, 0x52, 0xad, 0xe6, 0xf3, 0x0a, 0x00, 0x4d, 0x7e, 0x5c, 0x6a, 0x43, 0x19,
     0x5e, 0x44, 0x33, 0xbc, 0x37, 0x0b, 0xf2, 0x3f, 0xac, 0x9c, 0xc5, 0x91, 0xf0, 0x1a, 0x88, 0x98,
 ];
+const INFERENCE_TIMEOUT: Duration = Duration::from_secs(15);
 const MODEL_HOSTS: [&str; 2] = ["https://huggingface.co", "https://hf-mirror.com"];
 
 #[derive(Default)]
@@ -146,17 +147,48 @@ impl LocalWhisper {
             .get()
             .cloned()
             .ok_or(VoiceIssue::ModelUnavailable)?;
-        let exclusive = self.inference.clone().lock_owned().await;
-        let cancelled = CancelOnDrop(Arc::new(AtomicBool::new(false)));
-        let stop = cancelled.0.clone();
+        let started = Instant::now();
+        let audio_ms = samples.len() / 16;
+        let result = run_inference(
+            self.inference.clone(),
+            INFERENCE_TIMEOUT,
+            move |cancelled| infer(&context, &samples, language, translate, cancelled),
+        )
+        .await;
+        if matches!(result, Err(VoiceIssue::Timeout)) {
+            tracing::error!(
+                model = MODEL_NAME,
+                audio_ms,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                translate,
+                "local voice processing timed out"
+            );
+        }
+        result
+    }
+}
 
+async fn run_inference<T: Send + 'static>(
+    inference: Arc<Mutex<()>>,
+    limit: Duration,
+    work: impl FnOnce(&AtomicBool) -> Result<T, VoiceIssue> + Send + 'static,
+) -> Result<T, VoiceIssue> {
+    let cancellation = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+    let cancelled = cancellation.0.clone();
+    tokio::time::timeout(limit, async move {
+        let exclusive = inference.lock_owned().await;
         tokio::task::spawn_blocking(move || {
             let _exclusive = exclusive;
-            infer(&context, &samples, language, translate, &stop)
+            if cancelled.load(Ordering::Relaxed) {
+                return Err(VoiceIssue::Timeout);
+            }
+            work(&cancelled)
         })
         .await
         .map_err(|_| VoiceIssue::ModelUnavailable)?
-    }
+    })
+    .await
+    .map_err(|_| VoiceIssue::Timeout)?
 }
 
 fn read_cached(path: &Path) -> Option<Vec<u8>> {
@@ -207,6 +239,16 @@ unsafe extern "C" fn abort_inference(data: *mut c_void) -> bool {
     unsafe { &*data.cast::<AtomicBool>() }.load(Ordering::Relaxed)
 }
 
+fn audio_context(samples: usize, model_limit: i32) -> i32 {
+    // Whisper's encoder uses one frame per 20 ms at 16 kHz. Leave room
+    // after the speech for timestamp decoding and retain at least 10 s.
+    let frames = samples.div_ceil(320);
+    (frames + 64)
+        .next_multiple_of(32)
+        .max(512)
+        .min(model_limit as usize) as i32
+}
+
 fn infer(
     context: &WhisperContext,
     samples: &[f32],
@@ -220,6 +262,7 @@ fn infer(
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     let threads = std::thread::available_parallelism().map_or(2, |cpus| cpus.get().min(4));
     params.set_n_threads(threads as i32);
+    params.set_audio_ctx(audio_context(samples.len(), context.n_audio_ctx()));
     params.set_language(language.code());
     params.set_translate(translate);
     params.set_no_context(true);
@@ -254,6 +297,51 @@ fn infer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn inference_timeout_cancels_a_running_worker() {
+        let gate = Arc::new(Mutex::new(()));
+        let (started, worker_started) = tokio::sync::oneshot::channel();
+        let (finished, worker_finished) = tokio::sync::oneshot::channel();
+        let inference = tokio::spawn(run_inference(
+            gate.clone(),
+            Duration::from_millis(250),
+            move |cancelled| {
+                let _ = started.send(());
+                while !cancelled.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let _ = finished.send(());
+                Ok(())
+            },
+        ));
+        worker_started.await.unwrap();
+        assert!(matches!(inference.await.unwrap(), Err(VoiceIssue::Timeout)));
+        tokio::time::timeout(Duration::from_secs(2), worker_finished)
+            .await
+            .unwrap()
+            .unwrap();
+        let next = run_inference(gate, Duration::from_secs(2), |_| Ok("ready")).await;
+        assert_eq!(next.unwrap(), "ready");
+    }
+
+    #[tokio::test]
+    async fn inference_timeout_also_bounds_waiting_for_the_worker() {
+        let gate = Arc::new(Mutex::new(()));
+        let _exclusive = gate.lock().await;
+        let result = run_inference(gate.clone(), Duration::from_millis(10), |_| {
+            panic!("the previous worker still holds the lock");
+        })
+        .await;
+        assert!(matches!(result, Err::<(), _>(VoiceIssue::Timeout)));
+    }
+
+    #[test]
+    fn short_recordings_use_a_smaller_context_without_truncating_the_clip() {
+        assert_eq!(audio_context(3 * 16_000, 1_500), 512);
+        assert_eq!(audio_context(20 * 16_000, 1_500), 1_088);
+        assert_eq!(audio_context(30 * 16_000, 1_500), 1_500);
+    }
 
     #[test]
     fn decodes_the_recorders_signed_mono_pcm() {

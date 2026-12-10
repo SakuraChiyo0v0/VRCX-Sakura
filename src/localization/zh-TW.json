@@ -1,5 +1,6 @@
 {
     "voice_tool": {
+        "local_timeout": "本機語音處理逾時，未能完成這段語音。可以試著每次說短一點。",
         "input_settings": "輸入設定",
         "source_result": "辨識原文",
         "translation_result": "翻譯結果",
