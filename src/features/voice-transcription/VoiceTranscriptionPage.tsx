@@ -11,6 +11,7 @@ import {
     commands,
     type VoiceKeyUpdate,
     type VoiceLanguage,
+    type VoiceProvider,
     type VoiceSettings
 } from '@/platform/tauri/bindings';
 import {
@@ -75,7 +76,7 @@ function voiceErrorLabel(error: unknown) {
 }
 
 export function VoiceTranscriptionPage() {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const id = useId();
     const label = (key: string) => t('voice_tool.' + key);
     const [mode, setMode] = useState<Mode>('translate');
@@ -96,21 +97,33 @@ export function VoiceTranscriptionPage() {
     });
     const snapshot = state.data;
     const preview = snapshot?.preview;
+    const provider = snapshot?.settings.provider ?? 'local';
+    const useKikitan = provider === 'kikitan';
     const supported = snapshot?.supported ?? false;
     const listening = snapshot?.listening ?? false;
-    const useLocalEnglish =
-        target === localEnglish && snapshot?.settings.provider === 'local';
+    const useLocalEnglish = target === localEnglish && provider === 'local';
     const outputLanguage = target === localEnglish ? 'en' : target;
 
     const translationConfig = useQuery({
         queryKey: ['voice-tool', 'translation-config'],
         queryFn: getTranslationConfig,
-        enabled: mode === 'translate',
+        enabled: mode === 'translate' && !useKikitan,
         staleTime: 0,
         retry: false,
         refetchOnWindowFocus: true
     });
-    const translationReady = translationConfig.data?.enabled ?? false;
+    const translationReady =
+        useKikitan || (translationConfig.data?.enabled ?? false);
+    async function translate(text: string) {
+        if (useKikitan) {
+            return commands.appVoiceChatboxGoogleTranslate(
+                text,
+                outputLanguage
+            );
+        }
+        const result = await translateTextDetailed(text, outputLanguage);
+        return result.text;
+    }
     const speechText = voiceTranslationEnabled
         ? preview?.transcript
         : undefined;
@@ -118,11 +131,12 @@ export function VoiceTranscriptionPage() {
         queryKey: [
             'voice-tool',
             'speech-translation',
+            provider,
             preview?.id,
             speechText,
             outputLanguage
         ],
-        queryFn: () => translateTextDetailed(speechText ?? '', outputLanguage),
+        queryFn: () => translate(speechText ?? ''),
         enabled:
             mode === 'translate' &&
             !useLocalEnglish &&
@@ -136,10 +150,11 @@ export function VoiceTranscriptionPage() {
         queryKey: [
             'voice-tool',
             'typed-translation',
+            provider,
             manualRequest,
             outputLanguage
         ],
-        queryFn: () => translateTextDetailed(manualRequest, outputLanguage),
+        queryFn: () => translate(manualRequest),
         enabled:
             mode === 'translate' && translationReady && manualRequest !== '',
         gcTime: 0,
@@ -222,6 +237,29 @@ export function VoiceTranscriptionPage() {
         }
     }
 
+    function selectProvider(next: string) {
+        if (!snapshot || !['local', 'kikitan', 'groq'].includes(next)) return;
+        setManualRequest('');
+        setVoiceTranslationEnabled(false);
+        const locale = i18n?.language ?? 'en';
+        const preferredLanguage = locale.startsWith('zh')
+            ? 'chinese'
+            : locale.startsWith('ja')
+              ? 'japanese'
+              : 'english';
+        const sourceLanguage =
+            next === 'kikitan' &&
+            (!snapshot.settings.sourceLanguage ||
+                snapshot.settings.sourceLanguage === 'auto')
+                ? preferredLanguage
+                : snapshot.settings.sourceLanguage;
+        void save({
+            ...snapshot.settings,
+            provider: next as VoiceProvider,
+            sourceLanguage
+        });
+    }
+
     const busy = listeningAction.isPending || saveAction.isPending;
     const result =
         mode === 'translate'
@@ -230,7 +268,7 @@ export function VoiceTranscriptionPage() {
                   (snapshot?.settings.sourceLanguage === 'english'
                       ? preview?.transcript
                       : undefined))
-                : translation.data?.text
+                : translation.data
             : preview?.sendText;
     const issue = listeningAction.error ?? snapshot?.issue;
     const translationOptions = languageCodes.map((value) => ({
@@ -293,6 +331,8 @@ export function VoiceTranscriptionPage() {
                                                     snapshot?.phase ===
                                                         'preparing' ||
                                                     snapshot?.phase ===
+                                                        'connecting' ||
+                                                    snapshot?.phase ===
                                                         'translating'
                                                     ? 'phase.' + snapshot.phase
                                                     : listening
@@ -300,9 +340,10 @@ export function VoiceTranscriptionPage() {
                                                       : 'waiting_for_speech'
                                             )}
                                         >
-                                            {previewVisible
-                                                ? preview.transcript
-                                                : undefined}
+                                            {snapshot?.partial ??
+                                                (previewVisible
+                                                    ? preview.transcript
+                                                    : undefined)}
                                         </VoiceResult>
                                         {snapshot && supported && (
                                             <Field
@@ -328,16 +369,21 @@ export function VoiceTranscriptionPage() {
                                                         disabled={
                                                             listening || busy
                                                         }
-                                                        items={inputLanguages.map(
-                                                            (value) => ({
+                                                        items={inputLanguages
+                                                            .filter(
+                                                                (language) =>
+                                                                    !useKikitan ||
+                                                                    language !==
+                                                                        'auto'
+                                                            )
+                                                            .map((value) => ({
                                                                 value,
                                                                 label: t(
                                                                     scope +
                                                                         '.language.' +
                                                                         value
                                                                 )
-                                                            })
-                                                        )}
+                                                            }))}
                                                         onChange={(value) =>
                                                             void save({
                                                                 ...snapshot.settings,
@@ -470,6 +516,9 @@ export function VoiceTranscriptionPage() {
                                                     className="sm:ml-auto"
                                                     disabled={
                                                         !result ||
+                                                        Boolean(
+                                                            snapshot.partial
+                                                        ) ||
                                                         sendAction.isPending ||
                                                         preview.sent
                                                     }
@@ -516,16 +565,65 @@ export function VoiceTranscriptionPage() {
                                     )}
                                 </div>
                                 {snapshot && supported && (
-                                    <VoiceDeviceField
-                                        selected={snapshot.settings.deviceId}
-                                        disabled={busy || listening}
-                                        onChange={(deviceId) =>
-                                            void save({
-                                                ...snapshot.settings,
-                                                deviceId
-                                            })
-                                        }
-                                    />
+                                    <div className="flex flex-wrap items-start gap-3">
+                                        <VoiceDeviceField
+                                            selected={
+                                                snapshot.settings.deviceId
+                                            }
+                                            disabled={busy || listening}
+                                            onChange={(deviceId) =>
+                                                void save({
+                                                    ...snapshot.settings,
+                                                    deviceId
+                                                })
+                                            }
+                                        />
+                                        <Field
+                                            orientation="horizontal"
+                                            className="w-auto flex-wrap items-center gap-2"
+                                        >
+                                            <FieldLabel
+                                                htmlFor={id + '-provider'}
+                                            >
+                                                {t(scope + '.provider')}
+                                            </FieldLabel>
+                                            <div className="w-48 max-w-full">
+                                                <VoiceSelect
+                                                    id={id + '-provider'}
+                                                    value={provider}
+                                                    disabled={busy || listening}
+                                                    items={[
+                                                        {
+                                                            value: 'local',
+                                                            label: t(
+                                                                scope +
+                                                                    '.provider_local'
+                                                            )
+                                                        },
+                                                        {
+                                                            value: 'kikitan',
+                                                            label: label(
+                                                                'provider_kikitan'
+                                                            )
+                                                        },
+                                                        {
+                                                            value: 'groq',
+                                                            label: t(
+                                                                scope +
+                                                                    '.provider_groq'
+                                                            )
+                                                        }
+                                                    ]}
+                                                    onChange={selectProvider}
+                                                />
+                                            </div>
+                                        </Field>
+                                    </div>
+                                )}
+                                {useKikitan && (
+                                    <p className="text-muted-foreground text-xs">
+                                        {label('kikitan_notice')}
+                                    </p>
                                 )}
                                 {snapshot?.phase === 'preparing' && (
                                     <Progress
@@ -541,7 +639,7 @@ export function VoiceTranscriptionPage() {
                                         className="text-destructive text-sm"
                                     >
                                         {issue === 'timeout' &&
-                                        snapshot?.settings.provider !== 'groq'
+                                        provider === 'local'
                                             ? label('local_timeout')
                                             : t(voiceErrorLabel(issue))}
                                     </p>
@@ -645,9 +743,11 @@ export function VoiceTranscriptionPage() {
                                             {label('translate_text')}
                                         </Button>
                                         <p className="text-muted-foreground text-xs">
-                                            {translationReady
-                                                ? label('text_usage')
-                                                : label('translation_setup')}
+                                            {useKikitan
+                                                ? label('google_usage')
+                                                : translationReady
+                                                  ? label('text_usage')
+                                                  : label('translation_setup')}
                                         </p>
                                         {typedTranslation.isFetching && (
                                             <p
@@ -667,7 +767,7 @@ export function VoiceTranscriptionPage() {
                                         )}
                                         {typedTranslation.data && (
                                             <p className="bg-muted/40 rounded-lg px-3 py-2 text-sm break-words whitespace-pre-wrap">
-                                                {typedTranslation.data.text}
+                                                {typedTranslation.data}
                                             </p>
                                         )}
                                     </SettingsCard>

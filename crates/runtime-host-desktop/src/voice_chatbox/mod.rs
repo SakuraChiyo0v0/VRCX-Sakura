@@ -1,6 +1,8 @@
 #[cfg(any(test, all(windows, feature = "voice-chatbox")))]
 mod audio;
 #[cfg(all(windows, feature = "voice-chatbox"))]
+mod kikitan;
+#[cfg(all(windows, feature = "voice-chatbox"))]
 mod local;
 #[cfg(all(windows, feature = "voice-chatbox"))]
 mod provider;
@@ -60,6 +62,7 @@ pub enum VoiceProvider {
     #[default]
     Local,
     Groq,
+    Kikitan,
 }
 
 #[derive(Clone, Serialize, Deserialize, Type)]
@@ -160,6 +163,7 @@ pub enum VoicePhase {
     #[default]
     Idle,
     Preparing,
+    Connecting,
     Listening,
     Transcribing,
     Translating,
@@ -201,6 +205,7 @@ pub struct VoiceSnapshot {
     pub model_download_progress: Option<u8>,
     pub issue: Option<VoiceIssue>,
     pub preview: Option<VoicePreview>,
+    pub partial: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -242,6 +247,7 @@ struct State {
     stop_recording: Option<mpsc::Sender<()>>,
     job: Option<tokio::task::AbortHandle>,
     preview: Option<(VoicePreview, VoiceContext)>,
+    partial: Option<String>,
 }
 
 impl State {
@@ -256,6 +262,7 @@ impl State {
         }
         self.phase = VoicePhase::Idle;
         self.preview = None;
+        self.partial = None;
         self.issue = None;
     }
 }
@@ -322,6 +329,7 @@ impl VoiceChatbox {
             model_download_progress,
             issue: state.issue,
             preview: state.preview.as_ref().map(|(preview, _)| preview.clone()),
+            partial: state.partial.clone(),
         }
     }
 
@@ -467,7 +475,10 @@ impl VoiceChatbox {
 
         let mut settings = state.stored.settings.clone();
         settings.translate = matches!(mode, VoiceListeningMode::OfflineEnglish);
-        if settings.translate && settings.provider != VoiceProvider::Local {
+        if (settings.translate && settings.provider != VoiceProvider::Local)
+            || (settings.provider == VoiceProvider::Kikitan
+                && settings.source_language == VoiceLanguage::Auto)
+        {
             return Err(VoiceIssue::InvalidSettings);
         }
         settings.auto_send &= matches!(mode, VoiceListeningMode::Transcription);
@@ -485,7 +496,9 @@ impl VoiceChatbox {
         };
         state.cancel();
         state.listening = true;
-        state.phase = if settings.provider == VoiceProvider::Local && !self.local.is_ready() {
+        state.phase = if settings.provider == VoiceProvider::Kikitan {
+            VoicePhase::Connecting
+        } else if settings.provider == VoiceProvider::Local && !self.local.is_ready() {
             VoicePhase::Preparing
         } else {
             VoicePhase::Listening
@@ -496,6 +509,15 @@ impl VoiceChatbox {
         let runtime = self.clone();
         state.job = Some(
             tokio::spawn(async move {
+                if settings.provider == VoiceProvider::Kikitan {
+                    if let Err(issue) = kikitan::listen(&runtime, id, settings, end).await {
+                        if issue != VoiceIssue::ContextChanged {
+                            tracing::error!(?issue, "Kikitan streaming session stopped");
+                        }
+                        runtime.fail(id, issue);
+                    }
+                    return;
+                }
                 if settings.provider == VoiceProvider::Local && !runtime.local.is_ready() {
                     let result = match runtime.path.parent() {
                         Some(parent) => {
@@ -615,7 +637,37 @@ impl VoiceChatbox {
             }
             state.listening = false;
             state.phase = VoicePhase::Idle;
+            state.partial = None;
             state.issue = Some(issue);
+        }
+    }
+
+    pub async fn translate_kikitan_text(
+        &self,
+        text: &str,
+        target: &str,
+    ) -> Result<String, VoiceIssue> {
+        if self.lock().stored.settings.provider != VoiceProvider::Kikitan {
+            return Err(VoiceIssue::InvalidSettings);
+        }
+        let mut client = reqwest::Client::builder()
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10));
+        if let Some(proxy) = (self.model_proxy)() {
+            client = client.proxy(
+                reqwest::Proxy::all(vrcx_0_core::proxy::with_remote_dns(&proxy).as_ref())
+                    .map_err(|_| VoiceIssue::NetworkUnavailable)?,
+            );
+        }
+        let client = client.build().map_err(|_| VoiceIssue::NetworkUnavailable)?;
+        kikitan::google_translate(&client, text, target).await
+    }
+
+    fn set_partial(&self, id: u32, partial: Option<String>) {
+        let mut state = self.lock();
+        if state.id == id {
+            state.partial = partial;
         }
     }
 
@@ -644,6 +696,7 @@ impl VoiceChatbox {
         if state.id != id {
             return;
         }
+        state.partial = None;
         let resting_phase = if state.listening {
             VoicePhase::Listening
         } else {

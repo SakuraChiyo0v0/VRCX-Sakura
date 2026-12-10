@@ -70,3 +70,23 @@ pub fn app__voice_chatbox_send(
         .voice_chatbox()
         .send_preview(id, translation.as_deref())
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__voice_chatbox_google_translate(
+    state: State<'_, AppState>,
+    text: String,
+    target: String,
+) -> Result<String, VoiceIssue> {
+    #[cfg(all(windows, feature = "sakura-build"))]
+    return state
+        .runtime_host()
+        .voice_chatbox()
+        .translate_kikitan_text(&text, &target)
+        .await;
+    #[cfg(not(all(windows, feature = "sakura-build")))]
+    {
+        let _ = (state, text, target);
+        Err(VoiceIssue::Unsupported)
+    }
+}

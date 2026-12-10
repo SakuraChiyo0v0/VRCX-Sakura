@@ -1,6 +1,6 @@
 {
     "productName": "VRCX-Sakura",
-    "version": "2.36.0-sakura.10",
+    "version": "2.36.0-sakura.11",
     "mainBinaryName": "vrcx-sakura",
     "identifier": "com.sakurachiyo.vrcx-sakura",
     "app": {
@@ -24,6 +24,9 @@
     },
     "bundle": {
         "createUpdaterArtifacts": false,
+        "resources": {
+            "resources/kikitan-bridge/": "voice/"
+        },
         "windows": {
             "certificateThumbprint": null,
             "timestampUrl": null

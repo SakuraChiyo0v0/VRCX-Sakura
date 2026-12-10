@@ -6,6 +6,9 @@ dist/
 # Tauri / Rust
 target/
 src-tauri/gen/
+/src-tauri/resources/kikitan-bridge/
+/scripts/kikitan-bridge/bin/
+/scripts/kikitan-bridge/obj/
 docs/
 src-tauri/resources/licenses/THIRD_PARTY_NOTICES.txt
 

@@ -11,8 +11,6 @@ import { Field, FieldGroup, FieldLabel } from '@/ui/shadcn/field';
 import { Input } from '@/ui/shadcn/input';
 import { Switch } from '@/ui/shadcn/switch';
 
-import { VoiceSelect } from './VoiceSelect';
-
 const scope = 'view.tools.chatbox.voice';
 
 export function VoiceInputSettings({
@@ -39,25 +37,6 @@ export function VoiceInputSettings({
 
     return (
         <FieldGroup className="gap-3">
-            <Field className="gap-1.5">
-                <FieldLabel htmlFor={id + '-provider'}>
-                    {label('provider')}
-                </FieldLabel>
-                <VoiceSelect
-                    id={id + '-provider'}
-                    value={settings.provider ?? 'local'}
-                    disabled={disabled}
-                    items={['local', 'groq'].map((value) => ({
-                        value,
-                        label: label('provider_' + value)
-                    }))}
-                    onChange={(provider) =>
-                        commit({
-                            provider: provider === 'groq' ? 'groq' : 'local'
-                        })
-                    }
-                />
-            </Field>
             {settings.provider === 'groq' && (
                 <div className="grid gap-3 sm:grid-cols-2">
                     <Field className="gap-1.5">
@@ -151,7 +130,9 @@ export function VoiceInputSettings({
             <p className="text-muted-foreground text-xs">
                 {settings.provider === 'groq'
                     ? t('voice_tool.groq_usage')
-                    : label('local_usage')}
+                    : settings.provider === 'kikitan'
+                      ? t('voice_tool.google_usage')
+                      : label('local_usage')}
             </p>
         </FieldGroup>
     );

@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "provider_kikitan": "Kikitan 串流辨識",
+        "kikitan_notice": "監聽時，Kikitan 會將麥克風音訊傳送至 Bing。翻譯模式下，辨識原文和手動輸入會傳送至 Google 翻譯。",
+        "google_usage": "此模式使用 Google 翻譯。開始監聽前，請選定實際說話語言。",
         "local_timeout": "本機語音處理逾時，未能完成這段語音。可以試著每次說短一點。",
         "input_settings": "輸入設定",
         "source_result": "辨識原文",
@@ -37,6 +40,7 @@
         "groq_usage": "選擇 Groq 後，每段語音會傳送給 Groq 進行轉寫。",
         "loading": "正在讀取語音設定…",
         "phase": {
+            "connecting": "正在連線至 Kikitan 語音服務…",
             "idle": "已停止監聽",
             "listening": "正在監聽語音…",
             "preparing": "正在準備語音模型…",

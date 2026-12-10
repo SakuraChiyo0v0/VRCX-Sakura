@@ -7,7 +7,7 @@ description = "Desktop runtime composition"
 
 [features]
 default = []
-voice-chatbox = ["dep:cpal", "dep:reqwest", "dep:whisper-rs"]
+voice-chatbox = ["dep:cpal", "dep:reqwest", "dep:whisper-rs", "tokio/process"]
 steamvr-overlay = ["vrcx-0-overlay-runtime/steamvr-overlay"]
 openxr-overlay = ["vrcx-0-overlay-runtime/openxr-overlay"]
 test-utils = [

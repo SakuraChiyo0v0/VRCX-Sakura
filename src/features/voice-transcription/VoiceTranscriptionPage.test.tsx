@@ -19,6 +19,7 @@ const { bridge, translate, translationConfig } = vi.hoisted(() => ({
         appVoiceChatboxStart: vi.fn(),
         appVoiceChatboxStop: vi.fn(),
         appVoiceChatboxSend: vi.fn(),
+        appVoiceChatboxGoogleTranslate: vi.fn(),
         appHostTtsVoices: vi.fn(),
         appHostTtsSpeak: vi.fn()
     },
@@ -52,7 +53,8 @@ const idle: VoiceSnapshot = {
     hasApiKey: false,
     modelDownloadProgress: null,
     issue: null,
-    preview: null
+    preview: null,
+    partial: null
 };
 
 function renderPage() {
@@ -227,6 +229,66 @@ describe('VoiceTranscriptionPage', () => {
             name: 'voice_tool.start_listening'
         });
         expect(start.hasAttribute('disabled')).toBe(false);
+    });
+
+    it('shows partial Kikitan results and uses Google for finalized and typed text', async () => {
+        const user = userEvent.setup();
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            settings: {
+                ...idle.settings,
+                provider: 'kikitan',
+                sourceLanguage: 'chinese'
+            }
+        });
+        bridge.appVoiceChatboxGoogleTranslate.mockResolvedValue('hello');
+        renderPage();
+        await screen.findByText('voice_tool.kikitan_notice');
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.manual_input' })
+        );
+        await user.type(
+            await screen.findByRole('textbox', {
+                name: 'voice_tool.manual_text'
+            }),
+            '你好'
+        );
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.translate_text' })
+        );
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxGoogleTranslate).toHaveBeenCalledWith(
+                '你好',
+                'en'
+            )
+        );
+        bridge.appVoiceChatboxStart.mockImplementation(async () =>
+            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+                ...idle,
+                settings: {
+                    ...idle.settings,
+                    provider: 'kikitan',
+                    sourceLanguage: 'chinese'
+                },
+                listening: true,
+                phase: 'listening',
+                partial: '还在说'
+            })
+        );
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.start_listening' })
+        );
+        const clientUpdate = screen.findByText('还在说');
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith(
+                'translation'
+            )
+        );
+        await clientUpdate;
+        expect(bridge.appVoiceChatboxGoogleTranslate).not.toHaveBeenCalledWith(
+            '还在说',
+            'en'
+        );
     });
 
     it('uses native speech only for explicit play and stop actions', async () => {

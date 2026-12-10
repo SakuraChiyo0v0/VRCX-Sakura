@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "provider_kikitan": "Kikitan streaming",
+        "kikitan_notice": "Kikitan sends microphone audio to Bing while you listen. In Translation mode, recognized text and manual text are sent to Google Translate.",
+        "google_usage": "Translation uses Google Translate. Select the language you speak before starting the microphone.",
         "local_timeout": "Local speech processing timed out for this segment. Try speaking in shorter phrases.",
         "input_settings": "Input settings",
         "source_result": "Recognized speech",
@@ -37,6 +40,7 @@
         "groq_usage": "When Groq is selected, it receives each speech segment for transcription.",
         "loading": "Reading voice settings…",
         "phase": {
+            "connecting": "Connecting to Kikitan speech…",
             "idle": "Listening stopped",
             "listening": "Listening for speech…",
             "preparing": "Preparing the speech model…",

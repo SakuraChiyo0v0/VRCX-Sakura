@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "provider_kikitan": "Kikitan 流式识别",
+        "kikitan_notice": "监听时，Kikitan 会把麦克风音频发送给 Bing。翻译模式下，识别原文和手动输入会发送给 Google 翻译。",
+        "google_usage": "本模式使用 Google 翻译。开始监听前，请选定实际说话语言。",
         "local_timeout": "本地语音处理超时，该段未能完成。可以试着每次说短一点。",
         "input_settings": "输入设置",
         "source_result": "识别原文",
@@ -37,6 +40,7 @@
         "groq_usage": "选择 Groq 后，每段语音会发送到 Groq 进行转写。",
         "loading": "正在读取语音设置…",
         "phase": {
+            "connecting": "正在连接 Kikitan 语音服务…",
             "idle": "已停止监听",
             "listening": "正在监听语音…",
             "preparing": "正在准备语音模型…",

@@ -156,6 +156,11 @@ export const commands = {
     appVoiceChatboxStop: () => __TAURI_INVOKE<void>('app__voice_chatbox_stop'),
     appVoiceChatboxSend: (id: number, translation: string | null) =>
         __TAURI_INVOKE<null>('app__voice_chatbox_send', { id, translation }),
+    appVoiceChatboxGoogleTranslate: (text: string, target: string) =>
+        __TAURI_INVOKE<string>('app__voice_chatbox_google_translate', {
+            text,
+            target
+        }),
     appHeartRateStatusGet: () =>
         __TAURI_INVOKE<HeartRateStatus>('app__heart_rate_status_get'),
     appHeartRateConnectedSet: (connected: boolean) =>
@@ -8517,6 +8522,7 @@ export type VoiceListeningMode =
 export type VoicePhase =
     | 'idle'
     | 'preparing'
+    | 'connecting'
     | 'listening'
     | 'transcribing'
     | 'translating'
@@ -8530,7 +8536,7 @@ export type VoicePreview = {
     sent: boolean;
 };
 
-export type VoiceProvider = 'local' | 'groq';
+export type VoiceProvider = 'local' | 'groq' | 'kikitan';
 
 export type VoiceSettings = {
     provider?: VoiceProvider;
@@ -8552,6 +8558,7 @@ export type VoiceSnapshot = {
     modelDownloadProgress: number | null;
     issue: VoiceIssue | null;
     preview: VoicePreview | null;
+    partial: string | null;
 };
 
 export type VrOverlayRuntimeSnapshot = {

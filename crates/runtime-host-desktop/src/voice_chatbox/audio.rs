@@ -27,6 +27,11 @@ pub(super) fn encode_wav(samples: &[f32], rate: u32) -> Result<Vec<u8>, VoiceIss
     wav.extend(b"data");
     wav.extend(data_len.to_le_bytes());
 
+    append_pcm(&mut wav, samples, rate, output_len);
+    Ok(wav)
+}
+
+fn append_pcm(output: &mut Vec<u8>, samples: &[f32], rate: u32, output_len: usize) {
     let ratio = f64::from(rate) / f64::from(OUTPUT_HZ);
     for index in 0..output_len {
         let sample = if rate == OUTPUT_HZ {
@@ -34,9 +39,8 @@ pub(super) fn encode_wav(samples: &[f32], rate: u32) -> Result<Vec<u8>, VoiceIss
         } else {
             resample(samples, index as f64 * ratio, (0.92 / ratio).min(1.0))
         };
-        wav.extend(((sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes());
+        output.extend(((sample.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16).to_le_bytes());
     }
-    Ok(wav)
 }
 
 fn resample(samples: &[f32], position: f64, cutoff: f64) -> f32 {
@@ -147,7 +151,7 @@ pub(super) mod native {
     use cpal::{DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedStreamConfig};
     use tokio::sync::mpsc::{error::TrySendError, Sender};
 
-    use super::{encode_wav, SpeechSegmenter, VoiceIssue, FRAME_MS};
+    use super::{append_pcm, encode_wav, SpeechSegmenter, VoiceIssue, FRAME_MS, OUTPUT_HZ};
     use crate::voice_chatbox::{VoiceContext, VoiceDevice};
 
     pub(in crate::voice_chatbox) type Utterance = (Vec<u8>, VoiceContext, Instant);
@@ -181,11 +185,58 @@ pub(super) mod native {
         }
     }
 
+    pub(in crate::voice_chatbox) fn record_stream(
+        device: Option<String>,
+        end: mpsc::Receiver<()>,
+        output: Sender<Result<Vec<u8>, VoiceIssue>>,
+    ) {
+        let result = capture_frames(device, end, |frame, rate| {
+            let output_samples = OUTPUT_HZ as usize * FRAME_MS / 1000;
+            let mut pcm = Vec::with_capacity(output_samples * 2);
+            append_pcm(&mut pcm, frame, rate, output_samples);
+            send_frame(&output, pcm)
+        });
+        if let Err(issue) = result {
+            let _ = output.blocking_send(Err(issue));
+        }
+    }
+
+    fn send_frame<T>(output: &Sender<Result<T, VoiceIssue>>, frame: T) -> Result<bool, VoiceIssue> {
+        match output.try_send(Ok(frame)) {
+            Ok(()) => Ok(true),
+            Err(TrySendError::Closed(_)) => Ok(false),
+            Err(TrySendError::Full(_)) => Err(VoiceIssue::ProcessingOverload),
+        }
+    }
+
     fn capture(
         device: Option<String>,
         end: mpsc::Receiver<()>,
         output: &Sender<Result<Utterance, VoiceIssue>>,
         context: impl Fn() -> VoiceContext,
+    ) -> Result<(), VoiceIssue> {
+        let mut speech = None;
+        let mut clip_context = None;
+        capture_frames(device, end, |frame, rate| {
+            let speech = speech.get_or_insert_with(|| SpeechSegmenter::new(frame.len()));
+            let was_active = speech.is_active();
+            let clip = speech.push(frame);
+            if !was_active && speech.is_active() {
+                clip_context = Some(context());
+            }
+            if let Some(clip) = clip {
+                if let (Some(ctx), Ok(wav)) = (clip_context.take(), encode_wav(&clip, rate)) {
+                    return send_frame(output, (wav, ctx, Instant::now()));
+                }
+            }
+            Ok(true)
+        })
+    }
+
+    fn capture_frames(
+        device: Option<String>,
+        end: mpsc::Receiver<()>,
+        mut on_frame: impl FnMut(&[f32], u32) -> Result<bool, VoiceIssue>,
     ) -> Result<(), VoiceIssue> {
         if !matches!(end.try_recv(), Err(mpsc::TryRecvError::Empty)) {
             return Ok(());
@@ -212,9 +263,7 @@ pub(super) mod native {
         }
         stream.play().map_err(|error| input_issue(error.kind()))?;
         let frame_size = rate as usize * FRAME_MS / 1000;
-        let mut speech = SpeechSegmenter::new(frame_size);
         let mut pending = Vec::with_capacity(limit + frame_size);
-        let mut clip_context = None;
         while matches!(
             end.recv_timeout(Duration::from_millis(20)),
             Err(mpsc::RecvTimeoutError::Timeout)
@@ -229,21 +278,8 @@ pub(super) mod native {
             pending.append(&mut *buffer.lock().unwrap_or_else(|error| error.into_inner()));
             let complete_length = pending.len() / frame_size * frame_size;
             for frame in pending[..complete_length].chunks_exact(frame_size) {
-                let was_active = speech.is_active();
-                let clip = speech.push(frame);
-                if !was_active && speech.is_active() {
-                    clip_context = Some(context());
-                }
-                if let Some(clip) = clip {
-                    if let (Some(ctx), Ok(wav)) = (clip_context.take(), encode_wav(&clip, rate)) {
-                        match output.try_send(Ok((wav, ctx, Instant::now()))) {
-                            Ok(()) => {}
-                            Err(TrySendError::Closed(_)) => return Ok(()),
-                            Err(TrySendError::Full(_)) => {
-                                return Err(VoiceIssue::ProcessingOverload)
-                            }
-                        }
-                    }
+                if !on_frame(frame, rate)? {
+                    return Ok(());
                 }
             }
             pending.drain(..complete_length);
