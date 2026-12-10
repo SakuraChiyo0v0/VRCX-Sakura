@@ -49,7 +49,8 @@ const toolRouteMap = {
     chatbox: '/tools/chatbox',
     'group-moderation': '/tools/group-moderation',
     'my-groups': '/tools/my-groups',
-    'speed-test': '/tools/speed-test'
+    'speed-test': '/tools/speed-test',
+    'voice-transcription': '/tools/voice-transcription'
 } satisfies Record<ToolRouteName, string>;
 
 const toolDialogHostMap: Record<ToolDialogKey, ToolDialogHostKey> = {

@@ -42,6 +42,11 @@ jobs:
                       echo "Sakura $version is older than $latest." >&2
                       exit 1
                   fi
+                  notes=$(git show -s --format=%b "$GITHUB_SHA")
+                  if [[ -z "${notes//[[:space:]]/}" ]]; then
+                      echo "A Sakura version commit must include user-facing release notes in its body." >&2
+                      exit 1
+                  fi
                   echo "version=$version" >> "$GITHUB_OUTPUT"
 
     package:
@@ -167,8 +172,10 @@ jobs:
                       jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$existing"
                       gh release upload "$tag" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
                   else
+                      notes=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.message | tail -n +3)
+                      printf '%s\n' "$notes" > release-notes.md
                       gh release create "$tag" release-assets/* \
                           --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-                          --title "VRCX-Sakura $SAKURA_VERSION" --generate-notes --draft
+                          --title "VRCX-Sakura $SAKURA_VERSION" --notes-file release-notes.md --generate-notes --draft
                   fi
                   gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

@@ -1,4 +1,39 @@
 {
+    "voice_tool": {
+        "title": "Voice & translation",
+        "description": "Transcribe speech, translate text, or read it aloud.",
+        "modes": "Voice tool mode",
+        "transcribe": "Transcription",
+        "translate": "Translation",
+        "tts": "Text to speech",
+        "start_listening": "Start listening",
+        "stop_listening": "Stop listening",
+        "offline_english": "English (offline speech translation)",
+        "manual_text": "Text to translate",
+        "translate_text": "Translate text",
+        "translation_setup": "For typed text and additional languages, enable a translation provider under Settings → Integrations → Translation API.",
+        "text_usage": "Your chosen translation provider receives the text to translate.",
+        "translation_failed": "Translation failed. Check your translation provider configuration and connection.",
+        "translating": "Translating…",
+        "tts_voice": "System voice",
+        "default_voice": "System default",
+        "tts_text": "Text to read aloud",
+        "play": "Play",
+        "stop_playback": "Stop playback",
+        "tts_failed": "Could not use the system speech service.",
+        "no_voices": "No system voices are available. Install a voice in your system language settings.",
+        "save_key": "Save key",
+        "groq_usage": "When Groq is selected, it receives each speech segment for transcription.",
+        "loading": "Reading voice settings…",
+        "phase": {
+            "idle": "Listening stopped",
+            "listening": "Listening for speech…",
+            "preparing": "Preparing the speech model…",
+            "transcribing": "Transcribing…",
+            "translating": "Translating locally…",
+            "preview": "Preview ready"
+        }
+    },
     "empty_state": {
         "dashboard_title": "Crea tu panel",
         "dashboard_description": "Añade las vistas que consultas más a menudo para tenerlas listas en un solo lugar.",
@@ -2989,9 +3024,6 @@
                     "provider_groq": "Nube de Groq",
                     "translate_english": "Traducir al inglés",
                     "local_usage": "La primera vez, Sakura descarga el modelo de voz. Después, la transcripción funciona sin conexión y las grabaciones se quedan en el dispositivo.",
-                    "phase": {
-                        "preparing": "Preparando el modelo de voz…"
-                    },
                     "issue": {
                         "model_download_failed": "No se pudo descargar el modelo de voz. Revisa la red o el proxy y vuelve a intentarlo.",
                         "model_unavailable": "No se pudo abrir el modelo de voz local. Vuelve a intentarlo."

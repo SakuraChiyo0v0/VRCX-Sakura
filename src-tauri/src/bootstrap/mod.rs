@@ -8,7 +8,6 @@ mod setup;
 mod shared;
 pub(crate) mod sidebar_auto_hide;
 pub(crate) mod tray_shortcut;
-pub(crate) mod voice_shortcut;
 mod webview_crash;
 mod window;
 

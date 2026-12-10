@@ -47,7 +47,8 @@ export type ToolRouteName =
     | 'chatbox'
     | 'group-moderation'
     | 'my-groups'
-    | 'speed-test';
+    | 'speed-test'
+    | 'voice-transcription';
 
 type ToolAction =
     | {
@@ -492,6 +493,16 @@ const toolDefinitions: ToolDefinition[] = [
         descriptionKey: 'view.tools.other.speed_test_description',
         navEligible: true,
         action: { type: 'route', routeName: 'speed-test' }
+    },
+    {
+        key: 'voice-transcription',
+        category: 'other',
+        iconKey: 'mic',
+        navIcon: 'lucide:Mic',
+        titleKey: 'voice_tool.title',
+        descriptionKey: 'voice_tool.description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'voice-transcription' }
     }
 ];
 

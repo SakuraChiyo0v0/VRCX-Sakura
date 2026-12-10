@@ -51,7 +51,8 @@ export const TELEMETRY_TOOL_KEYS = [
     'edit-invite-message',
     'moderation-reports',
     'purchase-history',
-    'speed-test'
+    'speed-test',
+    'voice-transcription'
 ] as const;
 
 export type TelemetryPageRouteKey = (typeof TELEMETRY_ROUTE_KEYS)[number];

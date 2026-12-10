@@ -18,9 +18,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use vrcx_0_application_game::chatbox::ChatboxSendOutcome;
-#[cfg(any(test, all(windows, feature = "voice-chatbox")))]
 use vrcx_0_osc::fit_chatbox_text;
-use vrcx_0_outbound_adapters::{open_device_secret, seal_device_secret};
+#[cfg(all(windows, feature = "voice-chatbox"))]
+use vrcx_0_outbound_adapters::open_device_secret;
+use vrcx_0_outbound_adapters::seal_device_secret;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -64,11 +65,9 @@ pub enum VoiceProvider {
 #[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct VoiceSettings {
-    pub enabled: bool,
     pub provider: VoiceProvider,
     pub auto_send: bool,
     pub translate: bool,
-    pub shortcut: String,
     pub device_id: Option<String>,
     pub source_language: VoiceLanguage,
     pub target_language: VoiceLanguage,
@@ -79,11 +78,9 @@ pub struct VoiceSettings {
 impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             provider: VoiceProvider::Local,
             auto_send: false,
             translate: false,
-            shortcut: "Ctrl+Shift+F9".into(),
             device_id: None,
             source_language: VoiceLanguage::Auto,
             target_language: VoiceLanguage::English,
@@ -115,8 +112,8 @@ pub enum VoiceIssue {
     Unsupported,
     #[error("microphone is unavailable")]
     DeviceUnavailable,
-    #[error("recording limit reached")]
-    RecordingLimit,
+    #[error("voice processing cannot keep up with the input")]
+    ProcessingOverload,
     #[error("no speech to transcribe")]
     NoSpeech,
     #[error("Groq API key required")]
@@ -143,8 +140,6 @@ pub enum VoiceIssue {
     Storage,
     #[error("invalid voice settings")]
     InvalidSettings,
-    #[error("voice shortcut is already used or unavailable")]
-    ShortcutUnavailable,
     #[error("VRChat session changed")]
     ContextChanged,
     #[error("Chatbox did not send the message")]
@@ -157,10 +152,18 @@ pub enum VoicePhase {
     #[default]
     Idle,
     Preparing,
-    Recording,
+    Listening,
     Transcribing,
     Translating,
     Preview,
+}
+
+#[derive(Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceListeningMode {
+    Transcription,
+    Translation,
+    OfflineEnglish,
 }
 
 #[derive(Serialize, Type)]
@@ -183,6 +186,7 @@ pub struct VoicePreview {
 #[serde(rename_all = "camelCase")]
 pub struct VoiceSnapshot {
     pub supported: bool,
+    pub listening: bool,
     pub phase: VoicePhase,
     pub settings: VoiceSettings,
     pub has_api_key: bool,
@@ -224,9 +228,10 @@ struct State {
     issue: Option<VoiceIssue>,
     phase: VoicePhase,
     id: u32,
-    #[cfg(all(windows, feature = "voice-chatbox"))]
-    pressed: bool,
-    stop_recording: Option<mpsc::Sender<bool>>,
+    listening: bool,
+    #[cfg(any(test, all(windows, feature = "voice-chatbox")))]
+    preview_id: u32,
+    stop_recording: Option<mpsc::Sender<()>>,
     job: Option<tokio::task::AbortHandle>,
     preview: Option<(VoicePreview, VoiceContext)>,
 }
@@ -234,8 +239,9 @@ struct State {
 impl State {
     fn cancel(&mut self) {
         self.id = self.id.wrapping_add(1);
+        self.listening = false;
         if let Some(stop) = self.stop_recording.take() {
-            let _ = stop.send(false);
+            let _ = stop.send(());
         }
         if let Some(job) = self.job.take() {
             job.abort();
@@ -301,6 +307,7 @@ impl VoiceChatbox {
         let model_download_progress = None;
         VoiceSnapshot {
             supported: Self::supported(),
+            listening: state.listening,
             phase: state.phase,
             settings: state.stored.settings.clone(),
             has_api_key: state.stored.api_key.is_some(),
@@ -318,15 +325,12 @@ impl VoiceChatbox {
             return Err(VoiceIssue::Storage);
         }
         normalize_local_settings(&mut settings);
-        settings.shortcut = settings.shortcut.trim().to_owned();
         settings.speech_model = settings.speech_model.trim().to_owned();
         settings.translation_model = settings.translation_model.trim().to_owned();
-        if settings.shortcut.is_empty()
-            || settings.shortcut.len() > 64
-            || settings
-                .device_id
-                .as_ref()
-                .is_some_and(|id| id.is_empty() || id.len() > 2048 || id.contains('\0'))
+        if settings
+            .device_id
+            .as_ref()
+            .is_some_and(|id| id.is_empty() || id.len() > 2048 || id.contains('\0'))
             || (settings.provider == VoiceProvider::Groq
                 && (!valid_model(&settings.speech_model)
                     || !valid_model(&settings.translation_model)))
@@ -335,6 +339,9 @@ impl VoiceChatbox {
             return Err(VoiceIssue::InvalidSettings);
         }
         let mut state = self.lock();
+        if state.listening {
+            return Err(VoiceIssue::InvalidSettings);
+        }
         let api_key = match key {
             VoiceKeyUpdate::Keep => state.stored.api_key.clone(),
             VoiceKeyUpdate::Replace(key) => {
@@ -349,12 +356,6 @@ impl VoiceChatbox {
             }
             VoiceKeyUpdate::Remove => None,
         };
-        if settings.enabled
-            && settings.provider == VoiceProvider::Groq
-            && api_key.as_deref().and_then(open_device_secret).is_none()
-        {
-            return Err(VoiceIssue::MissingKey);
-        }
         let next = StoredSettings { settings, api_key };
         let data = serde_json::to_vec(&next).map_err(|_| VoiceIssue::Storage)?;
         let folder = self.path.parent().ok_or(VoiceIssue::Storage)?;
@@ -363,16 +364,7 @@ impl VoiceChatbox {
             .and_then(|_| temp.as_file().sync_all())
             .map_err(|_| VoiceIssue::Storage)?;
         temp.persist(&self.path).map_err(|_| VoiceIssue::Storage)?;
-        #[cfg(all(windows, feature = "voice-chatbox"))]
-        if state.stored.settings.shortcut != next.settings.shortcut || !next.settings.enabled {
-            state.pressed = false;
-        }
-        let keep_preparing = state.phase == VoicePhase::Preparing
-            && next.settings.enabled
-            && next.settings.provider == VoiceProvider::Local;
-        if !keep_preparing {
-            state.cancel();
-        }
+        state.issue = None;
         state.stored = next;
         Ok(())
     }
@@ -384,10 +376,13 @@ impl VoiceChatbox {
         Err(VoiceIssue::Unsupported)
     }
 
-    pub fn shortcut_failed(&self) {
+    pub fn stop_listening(&self) {
         let mut state = self.lock();
-        state.cancel();
-        state.issue = Some(VoiceIssue::ShortcutUnavailable);
+        if state.listening {
+            let preview = state.preview.take();
+            state.cancel();
+            state.preview = preview;
+        }
     }
 
     pub(crate) fn shutdown(&self) {
@@ -399,7 +394,7 @@ impl VoiceChatbox {
         state.cancel();
     }
 
-    pub fn send_preview(&self, id: u32) -> Result<(), VoiceIssue> {
+    pub fn send_preview(&self, id: u32, translation: Option<&str>) -> Result<(), VoiceIssue> {
         let mut state = self.lock();
         let (preview, context) = state
             .preview
@@ -415,7 +410,12 @@ impl VoiceChatbox {
         if (self.context)() != *context {
             return Err(VoiceIssue::ContextChanged);
         }
-        match (self.send_to_chatbox)(&preview.send_text) {
+        let send_text = translation.map(fit_chatbox_text);
+        let send_text = send_text.as_deref().unwrap_or(&preview.send_text);
+        if send_text.is_empty() {
+            return Err(VoiceIssue::NoSpeech);
+        }
+        match (self.send_to_chatbox)(send_text) {
             Ok(ChatboxSendOutcome::Sent { .. }) => {
                 preview.sent = true;
                 Ok(())
@@ -445,123 +445,105 @@ fn valid_model(model: &str) -> bool {
 
 #[cfg(all(windows, feature = "voice-chatbox"))]
 impl VoiceChatbox {
-    pub fn prepare_local_model(self: &Arc<Self>) {
-        self.prepare_local_model_locked(&mut self.lock());
-    }
-
-    fn prepare_local_model_locked(self: &Arc<Self>, state: &mut State) {
-        if state.closed
-            || !state.stored.settings.enabled
-            || state.stored.settings.provider != VoiceProvider::Local
-            || self.local.is_ready()
-            || state.phase == VoicePhase::Preparing
-        {
-            return;
-        }
-
-        state.cancel();
-        state.phase = VoicePhase::Preparing;
-        let id = state.id;
-        let runtime = self.clone();
-        state.job = Some(
-            tokio::spawn(async move {
-                let result = match runtime.path.parent() {
-                    Some(parent) => runtime.local.prepare(parent, (runtime.model_proxy)()).await,
-                    None => Err(VoiceIssue::Storage),
-                };
-                match result {
-                    Err(issue) => runtime.fail(id, issue),
-                    Ok(()) => {
-                        let mut state = runtime.lock();
-                        if state.id == id {
-                            state.phase = VoicePhase::Idle;
-                            state.job = None;
-                        }
-                    }
-                }
-            })
-            .abort_handle(),
-        );
-    }
-
-    pub fn shortcut(self: &Arc<Self>, pressed: bool) {
+    pub fn start_listening(self: &Arc<Self>, mode: VoiceListeningMode) -> Result<(), VoiceIssue> {
         let mut state = self.lock();
-        if !pressed {
-            state.pressed = false;
-            if let Some(stop) = state.stop_recording.take() {
-                if stop.send(true).is_ok() {
-                    state.phase = VoicePhase::Transcribing;
-                }
-            }
-            return;
+        if state.closed {
+            return Err(VoiceIssue::Unsupported);
         }
-        if state.closed || !state.stored.settings.enabled || state.pressed {
-            return;
+        if state.listening {
+            return Ok(());
         }
-        let settings = state.stored.settings.clone();
-        if settings.provider == VoiceProvider::Local
-            && (!self.local.is_ready() || state.phase == VoicePhase::Preparing)
-        {
-            state.pressed = true;
-            self.prepare_local_model_locked(&mut state);
-            return;
+        if self.load_failed {
+            return Err(VoiceIssue::Storage);
         }
-        state.pressed = true;
-        state.cancel();
+
+        let mut settings = state.stored.settings.clone();
+        settings.translate = matches!(mode, VoiceListeningMode::OfflineEnglish);
+        if settings.translate && settings.provider != VoiceProvider::Local {
+            return Err(VoiceIssue::InvalidSettings);
+        }
+        settings.auto_send &= matches!(mode, VoiceListeningMode::Transcription);
         let key = if settings.provider == VoiceProvider::Groq {
-            let Some(key) = state.stored.api_key.as_deref().and_then(open_device_secret) else {
-                state.issue = Some(VoiceIssue::MissingKey);
-                return;
-            };
-            Some(key)
+            Some(
+                state
+                    .stored
+                    .api_key
+                    .as_deref()
+                    .and_then(open_device_secret)
+                    .ok_or(VoiceIssue::MissingKey)?,
+            )
         } else {
             None
         };
-        let context = (self.context)();
+        state.cancel();
+        state.listening = true;
+        state.phase = if settings.provider == VoiceProvider::Local && !self.local.is_ready() {
+            VoicePhase::Preparing
+        } else {
+            VoicePhase::Listening
+        };
         let id = state.id;
         let (stop, end) = mpsc::channel();
-        let (ready, audio) = tokio::sync::oneshot::channel();
-        let device = settings.device_id.clone();
-        if std::thread::Builder::new()
-            .name("sakura-voice-input".into())
-            .spawn(move || audio::native::record(device, end, ready))
-            .is_err()
-        {
-            state.issue = Some(VoiceIssue::DeviceUnavailable);
-            return;
-        }
-        state.phase = VoicePhase::Recording;
         state.stop_recording = Some(stop);
         let runtime = self.clone();
         state.job = Some(
             tokio::spawn(async move {
-                let submitted = match audio.await {
-                    Ok(Ok(wav)) => wav,
-                    Ok(Err(issue)) => return runtime.fail(id, issue),
-                    Err(_) => return runtime.fail(id, VoiceIssue::DeviceUnavailable),
-                };
-                let started = Instant::now();
-                if !runtime.set_phase(id, VoicePhase::Transcribing) {
+                if settings.provider == VoiceProvider::Local && !runtime.local.is_ready() {
+                    let result = match runtime.path.parent() {
+                        Some(parent) => {
+                            runtime.local.prepare(parent, (runtime.model_proxy)()).await
+                        }
+                        None => Err(VoiceIssue::Storage),
+                    };
+                    if let Err(issue) = result {
+                        return runtime.fail(id, issue);
+                    }
+                }
+                if !runtime.set_phase(id, VoicePhase::Listening) {
                     return;
                 }
-                let (transcript, translation) = match runtime
-                    .recognize(id, &settings, key.as_deref(), submitted)
-                    .await
+                let (output, mut utterances) = tokio::sync::mpsc::channel(3);
+                let device = settings.device_id.clone();
+                let audio_runtime = runtime.clone();
+                if std::thread::Builder::new()
+                    .name("sakura-voice-input".into())
+                    .spawn(move || {
+                        audio::native::record(device, end, output, || (audio_runtime.context)())
+                    })
+                    .is_err()
                 {
-                    Ok(result) => result,
-                    Err(issue) => return runtime.fail(id, issue),
-                };
-                runtime.finish(
-                    id,
-                    context,
-                    transcript,
-                    translation,
-                    settings.auto_send,
-                    started,
-                );
+                    return runtime.fail(id, VoiceIssue::DeviceUnavailable);
+                }
+                while let Some(utterance) = utterances.recv().await {
+                    let (wav, context, started) = match utterance {
+                        Ok(utterance) => utterance,
+                        Err(issue) => return runtime.fail(id, issue),
+                    };
+                    if !runtime.set_phase(id, VoicePhase::Transcribing) {
+                        return;
+                    }
+                    match runtime.recognize(id, &settings, key.as_deref(), wav).await {
+                        Ok((transcript, translation)) => runtime.finish(
+                            id,
+                            context,
+                            transcript,
+                            translation,
+                            settings.auto_send,
+                            started,
+                        ),
+                        Err(VoiceIssue::NoSpeech) => {
+                            if !runtime.set_phase(id, VoicePhase::Listening) {
+                                return;
+                            }
+                        }
+                        Err(issue) => return runtime.fail(id, issue),
+                    }
+                }
+                runtime.fail(id, VoiceIssue::DeviceUnavailable);
             })
             .abort_handle(),
         );
+        Ok(())
     }
 
     async fn recognize(
@@ -620,7 +602,10 @@ impl VoiceChatbox {
         let mut state = self.lock();
         if state.id == id {
             state.job = None;
-            state.stop_recording = None;
+            if let Some(stop) = state.stop_recording.take() {
+                let _ = stop.send(());
+            }
+            state.listening = false;
             state.phase = VoicePhase::Idle;
             state.issue = Some(issue);
         }
@@ -651,10 +636,14 @@ impl VoiceChatbox {
         if state.id != id {
             return;
         }
-        state.job = None;
-        state.stop_recording = None;
+        let resting_phase = if state.listening {
+            VoicePhase::Listening
+        } else {
+            VoicePhase::Idle
+        };
         if (self.context)() != context {
-            state.phase = VoicePhase::Idle;
+            state.phase = resting_phase;
+            state.preview = None;
             state.issue = Some(VoiceIssue::ContextChanged);
             return;
         }
@@ -664,7 +653,7 @@ impl VoiceChatbox {
         };
         let send_text = fit_chatbox_text(translation.as_deref().unwrap_or(&transcript));
         if send_text.is_empty() {
-            state.phase = VoicePhase::Idle;
+            state.phase = resting_phase;
             state.issue = issue.or(Some(VoiceIssue::NoSpeech));
             return;
         }
@@ -686,9 +675,11 @@ impl VoiceChatbox {
                 }
             }
         }
+        let preview_id = state.preview_id;
+        state.preview_id = preview_id.wrapping_add(1);
         state.preview = Some((
             VoicePreview {
-                id,
+                id: preview_id,
                 transcript,
                 translation,
                 send_text,
@@ -697,7 +688,11 @@ impl VoiceChatbox {
             context,
         ));
         state.issue = issue;
-        state.phase = VoicePhase::Preview;
+        state.phase = if state.listening {
+            VoicePhase::Listening
+        } else {
+            VoicePhase::Preview
+        };
     }
 }
 
@@ -734,37 +729,25 @@ mod tests {
         (runtime, count, ctx)
     }
 
-    #[cfg(all(windows, feature = "voice-chatbox"))]
     #[tokio::test]
-    async fn saving_local_preferences_keeps_preparation_until_disabled() {
-        let directory = tempfile::tempdir().unwrap();
-        let (mut runtime, _, _) = mocked_runtime();
-        runtime.path = directory.path().join("voice-chatbox-settings.json");
+    async fn explicit_stop_cancels_work_and_discards_late_results() {
+        let (runtime, _, ctx) = mocked_runtime();
         let pending = tokio::spawn(std::future::pending::<()>());
+        let (stop, stopped) = mpsc::channel();
         {
             let mut state = runtime.lock();
-            state.id = 4;
+            state.listening = true;
             state.phase = VoicePhase::Preparing;
             state.job = Some(pending.abort_handle());
+            state.stop_recording = Some(stop);
         }
-        let mut settings = VoiceSettings {
-            enabled: true,
-            translate: true,
-            target_language: VoiceLanguage::Japanese,
-            ..VoiceSettings::default()
-        };
-        runtime
-            .save(settings.clone(), VoiceKeyUpdate::Keep)
-            .unwrap();
-        assert_eq!(runtime.snapshot().phase, VoicePhase::Preparing);
-        assert_eq!(runtime.lock().id, 4);
-        assert!(runtime.snapshot().settings.target_language == VoiceLanguage::English);
-        assert!(!pending.is_finished());
-
-        settings.enabled = false;
-        runtime.save(settings, VoiceKeyUpdate::Keep).unwrap();
-        assert_eq!(runtime.snapshot().phase, VoicePhase::Idle);
+        runtime.stop_listening();
+        assert_eq!(stopped.try_recv(), Ok(()));
+        assert!(!runtime.snapshot().listening);
         assert!(pending.await.unwrap_err().is_cancelled());
+        let context = ctx.lock().unwrap().clone();
+        runtime.finish(0, context, "late".into(), Ok(None), true, Instant::now());
+        assert!(runtime.snapshot().preview.is_none());
     }
 
     #[test]
@@ -789,8 +772,8 @@ mod tests {
                 .count(),
             144
         );
-        runtime.send_preview(0).unwrap();
-        runtime.send_preview(0).unwrap();
+        runtime.send_preview(0, None).unwrap();
+        runtime.send_preview(0, None).unwrap();
         assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 
@@ -806,7 +789,7 @@ mod tests {
             true,
             Instant::now(),
         );
-        runtime.send_preview(0).unwrap();
+        runtime.send_preview(0, None).unwrap();
         assert_eq!(count.load(Ordering::Relaxed), 1);
         runtime.finish(
             0,

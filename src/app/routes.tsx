@@ -266,6 +266,16 @@ export const protectedRoutes: AppRouteDefinition[] = [
         )
     },
     {
+        path: '/tools/voice-transcription',
+        titleKey: 'voice_tool.title',
+        descriptionKey: 'voice_tool.description',
+        element: lazyRouteElement(
+            () =>
+                import('@/features/voice-transcription/VoiceTranscriptionPage'),
+            'VoiceTranscriptionPage'
+        )
+    },
+    {
         path: '/tools/speed-test',
         titleKey: 'speed_test.title',
         descriptionKey: 'speed_test.description',

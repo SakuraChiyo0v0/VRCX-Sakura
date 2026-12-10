@@ -64,6 +64,80 @@ fn resample(samples: &[f32], position: f64, cutoff: f64) -> f32 {
     (weighted_sample / total_weight) as f32
 }
 
+const FRAME_MS: usize = 20;
+const START_FRAMES: usize = 3;
+const MIN_SPEECH_FRAMES: usize = 6;
+const QUIET_FRAMES: usize = 30;
+const CONTEXT_FRAMES: usize = 10;
+
+struct SpeechSegmenter {
+    frame_size: usize,
+    noise_floor: f32,
+    leading: std::collections::VecDeque<Vec<f32>>,
+    voiced: usize,
+    quiet: usize,
+    active: Option<Vec<f32>>,
+}
+
+impl SpeechSegmenter {
+    fn new(frame_size: usize) -> Self {
+        Self {
+            frame_size,
+            noise_floor: 0.002,
+            leading: std::collections::VecDeque::with_capacity(CONTEXT_FRAMES),
+            voiced: 0,
+            quiet: 0,
+            active: None,
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.active.is_some()
+    }
+
+    fn push(&mut self, frame: &[f32]) -> Option<Vec<f32>> {
+        let level =
+            (frame.iter().map(|sample| sample * sample).sum::<f32>() / frame.len() as f32).sqrt();
+        let speech = level.is_finite() && level > (self.noise_floor * 3.0).clamp(0.008, 0.035);
+        if let Some(active) = self.active.as_mut() {
+            active.extend_from_slice(frame);
+            if speech {
+                self.voiced += 1;
+                self.quiet = 0;
+            } else {
+                self.quiet += 1;
+            }
+            let max_frames = MAX_SECONDS as usize * 1000 / FRAME_MS;
+            if self.quiet < QUIET_FRAMES && active.len() < max_frames * self.frame_size {
+                return None;
+            }
+            let mut clip = self.active.take().expect("active speech");
+            clip.truncate(clip.len() - self.quiet.saturating_sub(6) * self.frame_size);
+            let worth_transcribing = self.voiced >= MIN_SPEECH_FRAMES;
+            self.voiced = 0;
+            self.quiet = 0;
+            return worth_transcribing.then_some(clip);
+        }
+
+        if speech {
+            self.voiced += 1;
+        } else {
+            self.voiced = 0;
+            if level.is_finite() {
+                self.noise_floor = self.noise_floor * 0.96 + level.min(0.012) * 0.04;
+            }
+        }
+        if self.leading.len() == CONTEXT_FRAMES {
+            self.leading.pop_front();
+        }
+        self.leading.push_back(frame.to_vec());
+        if self.voiced == START_FRAMES {
+            self.active = Some(self.leading.drain(..).flatten().collect());
+        }
+        None
+    }
+}
+
 #[cfg(all(windows, feature = "voice-chatbox"))]
 pub(super) mod native {
     use std::sync::{
@@ -74,40 +148,47 @@ pub(super) mod native {
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{DeviceId, FromSample, SampleFormat, SizedSample};
-    use tokio::sync::oneshot;
+    use tokio::sync::mpsc::{error::TrySendError, Sender};
 
-    use super::{encode_wav, VoiceIssue, MAX_SECONDS};
-    use crate::voice_chatbox::VoiceDevice;
+    use super::{encode_wav, SpeechSegmenter, VoiceIssue, FRAME_MS};
+    use crate::voice_chatbox::{VoiceContext, VoiceDevice};
+
+    pub(in crate::voice_chatbox) type Utterance = (Vec<u8>, VoiceContext, Instant);
 
     pub(crate) fn devices() -> Result<Vec<VoiceDevice>, VoiceIssue> {
-        let devices = cpal::default_host()
+        let host = cpal::default_host();
+        let mut devices: Vec<_> = host
             .input_devices()
-            .map_err(|_| VoiceIssue::DeviceUnavailable)?;
-        Ok(devices
+            .map_err(|_| VoiceIssue::DeviceUnavailable)?
             .filter_map(|device| {
-                // An unreadable endpoint should not hide the other inputs.
                 let id = device.id().ok()?.to_string();
-                let name = device
-                    .description()
-                    .ok()
-                    .map(|details| details.name().trim().to_owned())
-                    .unwrap_or_default();
+                let name = device.description().ok()?.name().to_owned();
                 Some(VoiceDevice { id, name })
             })
-            .collect())
+            .collect();
+        devices.sort_by_cached_key(|device| device.name.to_lowercase());
+        Ok(devices)
     }
 
-    pub(crate) fn record(
+    pub(in crate::voice_chatbox) fn record(
         device: Option<String>,
-        end: mpsc::Receiver<bool>,
-        ready: oneshot::Sender<Result<Vec<u8>, VoiceIssue>>,
+        end: mpsc::Receiver<()>,
+        output: Sender<Result<Utterance, VoiceIssue>>,
+        context: impl Fn() -> VoiceContext,
     ) {
-        let _ = ready.send(capture(device, end));
+        if let Err(issue) = capture(device, end, &output, context) {
+            let _ = output.blocking_send(Err(issue));
+        }
     }
 
-    fn capture(device: Option<String>, end: mpsc::Receiver<bool>) -> Result<Vec<u8>, VoiceIssue> {
+    fn capture(
+        device: Option<String>,
+        end: mpsc::Receiver<()>,
+        output: &Sender<Result<Utterance, VoiceIssue>>,
+        context: impl Fn() -> VoiceContext,
+    ) -> Result<(), VoiceIssue> {
         if !matches!(end.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-            return Err(VoiceIssue::NoSpeech);
+            return Ok(());
         }
         let host = cpal::default_host();
         let device = match device {
@@ -125,7 +206,8 @@ pub(super) mod native {
         if !(8_000..=384_000).contains(&config.sample_rate) {
             return Err(VoiceIssue::DeviceUnavailable);
         }
-        let limit = config.sample_rate as usize * MAX_SECONDS as usize;
+        let rate = config.sample_rate;
+        let limit = rate as usize / 2;
         let buffer = Arc::new(Mutex::new(Vec::with_capacity(limit)));
         let disconnected = Arc::new(AtomicBool::new(false));
         let stream = match format.sample_format() {
@@ -139,30 +221,43 @@ pub(super) mod native {
             _ => return Err(VoiceIssue::DeviceUnavailable),
         }?;
         if !matches!(end.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-            return Err(VoiceIssue::NoSpeech);
+            return Ok(());
         }
         stream.play().map_err(|_| VoiceIssue::DeviceUnavailable)?;
-        let deadline = Instant::now() + Duration::from_secs(MAX_SECONDS);
-        loop {
+        let frame_size = rate as usize * FRAME_MS / 1000;
+        let mut speech = SpeechSegmenter::new(frame_size);
+        let mut pending = Vec::with_capacity(limit + frame_size);
+        let mut clip_context = None;
+        while matches!(
+            end.recv_timeout(Duration::from_millis(20)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ) {
             if disconnected.load(Ordering::Acquire) {
                 return Err(VoiceIssue::DeviceUnavailable);
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(VoiceIssue::RecordingLimit);
-            }
-            match end.recv_timeout(remaining.min(Duration::from_millis(40))) {
-                Ok(true) if Instant::now() < deadline => break,
-                Ok(true) => return Err(VoiceIssue::RecordingLimit),
-                Ok(false) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(VoiceIssue::NoSpeech)
+            pending.append(&mut *buffer.lock().unwrap_or_else(|error| error.into_inner()));
+            let complete_length = pending.len() / frame_size * frame_size;
+            for frame in pending[..complete_length].chunks_exact(frame_size) {
+                let was_active = speech.is_active();
+                let clip = speech.push(frame);
+                if !was_active && speech.is_active() {
+                    clip_context = Some(context());
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                if let Some(clip) = clip {
+                    if let (Some(ctx), Ok(wav)) = (clip_context.take(), encode_wav(&clip, rate)) {
+                        match output.try_send(Ok((wav, ctx, Instant::now()))) {
+                            Ok(()) => {}
+                            Err(TrySendError::Closed(_)) => return Ok(()),
+                            Err(TrySendError::Full(_)) => {
+                                return Err(VoiceIssue::ProcessingOverload)
+                            }
+                        }
+                    }
+                }
             }
+            pending.drain(..complete_length);
         }
-        drop(stream);
-        let samples = std::mem::take(&mut *buffer.lock().unwrap_or_else(|err| err.into_inner()));
-        encode_wav(&samples, config.sample_rate)
+        Ok(())
     }
 
     fn input<T: SizedSample>(
@@ -207,6 +302,30 @@ pub(super) mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_two_utterances_and_ignores_silence_and_clicks() {
+        let mut speech = SpeechSegmenter::new(320);
+        let quiet = [0.0; 320];
+        let voiced = [0.1; 320];
+        let mut clips = Vec::new();
+        assert!(speech.push(&voiced).is_none());
+        for _ in 0..50 {
+            assert!(speech.push(&quiet).is_none());
+        }
+        for _ in 0..2 {
+            for _ in 0..12 {
+                assert!(speech.push(&voiced).is_none());
+            }
+            for _ in 0..QUIET_FRAMES {
+                if let Some(clip) = speech.push(&quiet) {
+                    clips.push(clip);
+                }
+            }
+        }
+        assert_eq!(clips.len(), 2);
+        assert!(clips.iter().all(|clip| clip.contains(&0.1)));
+    }
 
     #[test]
     fn resamples_synthetic_audio_to_mono_pcm() {

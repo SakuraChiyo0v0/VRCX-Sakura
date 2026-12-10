@@ -23,7 +23,6 @@ import { ChatboxConnectionMenu } from './components/ChatboxConnectionMenu';
 import { ChatboxHeartRateCard } from './components/ChatboxHeartRateCard';
 import { ChatboxPagesCard } from './components/ChatboxPagesCard';
 import { ChatboxPreviewCard } from './components/ChatboxPreviewCard';
-import { VoiceChatboxCard } from './components/VoiceChatboxCard';
 import { useChatboxController } from './useChatboxController';
 
 export function ChatboxPage() {
@@ -103,7 +102,6 @@ export function ChatboxPage() {
                                 />
                             </div>
                             <div className="flex flex-col gap-3">
-                                <VoiceChatboxCard />
                                 <ChatboxPagesCard
                                     config={config}
                                     meta={meta}

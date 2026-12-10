@@ -113,6 +113,7 @@ export const routePathByName = Object.freeze({
     'group-moderation': '/tools/group-moderation',
     'my-groups': '/tools/my-groups',
     'speed-test': '/tools/speed-test',
+    'voice-transcription': '/tools/voice-transcription',
     'community-themes': '/themes',
     themes: '/themes',
     settings: '/settings'

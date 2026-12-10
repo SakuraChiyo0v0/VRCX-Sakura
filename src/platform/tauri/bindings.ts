@@ -151,8 +151,11 @@ export const commands = {
         __TAURI_INVOKE<VoiceDevice[]>('app__voice_chatbox_devices'),
     appVoiceChatboxSave: (settings: VoiceSettings, key: VoiceKeyUpdate) =>
         __TAURI_INVOKE<null>('app__voice_chatbox_save', { settings, key }),
-    appVoiceChatboxSend: (id: number) =>
-        __TAURI_INVOKE<null>('app__voice_chatbox_send', { id }),
+    appVoiceChatboxStart: (mode: VoiceListeningMode) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_start', { mode }),
+    appVoiceChatboxStop: () => __TAURI_INVOKE<void>('app__voice_chatbox_stop'),
+    appVoiceChatboxSend: (id: number, translation: string | null) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_send', { id, translation }),
     appHeartRateStatusGet: () =>
         __TAURI_INVOKE<HeartRateStatus>('app__heart_rate_status_get'),
     appHeartRateConnectedSet: (connected: boolean) =>
@@ -8478,7 +8481,7 @@ export type VoiceDevice = {
 export type VoiceIssue =
     | 'unsupported'
     | 'device_unavailable'
-    | 'recording_limit'
+    | 'processing_overload'
     | 'no_speech'
     | 'missing_key'
     | 'invalid_key'
@@ -8492,7 +8495,6 @@ export type VoiceIssue =
     | 'model_unavailable'
     | 'storage'
     | 'invalid_settings'
-    | 'shortcut_unavailable'
     | 'context_changed'
     | 'chatbox_unavailable';
 
@@ -8503,10 +8505,15 @@ export type VoiceKeyUpdate =
 
 export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
 
+export type VoiceListeningMode =
+    | 'transcription'
+    | 'translation'
+    | 'offline_english';
+
 export type VoicePhase =
     | 'idle'
     | 'preparing'
-    | 'recording'
+    | 'listening'
     | 'transcribing'
     | 'translating'
     | 'preview';
@@ -8522,11 +8529,9 @@ export type VoicePreview = {
 export type VoiceProvider = 'local' | 'groq';
 
 export type VoiceSettings = {
-    enabled?: boolean;
     provider?: VoiceProvider;
     autoSend?: boolean;
     translate?: boolean;
-    shortcut?: string;
     deviceId?: string | null;
     sourceLanguage?: VoiceLanguage;
     targetLanguage?: VoiceLanguage;
@@ -8536,6 +8541,7 @@ export type VoiceSettings = {
 
 export type VoiceSnapshot = {
     supported: boolean;
+    listening: boolean;
     phase: VoicePhase;
     settings: VoiceSettings;
     hasApiKey: boolean;
