@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const REPO_RELEASE_DOWNLOAD_BASE =
-    'https://github.com/Map1en/VRCX-0/releases/download';
+const DEFAULT_RELEASE_REPOSITORY = 'Map1en/VRCX-0';
 
 type UpdaterPlatform = {
     signature: string;
@@ -55,8 +54,15 @@ function readNotes(notesFile: string): string {
     return fs.readFileSync(notesFile, 'utf8').trim();
 }
 
-function releaseAssetUrl(tag: string, assetName: string): string {
-    return `${REPO_RELEASE_DOWNLOAD_BASE}/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`;
+function releaseAssetUrl(
+    tag: string,
+    assetName: string,
+    repository = DEFAULT_RELEASE_REPOSITORY
+): string {
+    if (!/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(repository)) {
+        throw new Error(`Invalid GitHub release repository: ${repository}`);
+    }
+    return `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`;
 }
 
 function readBaseManifest(
@@ -98,6 +104,7 @@ function main(): void {
     const out = requireArg('out');
     const notesFile = readArg('notes-file');
     const base = readArg('base');
+    const repository = readArg('repository', DEFAULT_RELEASE_REPOSITORY);
 
     validateTarget(target);
 
@@ -114,7 +121,7 @@ function main(): void {
     };
     const platform: UpdaterPlatform = {
         signature,
-        url: releaseAssetUrl(tag, assetName)
+        url: releaseAssetUrl(tag, assetName, repository)
     };
     manifest.platforms[target] = platform;
 

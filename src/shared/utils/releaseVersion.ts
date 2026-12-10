@@ -5,6 +5,7 @@ export interface ReleaseVersionInfo {
     minor: number;
     patchNumber: number;
     betaNumber: number | null;
+    sakuraNumber?: number;
     channel: ReleaseChannel;
     buildVersion: string;
     canonicalVersion: string;
@@ -14,9 +15,9 @@ export interface ReleaseVersionInfo {
 const MAX_MAJOR_VERSION = 99;
 const MAX_MINOR_VERSION = 999;
 const MAX_PATCH_VERSION = 999;
-const MAX_BETA_VERSION = 999999;
+const MAX_RELEASE_REVISION = 999999;
 const RELEASE_VERSION_PATTERN =
-    /^v?(?<major>[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?:-beta\.(?<beta>[1-9][0-9]*))?$/;
+    /^v?(?<major>[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?:-(?<kind>beta|sakura)\.(?<revision>[1-9][0-9]*))?$/;
 
 function isBoundedInteger(value: number, max: number): boolean {
     return Number.isInteger(value) && value >= 1 && value <= max;
@@ -26,18 +27,22 @@ function buildVersionInfo(
     major: number,
     minor: number,
     patch: number,
-    betaNumber: number | null
+    kind: string | undefined,
+    revision: number | null
 ): ReleaseVersionInfo {
     const baseVersion = `${major}.${minor}.${patch}`;
     const canonicalVersion =
-        betaNumber === null ? baseVersion : `${baseVersion}-beta.${betaNumber}`;
+        revision === null ? baseVersion : `${baseVersion}-${kind}.${revision}`;
 
     return {
         major,
         minor,
         patchNumber: patch,
-        betaNumber,
-        channel: betaNumber === null ? 'stable' : 'beta',
+        betaNumber: kind === 'beta' ? revision : null,
+        ...(kind === 'sakura' && revision !== null
+            ? { sakuraNumber: revision }
+            : {}),
+        channel: kind === 'beta' ? 'beta' : 'stable',
         buildVersion: canonicalVersion,
         canonicalVersion,
         displayVersion: canonicalVersion
@@ -56,8 +61,8 @@ export function parseReleaseVersion(
     const major = Number.parseInt(match.groups.major, 10);
     const minor = Number.parseInt(match.groups.minor, 10);
     const patch = Number.parseInt(match.groups.patch, 10);
-    const betaNumber = match.groups.beta
-        ? Number.parseInt(match.groups.beta, 10)
+    const revision = match.groups.revision
+        ? Number.parseInt(match.groups.revision, 10)
         : null;
     if (
         !isBoundedInteger(major, MAX_MAJOR_VERSION) ||
@@ -67,12 +72,12 @@ export function parseReleaseVersion(
         !Number.isInteger(patch) ||
         patch < 0 ||
         patch > MAX_PATCH_VERSION ||
-        (betaNumber !== null && !isBoundedInteger(betaNumber, MAX_BETA_VERSION))
+        (revision !== null && !isBoundedInteger(revision, MAX_RELEASE_REVISION))
     ) {
         return null;
     }
 
-    return buildVersionInfo(major, minor, patch, betaNumber);
+    return buildVersionInfo(major, minor, patch, match.groups.kind, revision);
 }
 
 export function formatReleaseDisplayVersion(version: string): string {
@@ -111,11 +116,16 @@ export function compareReleaseVersions(
     if (coreComparison !== 0) {
         return coreComparison;
     }
-    if (parsedLeft.betaNumber === null) {
-        return parsedRight.betaNumber === null ? 0 : 1;
-    }
-    if (parsedRight.betaNumber === null) {
-        return -1;
-    }
-    return parsedLeft.betaNumber - parsedRight.betaNumber;
+    const rank = (version: ReleaseVersionInfo) =>
+        version.betaNumber !== null
+            ? 0
+            : version.sakuraNumber !== undefined
+              ? 1
+              : 2;
+    const revision = (version: ReleaseVersionInfo) =>
+        version.betaNumber ?? version.sakuraNumber ?? 0;
+    return (
+        rank(parsedLeft) - rank(parsedRight) ||
+        revision(parsedLeft) - revision(parsedRight)
+    );
 }

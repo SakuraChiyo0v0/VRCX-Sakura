@@ -4,16 +4,23 @@ use std::path::{Path, PathBuf};
 
 use crate::error::Error;
 
-pub const APP_DIR_NAME: &str = if cfg!(feature = "sakura-build") {
+pub const IS_SAKURA_BUILD: bool = cfg!(feature = "sakura-build");
+
+pub const APP_DIR_NAME: &str = if IS_SAKURA_BUILD {
     "VRCX-Sakura"
 } else {
     "VRCX-0"
 };
 
-pub const APP_DEEP_LINK_SCHEME: &str = if cfg!(feature = "sakura-build") {
+pub const APP_DEEP_LINK_SCHEME: &str = if IS_SAKURA_BUILD {
     "vrcx-sakura"
 } else {
     "vrcx-0"
+};
+pub const APP_RELEASE_REPOSITORY: &str = if IS_SAKURA_BUILD {
+    "SakuraChiyo0v0/VRCX-Sakura"
+} else {
+    "Map1en/VRCX-0"
 };
 const DATA_DIR_POINTER_FILE: &str = "VRCX-0.data-dir.json";
 const DATA_DIR_ARG: &str = "--data-dir";

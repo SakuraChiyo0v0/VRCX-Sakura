@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
     compareReleaseVersions,
     formatReleaseDisplayVersion,
-    parseReleaseVersion
+    parseReleaseVersion,
+    releaseChannelForVersion
 } from './releaseVersion';
 
 describe('releaseVersion utilities', () => {
@@ -80,5 +81,17 @@ describe('releaseVersion utilities', () => {
             '1.1.1',
             '1.2.0'
         ]);
+    });
+
+    it('keeps Sakura revisions numeric and reads the build channel', () => {
+        expect(parseReleaseVersion('v2.36.0-sakura.10')).toMatchObject({
+            sakuraNumber: 10,
+            canonicalVersion: '2.36.0-sakura.10'
+        });
+        expect(
+            compareReleaseVersions('2.36.0-sakura.10', '2.36.0-sakura.9')
+        ).toBeGreaterThan(0);
+        expect(releaseChannelForVersion('2.36.0-sakura.5')).toBe('stable');
+        expect(parseReleaseVersion('2.36.0-sakura.0')).toBeNull();
     });
 });

@@ -610,6 +610,11 @@ async fn find_update(
 
 #[async_trait]
 impl UpdaterPort for TauriUpdaterPort {
+    fn supports_installation(&self) -> bool {
+        !cfg!(feature = "sakura-build")
+            || option_env!("TAURI_UPDATER_PUBLIC_KEY").is_some_and(|key| !key.trim().is_empty())
+    }
+
     async fn check(
         &self,
         request: UpdaterCheckRequest,

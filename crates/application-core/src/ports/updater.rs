@@ -50,6 +50,10 @@ pub type UpdaterProgressCallback = Arc<dyn Fn(UpdaterDownloadProgress) + Send + 
 
 #[async_trait]
 pub trait UpdaterPort: Send + Sync {
+    fn supports_installation(&self) -> bool {
+        true
+    }
+
     async fn check(&self, request: UpdaterCheckRequest) -> Result<Option<UpdaterMetadata>>;
     async fn download(
         &self,

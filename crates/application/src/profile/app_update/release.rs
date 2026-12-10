@@ -13,7 +13,7 @@ pub(super) const TOKYO_UTC_OFFSET_SECONDS: i32 = 9 * 3600;
 const MAX_MAJOR_VERSION: u32 = 99;
 const MAX_MINOR_VERSION: u32 = 999;
 const MAX_PATCH_VERSION: u32 = 999;
-const MAX_BETA_VERSION: u64 = 999_999;
+const MAX_RELEASE_REVISION: u64 = 999_999;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ParsedReleaseVersion {
@@ -22,9 +22,15 @@ pub(super) struct ParsedReleaseVersion {
     version: Version,
 }
 
-fn has_supported_beta_prerelease(version: &Version) -> bool {
+impl ParsedReleaseVersion {
+    pub(super) fn is_sakura(&self) -> bool {
+        self.version.pre.as_str().starts_with("sakura.")
+    }
+}
+
+fn has_supported_prerelease(version: &Version, kind: &str) -> bool {
     let mut identifiers = version.pre.as_str().split('.');
-    if identifiers.next() != Some("beta") {
+    if identifiers.next() != Some(kind) {
         return false;
     }
     let Some(number) = identifiers.next().and_then(|value| value.parse().ok()) else {
@@ -33,7 +39,7 @@ fn has_supported_beta_prerelease(version: &Version) -> bool {
     if identifiers.next().is_some() {
         return false;
     }
-    (1..=MAX_BETA_VERSION).contains(&number)
+    (1..=MAX_RELEASE_REVISION).contains(&number)
 }
 
 pub(super) fn parse_release_version(version: &str) -> Option<ParsedReleaseVersion> {
@@ -48,9 +54,9 @@ pub(super) fn parse_release_version(version: &str) -> Option<ParsedReleaseVersio
     {
         return None;
     }
-    let channel = if version.pre.is_empty() {
+    let channel = if version.pre.is_empty() || has_supported_prerelease(&version, "sakura") {
         AppUpdateChannel::Stable
-    } else if has_supported_beta_prerelease(&version) {
+    } else if has_supported_prerelease(&version, "beta") {
         AppUpdateChannel::Beta
     } else {
         return None;
@@ -192,7 +198,14 @@ pub(super) fn normalize_release(
         .name
         .clone()
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| format!("VRCX-0 {}", parsed.canonical_version));
+        .unwrap_or_else(|| {
+            let product = if parsed.is_sakura() {
+                "VRCX-Sakura"
+            } else {
+                "VRCX-0"
+            };
+            format!("{product} {}", parsed.canonical_version)
+        });
 
     Some(AppUpdateReleaseSnapshot {
         display_name,

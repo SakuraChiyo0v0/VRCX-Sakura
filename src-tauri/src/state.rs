@@ -68,6 +68,7 @@ impl AppState {
     }
 
     pub fn new(
+        app_version: &str,
         app_data_dir: AppDataDirResolution,
         database_maintenance_cache_dir: Option<std::path::PathBuf>,
         updater_port: Arc<dyn UpdaterPort>,
@@ -78,7 +79,7 @@ impl AppState {
             realtime_origin: realtime_origin(),
             launched_from_autostart,
             app_data_dir,
-            app_version: env!("CARGO_PKG_VERSION").into(),
+            app_version: app_version.into(),
             app_update_build_label: crate::bootstrap::app_update_build_label(),
             app_update_build_badge: crate::bootstrap::app_update_build_badge(),
             app_update_check_disabled: crate::bootstrap::app_update_check_disabled(),

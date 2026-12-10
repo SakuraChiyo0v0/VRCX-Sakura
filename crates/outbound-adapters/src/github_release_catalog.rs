@@ -9,8 +9,7 @@ use vrcx_0_application::profile::{
 };
 use vrcx_0_application_core::{Error, WebClient};
 use vrcx_0_contracts::external_api::{self, ExternalApiScope};
-
-const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/Map1en/VRCX-0/releases";
+use vrcx_0_platform::app_paths::{APP_RELEASE_REPOSITORY, IS_SAKURA_BUILD};
 
 pub struct GitHubReleaseCatalogAdapter {
     web: Arc<WebClient>,
@@ -30,12 +29,21 @@ impl AppUpdateReleaseCatalogPort for GitHubReleaseCatalogAdapter {
                 "Accept".to_string(),
                 "application/vnd.github+json".to_string(),
             );
-            let input = external_api::github_releases_get_input(GITHUB_RELEASES_URL, headers);
+            let url = format!("https://api.github.com/repos/{APP_RELEASE_REPOSITORY}/releases");
+            let input = external_api::github_releases_get_input(&url, headers);
             let response = self
                 .web
                 .execute_external_api(input, ExternalApiScope::UpdateRelease)
                 .await?;
-            parse_catalog_response(response.status, &response.data)
+            let mut releases = parse_catalog_response(response.status, &response.data)?;
+            releases.retain(|release| {
+                release
+                    .tag_name
+                    .as_deref()
+                    .is_some_and(|tag| tag.contains("-sakura."))
+                    == IS_SAKURA_BUILD
+            });
+            Ok(releases)
         })
     }
 }

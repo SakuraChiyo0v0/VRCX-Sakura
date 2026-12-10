@@ -2,6 +2,7 @@ use crate::host_capabilities::{
     current_host_architecture, current_host_capabilities, current_host_platform, HostArchitecture,
     HostPlatform, LinuxPackageKind,
 };
+use vrcx_0_platform::app_paths::APP_RELEASE_REPOSITORY;
 use vrcx_0_platform::Error;
 
 pub fn expected_updater_target() -> Result<String, Error> {
@@ -45,13 +46,19 @@ fn updater_target(
 
 pub fn validate_update_request(manifest_url: &str, target: &str) -> Result<url::Url, Error> {
     let expected_target = expected_updater_target()?;
-    validate_update_request_with_expected_target(manifest_url, target, &expected_target)
+    validate_update_request_with_expected_target(
+        manifest_url,
+        target,
+        &expected_target,
+        APP_RELEASE_REPOSITORY,
+    )
 }
 
 fn validate_update_request_with_expected_target(
     manifest_url: &str,
     target: &str,
     expected_target: &str,
+    repository: &str,
 ) -> Result<url::Url, Error> {
     if target != expected_target {
         return Err(Error::Custom(format!(
@@ -62,12 +69,20 @@ fn validate_update_request_with_expected_target(
     let endpoint = manifest_url
         .parse::<url::Url>()
         .map_err(|error| Error::Custom(format!("Invalid update manifest URL: {error}")))?;
+    let prefix = format!("/{repository}/releases/");
+    let asset_path = endpoint.path().strip_prefix(&prefix);
     if endpoint.scheme() != "https"
         || endpoint.host_str() != Some("github.com")
+        || endpoint.port().is_some()
+        || !endpoint.username().is_empty()
+        || endpoint.password().is_some()
+        || endpoint.query().is_some()
+        || endpoint.fragment().is_some()
         || !matches!(
-            endpoint.path(),
-            path if path.contains("/releases/download/")
-                || path.contains("/releases/latest/download/")
+            asset_path
+                .map(|path| path.split('/').collect::<Vec<_>>())
+                .as_deref(),
+            Some(["latest", "download", _] | ["download", _, _])
         )
         || !matches!(
             endpoint.path().rsplit('/').next(),
@@ -75,7 +90,7 @@ fn validate_update_request_with_expected_target(
         )
     {
         return Err(Error::Custom(
-            "Update manifest must be a GitHub release asset URL.".into(),
+            "Update manifest must be a release asset from this build's GitHub repository.".into(),
         ));
     }
     Ok(endpoint)
@@ -86,6 +101,7 @@ mod tests {
     use super::*;
 
     const TEST_TARGET: &str = "windows-x86_64-stable";
+    const TEST_REPOSITORY: &str = "Map1en/VRCX-0";
 
     #[test]
     fn linux_unknown_packages_use_the_manual_update_path() {
@@ -125,6 +141,7 @@ mod tests {
             "https://github.com/Map1en/VRCX-0/releases/latest/download/latest_windows.json",
             "other-target",
             TEST_TARGET,
+            TEST_REPOSITORY,
         );
 
         assert!(result.is_err());
@@ -136,12 +153,14 @@ mod tests {
             "https://github.com/Map1en/VRCX-0/releases/latest/download/latest_windows.json",
             TEST_TARGET,
             TEST_TARGET,
+            TEST_REPOSITORY,
         )
         .is_ok());
         assert!(validate_update_request_with_expected_target(
             "https://github.com/Map1en/VRCX-0/releases/download/v1.0.0/latest_linux_and_macos.json",
             TEST_TARGET,
             TEST_TARGET,
+            TEST_REPOSITORY,
         )
         .is_ok());
     }
@@ -152,24 +171,44 @@ mod tests {
             "http://github.com/Map1en/VRCX-0/releases/latest/download/latest_windows.json",
             TEST_TARGET,
             TEST_TARGET,
+            TEST_REPOSITORY,
         )
         .is_err());
         assert!(validate_update_request_with_expected_target(
             "https://example.com/Map1en/VRCX-0/releases/latest/download/latest_windows.json",
             TEST_TARGET,
             TEST_TARGET,
+            TEST_REPOSITORY,
         )
         .is_err());
         assert!(validate_update_request_with_expected_target(
             "https://github.com/Map1en/VRCX-0/releases/latest/download/other.json",
             TEST_TARGET,
             TEST_TARGET,
+            TEST_REPOSITORY,
         )
         .is_err());
         assert!(validate_update_request_with_expected_target(
             "https://github.com/Map1en/VRCX-0/archive/latest_windows.json",
             TEST_TARGET,
             TEST_TARGET,
+            TEST_REPOSITORY,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn sakura_accepts_manifests_from_its_own_release_repository() {
+        const SAKURA: &str = "SakuraChiyo0v0/VRCX-Sakura";
+        assert!(validate_update_request_with_expected_target(
+            "https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/download/v2.36.0-sakura.5/latest_windows.json",
+            TEST_TARGET, TEST_TARGET, SAKURA,
+        ).is_ok());
+        assert!(validate_update_request_with_expected_target(
+            "https://github.com/Map1en/VRCX-0/releases/latest/download/latest_windows.json",
+            TEST_TARGET,
+            TEST_TARGET,
+            SAKURA,
         )
         .is_err());
     }

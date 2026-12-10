@@ -382,6 +382,26 @@ fn parses_valid_release_versions() {
 }
 
 #[test]
+fn sakura_versions_order_numerically_and_require_a_regular_release() {
+    assert_eq!(
+        compare_release_versions("2.36.0-sakura.10", "2.36.0-sakura.9"),
+        Ordering::Greater
+    );
+    assert_eq!(
+        super::release_channel_for_version("2.36.0-sakura.5"),
+        Some(AppUpdateChannel::Stable)
+    );
+    assert!(parse_release_version("2.36.0-sakura.0").is_none());
+
+    let published = release("v2.36.0-sakura.5", false, Vec::new());
+    let update = normalize_release(&published, None, false).unwrap();
+    assert_eq!(update.channel, AppUpdateChannel::Stable);
+    assert_eq!(update.canonical_version, "2.36.0-sakura.5");
+    let prerelease = release("v2.36.0-sakura.5", true, Vec::new());
+    assert!(normalize_release(&prerelease, None, false).is_none());
+}
+
+#[test]
 fn rejects_invalid_release_versions() {
     assert!(parse_release_version("").is_none());
     assert!(parse_release_version("1.2").is_none());

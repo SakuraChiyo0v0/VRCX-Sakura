@@ -1,6 +1,6 @@
 {
     "productName": "VRCX-Sakura",
-    "version": "2.36.0-sakura.4",
+    "version": "2.36.0-sakura.5",
     "mainBinaryName": "vrcx-sakura",
     "identifier": "com.sakurachiyo.vrcx-sakura",
     "app": {
@@ -37,7 +37,10 @@
             }
         },
         "updater": {
-            "endpoints": []
+            "requireSignedVersion": true,
+            "endpoints": [
+                "https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest/download/latest_windows.json"
+            ]
         }
     },
     "build": {

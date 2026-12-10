@@ -138,6 +138,7 @@ pub(crate) fn build_desktop_runtime(
         )
         .for_app_version(&build.app_version),
     );
+    let supports_installation = updater_port.supports_installation();
     let app_update = AppUpdateRuntime::new(AppUpdateRuntimeDeps {
         release_catalog: Arc::new(vrcx_0_outbound_adapters::GitHubReleaseCatalogAdapter::new(
             Arc::clone(builder.web_client()),
@@ -146,8 +147,10 @@ pub(crate) fn build_desktop_runtime(
         event_bus: context.event_bus().clone(),
         background_jobs: context.background_jobs().clone(),
         build,
-        target_resolver: Arc::new(|| {
-            vrcx_0_host_desktop::updater_policy::expected_updater_target().ok()
+        target_resolver: Arc::new(move || {
+            supports_installation
+                .then(|| vrcx_0_host_desktop::updater_policy::expected_updater_target().ok())
+                .flatten()
         }),
         port: updater_port,
         tasks: context.tasks().clone(),

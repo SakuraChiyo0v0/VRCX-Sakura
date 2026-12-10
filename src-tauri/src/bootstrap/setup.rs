@@ -102,7 +102,7 @@ pub fn app_update_build_badge() -> String {
 }
 
 pub fn app_update_check_disabled() -> bool {
-    cfg!(feature = "sakura-build") || option_env!("VRCX_0_DISABLE_UPDATE_CHECK") == Some("1")
+    option_env!("VRCX_0_DISABLE_UPDATE_CHECK") == Some("1")
 }
 
 pub fn configure_webview2_environment() {
@@ -135,6 +135,11 @@ fn initialize_app_state(
     app_data_dir: vrcx_0_platform::app_paths::AppDataDirResolution,
     updater_port: Arc<TauriUpdaterPort>,
 ) -> AppState {
+    let app_version = if cfg!(feature = "sakura-build") {
+        app.package_info().version.to_string()
+    } else {
+        APP_VERSION.to_owned()
+    };
     let database_maintenance_cache_dir = match app.path().app_cache_dir() {
         Ok(path) => Some(path),
         Err(error) => {
@@ -146,6 +151,7 @@ fn initialize_app_state(
         }
     };
     let error = match AppState::new(
+        &app_version,
         app_data_dir.clone(),
         database_maintenance_cache_dir.clone(),
         updater_port.clone(),
@@ -164,6 +170,7 @@ fn initialize_app_state(
                     "local database is corrupted; quarantined it to recreate a fresh database"
                 );
                 match AppState::new(
+                    &app_version,
                     app_data_dir,
                     database_maintenance_cache_dir,
                     updater_port,

@@ -13,7 +13,7 @@ import {
     type NormalizedRelease
 } from '@/services/updateService';
 import { isUpdateCheckDisabledBuild } from '@/shared/buildLabel';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import {
     releaseChannelForVersion,
     type ReleaseChannel
@@ -295,7 +295,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                     </DialogDescription>
                 </DialogHeader>
                 <FieldGroup>
-                    {!isPreviewUpdateCheck ? (
+                    {!IS_SAKURA_BUILD && !isPreviewUpdateCheck ? (
                         <Field>
                             <FieldLabel>
                                 {t('dialog.vrcx_updater.channel.label')}

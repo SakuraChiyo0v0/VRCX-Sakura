@@ -69,7 +69,12 @@ function createReactDevtoolsStandalonePlugin(enabled: boolean): Plugin {
 export default defineConfig(({ mode }) => {
     const tauriConf = JSON.parse(
         fs.readFileSync(
-            new URL('./src-tauri/tauri.conf.json', import.meta.url),
+            new URL(
+                mode === 'sakura'
+                    ? './src-tauri/tauri.sakura.conf.json'
+                    : './src-tauri/tauri.conf.json',
+                import.meta.url
+            ),
             'utf-8'
         )
     );

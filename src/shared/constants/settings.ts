@@ -1,3 +1,5 @@
+import { APP_RELEASE_REPOSITORY } from './link';
+
 interface VRChatResolution {
     name: string;
     width: number | '';
@@ -19,8 +21,7 @@ const VRChatCameraResolutions: VRChatResolution[] = [
     { name: '7680x4320 (8K)', width: 7680, height: 4320 }
 ];
 
-const GITHUB_RELEASES_URL =
-    'https://api.github.com/repos/Map1en/VRCX-0/releases';
+const GITHUB_RELEASES_URL = `https://api.github.com/repos/${APP_RELEASE_REPOSITORY}/releases`;
 
 const TABLE_MAX_SIZE_MIN = 100;
 const TABLE_MAX_SIZE_MAX = 10000;
