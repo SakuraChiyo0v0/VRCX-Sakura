@@ -845,6 +845,51 @@ fn filter_combines_world_time_and_text() {
 }
 
 #[test]
+fn screenshot_avatar_search_matches_only_the_photographers_model() {
+    let (_dir, cache, root) = filter_fixture("filter-avatar");
+    let avatar_id = "avtr_12345678-1234-1234-1234-1234567890ab";
+    let world = ("wrld_pier", "Night Pier");
+    let mut matching = shot(&root, "model.png", 5_000, world, &[]);
+    matching.metadata_json = Some(
+        serde_json::json!({
+            "author": {"id": "usr_me", "avatarId": avatar_id},
+            "world": {"id": world.0},
+            "players": [],
+        })
+        .to_string(),
+    );
+    let mut different = shot(&root, "other-model.png", 6_000, world, &[]);
+    different.metadata_json = Some(
+        serde_json::json!({
+            "author": {"id": "usr_me", "avatarId": "avtr_other"},
+            "world": {"id": world.0},
+            "players": [{"id": "usr_other", "avatarId": avatar_id}],
+        })
+        .to_string(),
+    );
+    store_entries(&cache, &root, &[matching, different]).unwrap();
+    let filter = ScreenshotFilter {
+        text: avatar_id.into(),
+        ..ScreenshotFilter::default()
+    };
+    let result = cache
+        .query_screenshots_for_root(&root, &filter, None)
+        .unwrap();
+    assert_eq!(names(&result), ["model.png"]);
+    assert_eq!(result.images[0].world_id.as_deref(), Some(world.0));
+    assert_eq!(
+        result.images[0]
+            .metadata
+            .as_ref()
+            .unwrap()
+            .author
+            .avatar_id
+            .as_deref(),
+        Some(avatar_id)
+    );
+}
+
+#[test]
 fn facets_rank_people_without_the_photographer_and_worlds_by_count() {
     let (_dir, cache, root) = filter_fixture("filter-facets");
     let people = cache

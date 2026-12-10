@@ -39,6 +39,7 @@ import type {
     MediaFileRecord
 } from '@/repositories/vrchatMediaRepository';
 import { openExternalLink } from '@/services/entityMediaService';
+import { refreshVisibleUgcThumbnails } from '@/services/ugcThumbnailService';
 import { IMAGE_UPLOAD_ACCEPT } from '@/shared/constants/imageUpload';
 import { Badge } from '@/ui/shadcn/badge';
 import { Button } from '@/ui/shadcn/button';
@@ -142,6 +143,7 @@ function InventoryFileCard({
                           <GalleryEmojiImage
                               file={category === 'emojis' ? file : null}
                               imageUrl={imageUrl}
+                              ugcKey={`file:${file.id}`}
                               alt={displayName || file.id}
                               className={className}
                           />
@@ -403,6 +405,10 @@ export function InventoryPage() {
                         />
                         <ToolbarRefreshButton
                             onRefresh={() => {
+                                refreshVisibleUgcThumbnails([
+                                    'file',
+                                    'inventory'
+                                ]);
                                 inventory.refreshScope(
                                     inventory.activeCategory,
                                     inventory.activeSubTab

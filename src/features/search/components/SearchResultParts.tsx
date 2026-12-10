@@ -186,6 +186,7 @@ function HotWorldFriends({ friends }: { friends: readonly FriendRecord[] }) {
 
 function SearchMediaCard({
     imageUrl,
+    imageKey,
     imageAlt,
     title,
     subtitle,
@@ -195,6 +196,7 @@ function SearchMediaCard({
     onClick
 }: {
     imageUrl?: string | null;
+    imageKey: string;
     imageAlt: string;
     title?: ReactNode;
     subtitle?: ReactNode;
@@ -220,6 +222,7 @@ function SearchMediaCard({
                 {imageUrl ? (
                     <FadeInImage
                         src={imageUrl}
+                        ugcThumbnail={{ key: imageKey }}
                         alt={imageAlt}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover/search-media:scale-[1.03]"
@@ -391,6 +394,7 @@ export function AvatarCard({ avatar }: { avatar: AvatarProfileRecord }) {
     return (
         <SearchMediaCard
             imageUrl={imageUrl}
+            imageKey={`avatar:${avatar.id}`}
             imageAlt={avatar.name || 'Avatar'}
             title={avatar.name || ''}
             subtitle={avatar.authorName || ''}
@@ -428,6 +432,7 @@ export function WorldCard({
     return (
         <SearchMediaCard
             imageUrl={world.thumbnailImageUrl}
+            imageKey={`world:${world.id}`}
             imageAlt={world.name || 'World'}
             title={world.name || ''}
             subtitle={subtitle}
@@ -540,6 +545,7 @@ export function HotWorldHero({
                     <FadeInImage
                         src={imageUrl}
                         alt={world.name || 'World'}
+                        ugcThumbnail={{ key: `world:${world.id}` }}
                         className="h-full w-full object-cover transition-transform duration-300 group-hover/search-media:scale-[1.02]"
                         fallback={fallback}
                     />

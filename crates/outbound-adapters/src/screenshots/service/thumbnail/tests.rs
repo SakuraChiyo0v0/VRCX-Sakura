@@ -1,7 +1,8 @@
 use super::super::export::write_screenshots_zip;
 use super::super::favorites::{LocalScreenshotFavoriteStore, LocalScreenshotLibraryAdapter};
 use super::super::library::{
-    forget_screenshot_file, scan_screenshot_library_in, start_screenshot_library_scan,
+    forget_screenshot_file, index_new_screenshot, scan_screenshot_library_in,
+    start_screenshot_library_scan,
 };
 use super::super::paths::unix_time_millis;
 use super::super::{is_managed_screenshot_file_path, is_screenshot_library_file_path};
@@ -184,6 +185,38 @@ fn add_screenshot_metadata_writes_vrcx_world_and_players_for_new_screenshot() ->
     assert_eq!(metadata.players.len(), 1);
     assert_eq!(metadata.players[0].id, "usr_friend");
     assert_eq!(metadata.players[0].display_name, "Friend One");
+    Ok(())
+}
+
+#[test]
+fn new_screenshot_model_is_searchable_on_disk_without_a_gallery_scan() -> Result<()> {
+    let dir = TestDir::new("screenshot-live-index");
+    let cache = MetadataCacheDb::new(&dir.path.join("cache.db"))?;
+    let root = dir.path.to_string_lossy();
+    let path = dir.path.join("VRChat_2026-05-08_00-00-00.000_2x2.png");
+    write_test_png(&path)?;
+    let path_str = path.to_string_lossy();
+    let avatar_id = "avtr_12345678-1234-1234-1234-1234567890ab";
+    let metadata = serde_json::json!({
+        "application": "VRCX-0",
+        "author": {"id": "usr_author", "avatarId": avatar_id},
+        "world": {"id": "wrld_room", "instanceId": "wrld_room:42"},
+        "players": [{"id": "usr_friend", "displayName": "Friend"}],
+    });
+    let saved_path = add_screenshot_metadata(&path_str, &metadata.to_string(), "wrld_room", false);
+    assert_eq!(saved_path, path_str);
+    index_new_screenshot(&root, &cache, &path)?;
+    index_new_screenshot(&root, &cache, &path)?;
+
+    let filter = vrcx_0_core::screenshots::ScreenshotFilter {
+        text: avatar_id.into(),
+        ..Default::default()
+    };
+    let results = cache.query_screenshots_for_root(&root, &filter, None)?;
+    assert_eq!(results.total, 1);
+    let photo = results.images[0].metadata.as_ref().unwrap();
+    assert_eq!(photo.world.instance_id, "wrld_room:42");
+    assert_eq!(photo.players[0].id, "usr_friend");
     Ok(())
 }
 

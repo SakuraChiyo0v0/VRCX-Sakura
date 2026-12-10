@@ -226,10 +226,11 @@ fn captured_author_does_not_follow_a_later_account_switch() {
     let author = scope.identity();
     scope.set_identity("usr_second", "Second User", "");
 
-    let metadata = build_metadata(&author, &ScreenshotContext::default(), "wrld_example");
+    let metadata = build_metadata(&author, &ScreenshotContext::default(), "wrld_example", None);
 
     assert_eq!(metadata["author"]["id"], "usr_first");
     assert_eq!(metadata["author"]["displayName"], "First User");
+    assert!(metadata["author"].get("avatarId").is_none());
 }
 
 const WINE_SCREENSHOT_PATH: &str = r"C:\users\steamuser\Pictures\VRChat\VRChat_2026-04-30.png";
@@ -239,6 +240,8 @@ const HOST_SCREENSHOT_PATH: &str =
 #[derive(Default)]
 struct WinePathHostActions {
     metadata_paths: std::sync::Mutex<Vec<String>>,
+    metadata: std::sync::Mutex<Vec<serde_json::Value>>,
+    indexed_paths: std::sync::Mutex<Vec<String>>,
     clipboard_paths: std::sync::Mutex<Vec<String>>,
 }
 
@@ -259,12 +262,27 @@ impl GameLogHostActions for WinePathHostActions {
     fn add_screenshot_metadata(
         &self,
         path: &str,
-        _metadata: &str,
+        metadata: &str,
         _world_id: &str,
         _modify_filename: bool,
     ) -> String {
         self.metadata_paths.lock().unwrap().push(path.to_string());
+        self.metadata
+            .lock()
+            .unwrap()
+            .push(serde_json::from_str(metadata).unwrap());
         path.to_string()
+    }
+
+    fn index_new_screenshot(&self, path: &str) -> Result<()> {
+        self.indexed_paths.lock().unwrap().push(path.to_string());
+        Ok(())
+    }
+
+    fn screenshot_avatar_id(&self, user_id: &str, captured_at_ms: i64) -> Option<String> {
+        assert_eq!(user_id, "usr_self");
+        assert_eq!(Some(captured_at_ms), parse_event_time_ms(SHOT_AT));
+        Some("avtr_12345678-1234-1234-1234-1234567890ab".to_string())
     }
 
     fn resolve_game_path(&self, path: &str) -> String {
@@ -324,6 +342,7 @@ fn screenshot_side_effects_use_the_host_path_of_a_logged_wine_path() {
             &sink,
             &author,
             input,
+            true,
         ))
         .unwrap();
 
@@ -336,4 +355,62 @@ fn screenshot_side_effects_use_the_host_path_of_a_logged_wine_path() {
         [HOST_SCREENSHOT_PATH]
     );
     assert_eq!(*processed.0.lock().unwrap(), [HOST_SCREENSHOT_PATH]);
+    assert_eq!(
+        host_actions.metadata.lock().unwrap()[0]["author"]["avatarId"],
+        "avtr_12345678-1234-1234-1234-1234567890ab"
+    );
+}
+
+#[tokio::test]
+async fn screenshot_model_belongs_to_the_author_and_is_only_written_for_live_captures() {
+    let store = test_store("screenshot-avatar");
+    let host = std::sync::Arc::new(WinePathHostActions::default());
+    let sink = GameLogSideEffectSink::new(crate::RuntimeEventBus::new(), None);
+    let author = RuntimeAuthIdentity {
+        user_id: "usr_self".into(),
+        display_name: "Self".into(),
+    };
+    let input = ScreenshotInput {
+        created_at: SHOT_AT.into(),
+        path: WINE_SCREENSHOT_PATH.into(),
+        snapshot: RuntimeSnapshot {
+            location: LOCATION.into(),
+            players: vec![
+                PlayerState {
+                    user_id: "usr_self".into(),
+                    display_name: "Self".into(),
+                    join_time_ms: None,
+                },
+                PlayerState {
+                    user_id: "usr_other".into(),
+                    display_name: "Other".into(),
+                    join_time_ms: None,
+                },
+            ],
+            ..RuntimeSnapshot::default()
+        },
+    };
+
+    for is_live in [true, false] {
+        handle_screenshot(
+            &store,
+            &store.config,
+            host.clone(),
+            &sink,
+            &author,
+            input.clone(),
+            is_live,
+        )
+        .await
+        .unwrap();
+    }
+
+    let metadata = host.metadata.lock().unwrap();
+    let avatar_id = "avtr_12345678-1234-1234-1234-1234567890ab";
+    assert_eq!(metadata[0]["author"]["avatarId"], avatar_id);
+    assert_eq!(metadata[0]["players"][0]["avatarId"], avatar_id);
+    assert!(metadata[0]["players"][1].get("avatarId").is_none());
+    assert!(metadata[1]["author"].get("avatarId").is_none());
+    assert!(metadata[1]["players"][0].get("avatarId").is_none());
+    assert_eq!(*host.indexed_paths.lock().unwrap(), [HOST_SCREENSHOT_PATH]);
 }

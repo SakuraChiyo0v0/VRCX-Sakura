@@ -191,6 +191,7 @@ export function useFriendListColumns({
                     return imageUrl ? (
                         <FadeInImage
                             src={imageUrl}
+                            ugcThumbnail={{ key: `user:${row.original.id}` }}
                             alt={
                                 row.original?.displayName ||
                                 normalizeId(row.original?.id) ||

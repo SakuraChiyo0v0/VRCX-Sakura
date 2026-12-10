@@ -5705,6 +5705,7 @@
                 "description": "Description",
                 "id": "Avatar ID",
                 "copy_id": "Copy ID",
+                "view_screenshots": "Photos taken with this avatar",
                 "url": "VRChat Link",
                 "copy_url": "Copy URL",
                 "vrcx_url": "Share Link",

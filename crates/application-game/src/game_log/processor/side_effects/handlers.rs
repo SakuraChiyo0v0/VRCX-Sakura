@@ -116,7 +116,11 @@ pub(super) fn handle_now_playing_transport(
     }
 }
 
-pub(super) fn handle_screenshot(deps: GameLogSideEffectDeps, input: ScreenshotInput) {
+pub(super) fn handle_screenshot(
+    deps: GameLogSideEffectDeps,
+    input: ScreenshotInput,
+    is_live: bool,
+) {
     deps.tasks.clone().spawn(async move {
         if let Err(error) = runtime_screenshot::handle_screenshot(
             deps.stores.locations.as_ref(),
@@ -125,6 +129,7 @@ pub(super) fn handle_screenshot(deps: GameLogSideEffectDeps, input: ScreenshotIn
             &deps.side_effect_sink,
             &deps.auth_identity,
             input,
+            is_live,
         )
         .await
         {

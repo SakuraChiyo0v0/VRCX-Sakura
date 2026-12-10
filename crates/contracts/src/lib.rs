@@ -69,7 +69,7 @@ pub use llm::{
     AssistantTurn, ChatMessage, FunctionCall, LlmEndpointDetectModelsResult, LlmModelReasoning,
     LlmRequestOptions, ToolCall, ToolDefinition,
 };
-pub use media::UgcCategory;
+pub use media::{UgcCategory, UgcThumbnailResponse};
 pub use persistence::{ApplicationErrorPayload, ApplicationErrorSource, SqliteErrorCategory};
 pub use profile_backup::{
     ProfileBackupKind, ProfileRestoreAppVersionCheck, ProfileRestoreArchiveCheck,

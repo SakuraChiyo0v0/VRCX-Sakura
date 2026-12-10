@@ -3,9 +3,10 @@ use vrcx_0_application_core::{ConfigStore, RuntimeAuthIdentity};
 
 use crate::game_log::host::GameLogHostActions;
 use crate::game_log::ingest::ScreenshotInput;
-use crate::game_log::runtime_state::world_id_from_location;
+use crate::game_log::runtime_state::{parse_event_time_ms, world_id_from_location};
 use crate::{Error, Result};
 use crate::{GameLogSideEffectEvent, GameLogSideEffectSink, ScreenshotProcessedPayload};
+use vrcx_0_core::screenshots::{AuthorDetail, PlayerDetail};
 use vrcx_0_core::OwnerId;
 
 const FALLBACK_LOCATION_MAX_AGE_MS: i64 = 15 * 60 * 1000;
@@ -30,6 +31,7 @@ pub async fn handle_screenshot(
     side_effect_sink: &GameLogSideEffectSink,
     author: &RuntimeAuthIdentity,
     input: ScreenshotInput,
+    is_live: bool,
 ) -> Result<()> {
     let logged_path = input.path.trim().to_string();
     if logged_path.is_empty() {
@@ -52,18 +54,30 @@ pub async fn handle_screenshot(
             screenshot_context(store, &OwnerId::new(author.user_id.clone()), &input)?
         {
             let world_id = world_id_from_location(&context.location);
-            let metadata = build_metadata(author, &context, &world_id);
+            let avatar_id = if is_live {
+                parse_event_time_ms(&input.created_at)
+                    .and_then(|time| host_actions.screenshot_avatar_id(&author.user_id, time))
+            } else {
+                None
+            };
+            let metadata = build_metadata(author, &context, &world_id, avatar_id.as_deref());
             let metadata_json = serde_json::to_string(&metadata)?;
             let path_for_task = screenshot_path.clone();
             let world_id_for_task = world_id.clone();
             let host_actions_for_task = std::sync::Arc::clone(&host_actions);
             let written = tokio::task::spawn_blocking(move || {
-                host_actions_for_task.add_screenshot_metadata(
+                let path = host_actions_for_task.add_screenshot_metadata(
                     &path_for_task,
                     &metadata_json,
                     &world_id_for_task,
                     modify_filename,
-                )
+                );
+                if is_live && !path.is_empty() {
+                    if let Err(error) = host_actions_for_task.index_new_screenshot(&path) {
+                        tracing::warn!(%error, "failed to index new screenshot");
+                    }
+                }
+                path
             })
             .await
             .map_err(|error| Error::Custom(format!("screenshot metadata task: {error}")))?;
@@ -173,23 +187,29 @@ fn build_metadata(
     author: &RuntimeAuthIdentity,
     context: &ScreenshotContext,
     world_id: &str,
+    avatar_id: Option<&str>,
 ) -> serde_json::Value {
     serde_json::json!({
         "application": "VRCX-0",
         "version": 1,
-        "author": {
-            "id": &author.user_id,
-            "displayName": &author.display_name,
+        "author": AuthorDetail {
+            id: author.user_id.clone(),
+            display_name: Some(author.display_name.clone()),
+            avatar_id: avatar_id.map(str::to_owned),
         },
         "world": {
             "name": &context.world_name,
             "id": world_id,
             "instanceId": &context.location,
         },
-        "players": context.players.iter().map(|player| serde_json::json!({
-            "id": &player.user_id,
-            "displayName": &player.display_name,
-        })).collect::<Vec<_>>(),
+        "players": context.players.iter().map(|player| PlayerDetail {
+            id: player.user_id.clone(),
+            display_name: player.display_name.clone(),
+            avatar_id: avatar_id
+                .filter(|_| player.user_id == author.user_id)
+                .map(str::to_owned),
+            ..Default::default()
+        }).collect::<Vec<_>>(),
     })
 }
 

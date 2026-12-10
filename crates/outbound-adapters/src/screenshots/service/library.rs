@@ -75,6 +75,23 @@ fn screenshot_library_entry_from_path(
     })
 }
 
+pub fn index_new_screenshot(root: &str, cache: &MetadataCacheDb, path: &Path) -> Result<()> {
+    if root.is_empty()
+        || !super::paths::is_vrchat_screenshot_path(path)
+        || !vrcx_0_platform::path_utils::is_path_inside_directory(path, Path::new(root))
+    {
+        return Ok(());
+    }
+    let _index = cache.lock_library_index();
+    let Some(entry) = screenshot_library_entry_from_path(root, path) else {
+        return Err(crate::Error::Custom(
+            "new screenshot could not be read for indexing".into(),
+        ));
+    };
+    cache.replace_library_entries(root, &HashSet::new(), &[entry], false)?;
+    Ok(())
+}
+
 pub(super) fn scan_screenshot_library_in(
     root: &Path,
     cache: &MetadataCacheDb,
@@ -94,6 +111,7 @@ pub(super) fn scan_screenshot_library_in(
         return status;
     }
 
+    let _index = cache.lock_library_index();
     let root_string = path_string(root);
     let existing = cache.library_file_states(&root_string);
     let mut seen = HashSet::new();

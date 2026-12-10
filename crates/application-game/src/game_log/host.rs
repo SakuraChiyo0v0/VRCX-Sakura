@@ -12,6 +12,14 @@ pub trait GameLogHostActions: Send + Sync {
         modify_filename: bool,
     ) -> String;
 
+    fn index_new_screenshot(&self, _path: &str) -> Result<()> {
+        Ok(())
+    }
+
+    fn screenshot_avatar_id(&self, _user_id: &str, _captured_at_ms: i64) -> Option<String> {
+        None
+    }
+
     /// The game log holds paths as the game sees them, which under Proton are Wine paths.
     fn resolve_game_path(&self, path: &str) -> String {
         path.to_string()

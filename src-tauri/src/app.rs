@@ -281,6 +281,19 @@ pub fn run() {
             });
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .register_asynchronous_uri_scheme_protocol("vrcx-0-boop-img", |ctx, request, responder| {
+            let app_handle = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let response = match app_handle.try_state::<AppState>() {
+                    Some(state) => bootstrap::boop_preview_protocol_response(request, &state).await,
+                    None => tauri::http::Response::builder()
+                        .status(tauri::http::StatusCode::SERVICE_UNAVAILABLE)
+                        .body(Vec::new().into())
+                        .unwrap(),
+                };
+                responder.respond(response);
+            });
+        })
         .register_asynchronous_uri_scheme_protocol("vrcx-0-img", move |ctx, request, responder| {
             let app_handle = ctx.app_handle().clone();
             tauri::async_runtime::spawn_blocking(move || {

@@ -194,6 +194,12 @@ mod tests {
 
         assert_eq!(std::fs::read(&first)?, SMALL_PNG);
 
+        drop(cache);
+        drop(runtime);
+        let cache = ImageCache::new(dir.path.join("ImageCache"))?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         let second =
             runtime.block_on(cache.get_image_with_fetch("avatar-file", "1", || async {
                 Err::<Vec<u8>, _>(Error::Custom("unexpected cache miss".into()))

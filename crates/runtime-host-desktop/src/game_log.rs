@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use crate::game_isolation::GameIsolationRuntime;
-use crate::log_watcher::{GameLogEvent, GameLogEventOrigin, GameLogEventSink, LogWatcher};
+use crate::log_watcher::{
+    CurrentUserLocalPresenceObserver, GameLogEvent, GameLogEventOrigin, GameLogEventSink,
+    LogWatcher,
+};
 use crate::{HostFileAccess, Result};
 use vrcx_0_application_activity::ActivityRouter;
 use vrcx_0_application_core::Error as RuntimeError;
@@ -17,7 +20,7 @@ use vrcx_0_application_game::{
 };
 use vrcx_0_contracts::InstanceRosterObserver;
 use vrcx_0_host_desktop::{clipboard, game_launch, vrchat_paths};
-use vrcx_0_persistence::DatabaseService;
+use vrcx_0_persistence::{screenshot_cache::MetadataCacheDb, DatabaseService};
 use vrcx_0_platform::app_paths::AppPaths;
 
 pub(crate) const GAME_LOG_PERSISTENCE_RESUME_AFTER_CONFIG_KEY: &str =
@@ -37,6 +40,8 @@ fn host_error(error: vrcx_0_platform::Error) -> RuntimeError {
 struct HostGameLogActions {
     file_access: HostFileAccess,
     app_paths: AppPaths,
+    current_user_presence: Arc<CurrentUserLocalPresenceObserver>,
+    screenshot_cache: MetadataCacheDb,
 }
 
 impl GameLogHostActions for HostGameLogActions {
@@ -83,6 +88,23 @@ impl GameLogHostActions for HostGameLogActions {
         )
     }
 
+    fn index_new_screenshot(&self, path: &str) -> RuntimeResult<()> {
+        vrcx_0_outbound_adapters::screenshots::index_new_screenshot(
+            &vrchat_paths::vrchat_photos_location(),
+            &self.screenshot_cache,
+            std::path::Path::new(path),
+        )?;
+        Ok(())
+    }
+
+    fn screenshot_avatar_id(&self, user_id: &str, captured_at_ms: i64) -> Option<String> {
+        let snapshot = self
+            .current_user_presence
+            .realtime()?
+            .current_user_snapshot()?;
+        screenshot_avatar_from_snapshot(&snapshot, user_id, captured_at_ms).map(str::to_owned)
+    }
+
     fn resolve_game_path(&self, path: &str) -> String {
         #[cfg(target_os = "linux")]
         {
@@ -94,6 +116,21 @@ impl GameLogHostActions for HostGameLogActions {
             path.to_string()
         }
     }
+}
+
+fn screenshot_avatar_from_snapshot<'a>(
+    snapshot: &'a serde_json::Value,
+    user_id: &str,
+    captured_at_ms: i64,
+) -> Option<&'a str> {
+    let observed_at_ms = snapshot[vrcx_0_core::derived_keys::PREVIOUS_AVATAR_SWAP_TIME].as_i64()?;
+    let avatar_id = snapshot["currentAvatar"].as_str()?;
+    (snapshot["id"].as_str() == Some(user_id)
+        && !user_id.is_empty()
+        && observed_at_ms > 0
+        && observed_at_ms <= captured_at_ms
+        && vrcx_0_core::vrchat_ids::is_avatar_id(avatar_id))
+    .then_some(avatar_id)
 }
 
 pub struct GameLogHostRuntime {
@@ -116,6 +153,8 @@ pub struct GameLogHostRuntimeDeps {
     pub world_cache: Arc<WorldCache>,
     pub file_access: HostFileAccess,
     pub app_paths: AppPaths,
+    pub(crate) current_user_presence: Arc<CurrentUserLocalPresenceObserver>,
+    pub(crate) screenshot_cache: MetadataCacheDb,
     pub snapshot: RuntimeSnapshotStore,
     pub activity_router: ActivityRouter,
     pub instance_roster_observer: Option<Arc<dyn InstanceRosterObserver>>,
@@ -154,6 +193,8 @@ impl GameLogHostRuntime {
             host_actions: Arc::new(HostGameLogActions {
                 file_access: deps.file_access,
                 app_paths: deps.app_paths,
+                current_user_presence: deps.current_user_presence,
+                screenshot_cache: deps.screenshot_cache,
             }),
             activity: Arc::new(deps.activity_router),
             world_cache: Arc::clone(&deps.world_cache),
@@ -319,7 +360,29 @@ impl GameProcessEventSink for GameLogHostRuntime {
 
 #[cfg(test)]
 mod tests {
-    use super::later_timestamp;
+    use super::{later_timestamp, screenshot_avatar_from_snapshot};
+
+    #[test]
+    fn screenshot_model_must_be_observed_by_capture_time_for_the_same_account() {
+        let avatar_id = "avtr_12345678-1234-1234-1234-1234567890ab";
+        let snapshot = serde_json::json!({
+            "id": "usr_author",
+            "currentAvatar": avatar_id,
+            "$previousAvatarSwapTime": 2000,
+        });
+        assert_eq!(
+            screenshot_avatar_from_snapshot(&snapshot, "usr_author", 2100),
+            Some(avatar_id)
+        );
+        assert_eq!(
+            screenshot_avatar_from_snapshot(&snapshot, "usr_author", 1999),
+            None
+        );
+        assert_eq!(
+            screenshot_avatar_from_snapshot(&snapshot, "usr_other", 2100),
+            None
+        );
+    }
 
     #[test]
     fn resume_cutoff_only_advances_the_watcher_boundary() {

@@ -1,6 +1,13 @@
+// @vitest-environment jsdom
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Children, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { isTauri } from '@/platform/tauri/assets';
+import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
+import { getRecentBoopEmojis } from '@/services/boopRecentService';
 
 type CapturedButton = {
     label: string;
@@ -14,6 +21,12 @@ const controls = vi.hoisted(() => ({
 
 vi.mock('react-router', () => ({
     useNavigate: () => vi.fn()
+}));
+
+vi.mock('@/platform/tauri/assets', () => ({
+    isTauri: vi.fn(() => false),
+    convertFileSrc: (file: string, scheme: string) =>
+        `http://${scheme}.localhost/${file}`
 }));
 
 vi.mock('@/repositories/vrchatMediaRepository', () => ({
@@ -32,10 +45,12 @@ vi.mock('@/ui/shadcn/button', async () => {
 
     return {
         Button: ({
+            'aria-label': ariaLabel,
             children,
             disabled = false,
             onClick
         }: {
+            'aria-label'?: string;
             children?: ReactNode;
             disabled?: boolean;
             onClick?: () => void;
@@ -49,7 +64,7 @@ vi.mock('@/ui/shadcn/button', async () => {
             });
             return React.createElement(
                 'button',
-                { disabled, onClick },
+                { 'aria-label': ariaLabel, disabled, onClick },
                 children
             );
         }
@@ -84,6 +99,7 @@ function findButton(label: string): CapturedButton {
 describe('BoopEmojiDialog', () => {
     beforeEach(() => {
         controls.buttons.length = 0;
+        vi.mocked(isTauri).mockReturnValue(false);
     });
 
     it('sends a boop without an emoji when nothing is selected', async () => {
@@ -100,5 +116,33 @@ describe('BoopEmojiDialog', () => {
 
         send.onClick?.();
         await vi.waitFor(() => expect(onSend).toHaveBeenCalledWith(null));
+    });
+
+    it('loads default previews through the desktop cache and retries a failed preview', async () => {
+        vi.mocked(isTauri).mockReturnValue(true);
+        vi.mocked(getRecentBoopEmojis).mockResolvedValue([]);
+        vi.mocked(
+            vrchatMediaRepository.collectInventoryItems
+        ).mockResolvedValue({ items: [], truncated: false });
+        render(
+            <BoopEmojiDialog open onOpenChange={vi.fn()} onSend={vi.fn()} />
+        );
+        const tile = screen.getByRole('button', { name: 'Angry' });
+        const initial = tile.querySelector('img');
+        expect(initial?.getAttribute('src')).toBe(
+            'http://vrcx-0-boop-img.localhost/Angry.webp'
+        );
+
+        fireEvent.error(initial!);
+        expect(tile.querySelector('img')).toBeNull();
+        expect(tile.querySelector('svg')).not.toBeNull();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'common.action.retry' })
+        );
+        await waitFor(() =>
+            expect(tile.querySelector('img')?.getAttribute('src')).toBe(
+                'http://vrcx-0-boop-img.localhost/Angry.webp?retry=1'
+            )
+        );
     });
 });

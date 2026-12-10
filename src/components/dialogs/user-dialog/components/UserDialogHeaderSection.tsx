@@ -754,6 +754,7 @@ export function UserDialogHeaderSection({
             media={
                 <UserDialogHeaderMedia
                     key={profile.id}
+                    userId={profile.id}
                     bannerAlt={profile.displayName || profile.id || 'User'}
                     bannerColor={bannerColor}
                     bannerFallbackUrl={bannerFallbackUrl}

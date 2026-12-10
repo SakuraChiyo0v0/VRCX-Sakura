@@ -21,6 +21,7 @@ interface UserDialogHeaderMediaProps {
     onOpenUserIcon: () => void;
     userIconLabel: string;
     userIconUrl: string;
+    userId?: string;
 }
 
 export function UserDialogHeaderMedia({
@@ -34,7 +35,8 @@ export function UserDialogHeaderMedia({
     onBannerClick,
     onOpenUserIcon,
     userIconLabel,
-    userIconUrl
+    userIconUrl,
+    userId
 }: UserDialogHeaderMediaProps): ReactElement {
     const { animatedUrl, staticUrl } =
         resolveProfileDecorationAssetUrls(iconFrame);
@@ -136,6 +138,14 @@ export function UserDialogHeaderMedia({
                     >
                         <FadeInImage
                             src={userIconUrl}
+                            ugcThumbnail={
+                                userId
+                                    ? {
+                                          key: `user:${userId}`,
+                                          priority: 'detail'
+                                      }
+                                    : undefined
+                            }
                             alt=""
                             className="size-full object-cover"
                         />

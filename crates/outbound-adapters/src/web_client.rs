@@ -335,6 +335,18 @@ impl vrcx_0_application_core::WebClientPort for WebClient {
             .map_err(|error| crate::Error::Custom(error.to_string()))
     }
 
+    async fn fetch_ugc_thumbnail(
+        &self,
+        url: &str,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+    ) -> crate::Result<vrcx_0_contracts::UgcThumbnailResponse> {
+        self.image_fetcher
+            .fetch_ugc_thumbnail(url, etag, last_modified)
+            .await
+            .map_err(|error| crate::Error::Custom(error.to_string()))
+    }
+
     async fn measure_download_speed(
         &self,
         url: &str,

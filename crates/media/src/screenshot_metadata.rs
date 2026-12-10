@@ -165,6 +165,9 @@ pub fn get_screenshot_metadata(path: &str) -> Option<ScreenshotMetadata> {
                 if got_vrchat {
                     result.players = vrcx.players;
                     result.world.instance_id = vrcx.world.instance_id;
+                    if result.author.id == vrcx.author.id {
+                        result.author.avatar_id = vrcx.author.avatar_id;
+                    }
                 } else {
                     result = vrcx;
                 }
@@ -248,14 +251,14 @@ mod tests {
         let vrcx = serde_json::json!({
             "application": "VRCX-0",
             "version": 1,
-            "author": { "id": "usr_vrcx", "displayName": "VRCX Author" },
+            "author": { "id": "usr_author", "displayName": "VRCX Author", "avatarId": "avtr_author" },
             "world": {
                 "id": "wrld_vrcx",
                 "name": "VRCX World",
                 "instanceId": "wrld_vrcx:456"
             },
             "players": [
-                { "id": "usr_friend", "displayName": "Friend" }
+                { "id": "usr_friend", "displayName": "Friend", "avatarId": "avtr_friend" }
             ]
         })
         .to_string();
@@ -271,6 +274,11 @@ mod tests {
 
         assert_eq!(metadata.application.as_deref(), Some("VRChat"));
         assert_eq!(metadata.author.id, "usr_author");
+        assert_eq!(metadata.author.avatar_id.as_deref(), Some("avtr_author"));
+        assert_eq!(
+            metadata.players[0].avatar_id.as_deref(),
+            Some("avtr_friend")
+        );
         assert_eq!(metadata.world.id, "wrld_xmp");
         assert_eq!(metadata.world.name.as_deref(), Some("XMP World"));
         assert_eq!(metadata.world.instance_id, "wrld_vrcx:456");

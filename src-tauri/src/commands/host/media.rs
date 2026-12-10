@@ -6,7 +6,30 @@ use tauri::{AppHandle, State};
 
 use crate::error::AppError;
 use crate::state::AppState;
-use vrcx_0_contracts::UgcCategory;
+use vrcx_0_contracts::{UgcCategory, UgcThumbnailResponse};
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__fetch_ugc_thumbnail(
+    state: State<'_, AppState>,
+    account_id: String,
+    endpoint: String,
+    url: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+) -> Result<UgcThumbnailResponse, AppError> {
+    Ok(state
+        .runtime_host()
+        .media()
+        .fetch_ugc_thumbnail(
+            &account_id,
+            &endpoint,
+            &url,
+            etag.as_deref(),
+            last_modified.as_deref(),
+        )
+        .await?)
+}
 
 #[tauri::command]
 #[specta::specta]

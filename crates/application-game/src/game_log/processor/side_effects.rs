@@ -88,10 +88,10 @@ impl GameLogSideEffectDeps {
 pub(super) fn dispatch_side_effect(
     deps: GameLogSideEffectDeps,
     side_effect: GameLogSideEffect,
-    deliver_activity: bool,
+    is_live: bool,
 ) {
     match side_effect {
-        GameLogSideEffect::Video(input) => handle_video(deps, input, deliver_activity),
+        GameLogSideEffect::Video(input) => handle_video(deps, input, is_live),
         GameLogSideEffect::VideoDetails {
             created_at,
             video_url,
@@ -109,7 +109,7 @@ pub(super) fn dispatch_side_effect(
                 EmptyEventPayload::default(),
             ));
         }
-        GameLogSideEffect::Screenshot(input) => handle_screenshot(deps, input),
+        GameLogSideEffect::Screenshot(input) => handle_screenshot(deps, input, is_live),
         GameLogSideEffect::ApiRequest { url } => handle_api_request(deps, url),
         GameLogSideEffect::Sticker {
             user_id,

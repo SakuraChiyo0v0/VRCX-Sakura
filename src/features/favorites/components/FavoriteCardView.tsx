@@ -142,8 +142,11 @@ export function FavoriteCardView({
                 >
                     {item.isLoadingDetail ? (
                         <Skeleton className="size-full rounded-none" />
-                    ) : item.imageUrl && !item.isUnavailable ? (
+                    ) : item.imageUrl &&
+                      !item.isUnavailable &&
+                      !item.isDeleted ? (
                         <FadeInImage
+                            ugcThumbnail={{ key: `${item.kind}:${item.id}` }}
                             src={
                                 density.value === 'compact'
                                     ? item.imageSmallUrl || item.imageUrl
@@ -282,9 +285,14 @@ export function FavoriteCardView({
                     <span className="flex size-full items-center justify-center overflow-hidden">
                         {item.isLoadingDetail ? (
                             <Skeleton className="size-full rounded-none" />
-                        ) : item.imageSmallUrl || item.imageUrl ? (
+                        ) : !item.isUnavailable &&
+                          !item.isDeleted &&
+                          (item.imageSmallUrl || item.imageUrl) ? (
                             <FadeInImage
                                 src={item.imageSmallUrl || item.imageUrl}
+                                ugcThumbnail={{
+                                    key: `${item.kind}:${item.id}`
+                                }}
                                 alt={item.title || ''}
                                 loading="lazy"
                                 className="size-full object-cover"
@@ -380,9 +388,14 @@ export function FavoriteCardView({
                             isFriend && 'bg-muted rounded-full border'
                         )}
                     >
-                        {item.imageSmallUrl || item.imageUrl ? (
+                        {!item.isUnavailable &&
+                        !item.isDeleted &&
+                        (item.imageSmallUrl || item.imageUrl) ? (
                             <FadeInImage
                                 src={item.imageSmallUrl || item.imageUrl}
+                                ugcThumbnail={{
+                                    key: `${item.kind}:${item.id}`
+                                }}
                                 alt={item.title || ''}
                                 loading="lazy"
                                 className="size-full object-cover"

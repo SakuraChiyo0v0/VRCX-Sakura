@@ -4,9 +4,71 @@ use tauri::http::header::{
     ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
 };
 use tauri::http::{Request, Response, StatusCode};
+use tokio::sync::Semaphore;
+use vrcx_0_core::image_sniff::sniff_image_mime;
 use vrcx_0_runtime_host_desktop::RecapAudioRuntime;
 
 use crate::state::AppState;
+
+static BOOP_PREVIEW_REQUESTS: Semaphore = Semaphore::const_new(8);
+
+fn default_boop_preview_filename(path: &str) -> Option<&str> {
+    let name = path.strip_prefix('/')?;
+    let (stem, extension) = name.rsplit_once('.')?;
+    (!stem.is_empty()
+        && name.len() <= 96
+        && matches!(extension, "webp" | "gif")
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+    .then_some(name)
+}
+
+pub async fn boop_preview_protocol_response(
+    request: Request<Vec<u8>>,
+    state: &AppState,
+) -> Response<Cow<'static, [u8]>> {
+    let response = || Response::builder().header(CACHE_CONTROL, "no-store");
+    let path = percent_encoding::percent_decode_str(request.uri().path()).decode_utf8();
+    let Some(file_name) = path.as_deref().ok().and_then(default_boop_preview_filename) else {
+        return response()
+            .status(StatusCode::BAD_REQUEST)
+            .body(Vec::new().into())
+            .unwrap();
+    };
+    let retry = request
+        .uri()
+        .query()
+        .is_some_and(|query| query.starts_with("retry="));
+    let _permit = BOOP_PREVIEW_REQUESTS
+        .acquire()
+        .await
+        .expect("boop preview semaphore is never closed");
+    match state
+        .runtime_host()
+        .media()
+        .default_boop_preview(file_name, retry)
+        .await
+    {
+        Ok(bytes) => match sniff_image_mime(&bytes) {
+            Some(content_type) => response()
+                .header(CONTENT_TYPE, content_type)
+                .body(bytes.into())
+                .unwrap(),
+            None => response()
+                .status(StatusCode::BAD_GATEWAY)
+                .body(Vec::new().into())
+                .unwrap(),
+        },
+        Err(error) => {
+            tracing::debug!(file_name, %error, "default boop preview unavailable");
+            response()
+                .status(StatusCode::BAD_GATEWAY)
+                .body(Vec::new().into())
+                .unwrap()
+        }
+    }
+}
 
 pub fn screenshot_protocol_response(
     request: Request<Vec<u8>>,
@@ -225,6 +287,34 @@ pub fn recap_audio_protocol_response(
             .header(CONTENT_RANGE, format!("bytes */{}", audio.len()))
             .body(Vec::new().into())
             .unwrap(),
+    }
+}
+
+#[cfg(test)]
+mod boop_preview_tests {
+    use super::default_boop_preview_filename;
+
+    #[test]
+    fn accepts_default_preview_filenames() {
+        for name in ["Angry.webp", "Snowball_-_emoji_animation_type.gif"] {
+            assert_eq!(
+                default_boop_preview_filename(&format!("/{name}")),
+                Some(name)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_paths_and_other_file_types() {
+        for path in [
+            "/../Angry.webp",
+            "//wiki-files.vrchat.com/Angry.webp",
+            "/C:\\Angry.webp",
+            "/Angry.svg",
+            "/.webp",
+        ] {
+            assert!(default_boop_preview_filename(path).is_none());
+        }
     }
 }
 

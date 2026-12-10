@@ -8,8 +8,8 @@ use vrcx_0_contracts::external_api::{
     ExternalWebExecuteRequest,
 };
 use vrcx_0_contracts::{
-    RealtimeAuthTokenFetch, RealtimeConnectionOptions, VrchatRequest, VrchatResponse, VrchatScope,
-    WebExecuteRequest,
+    RealtimeAuthTokenFetch, RealtimeConnectionOptions, UgcThumbnailResponse, VrchatRequest,
+    VrchatResponse, VrchatScope, WebExecuteRequest,
 };
 
 use crate::{Error, Result};
@@ -31,6 +31,14 @@ pub trait WebClientPort: Send + Sync {
     fn save_cookies(&self);
     fn proxy_url(&self) -> Option<String>;
     async fn fetch_image(&self, url: &str) -> Result<Vec<u8>>;
+    async fn fetch_ugc_thumbnail(
+        &self,
+        _url: &str,
+        _etag: Option<&str>,
+        _last_modified: Option<&str>,
+    ) -> Result<UgcThumbnailResponse> {
+        Err(Error::Custom("UGC thumbnail fetch unavailable.".into()))
+    }
     fn realtime_connection_options(&self) -> RealtimeConnectionOptions;
     fn clear_cookies(&self);
     fn clear_cookies_everywhere(&self);
@@ -97,6 +105,17 @@ impl WebClient {
 
     pub async fn fetch_image(&self, url: &str) -> Result<Vec<u8>> {
         self.inner.fetch_image(url).await
+    }
+
+    pub async fn fetch_ugc_thumbnail(
+        &self,
+        url: &str,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+    ) -> Result<UgcThumbnailResponse> {
+        self.inner
+            .fetch_ugc_thumbnail(url, etag, last_modified)
+            .await
     }
 
     pub fn realtime_connection_options(&self) -> RealtimeConnectionOptions {

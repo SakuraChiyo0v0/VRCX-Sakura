@@ -324,6 +324,8 @@ pub struct AuthorDetail {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -346,6 +348,8 @@ pub struct PlayerDetail {
     pub display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pos: Option<[f32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_id: Option<String>,
 }
 
 impl ScreenshotMetadata {
@@ -428,6 +432,7 @@ pub fn parse_vrc_image(xml_string: &str) -> ScreenshotMetadata {
         author: AuthorDetail {
             id: author_id.unwrap_or_default(),
             display_name: author_name,
+            avatar_id: None,
         },
         world: WorldDetail {
             id: world_id.clone().unwrap_or_default(),
@@ -550,6 +555,7 @@ pub fn parse_lfs_picture(metadata_string: &str) -> ScreenshotMetadata {
                                 pp[4].into()
                             },
                             pos: Some([x, y, z]),
+                            avatar_id: None,
                         });
                     }
                 }

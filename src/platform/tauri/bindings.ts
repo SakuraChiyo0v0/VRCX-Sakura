@@ -2476,6 +2476,20 @@ export const commands = {
             defaultName,
             base64Data
         }),
+    appFetchUgcThumbnail: (
+        accountId: string,
+        endpoint: string,
+        url: string,
+        etag: string | null,
+        lastModified: string | null
+    ) =>
+        __TAURI_INVOKE<UgcThumbnailResponse>('app__fetch_ugc_thumbnail', {
+            accountId,
+            endpoint,
+            url,
+            etag,
+            lastModified
+        }),
     appResizeImageToFitLimits: (base64data: string) =>
         __TAURI_INVOKE<string>('app__resize_image_to_fit_limits', {
             base64data
@@ -3684,6 +3698,7 @@ export type AuthenticatedSessionSnapshot = {
 export type AuthorDetail = {
     id?: string;
     displayName?: string | null;
+    avatarId?: string | null;
 };
 
 export type AutoLoginOutcome = LoginSessionState | AutoLoginTerminalOutcome;
@@ -7200,6 +7215,7 @@ export type PlayerDetail = {
     id?: string;
     displayName?: string;
     pos?: [number | null, number | null, number | null] | null;
+    avatarId?: string | null;
 };
 
 export type PlayerListSnapshotContext = {
@@ -8373,6 +8389,16 @@ export type TtsVoice = {
 };
 
 export type TurnStatus = 'running' | 'done' | 'error' | 'cancelled';
+
+export type UgcThumbnailResponse = {
+    status: number;
+    mimeType: string | null;
+    base64: string | null;
+    etag: string | null;
+    lastModified: string | null;
+    noStore: boolean;
+    noCache: boolean;
+};
 
 export type UpdaterMetadata = {
     currentVersion: string;

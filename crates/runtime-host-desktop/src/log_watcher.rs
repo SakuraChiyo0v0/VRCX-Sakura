@@ -50,11 +50,15 @@ impl CurrentUserLocalPresenceObserver {
     pub fn bind(&self, realtime: &Arc<RealtimeHostRuntime>) {
         let _ = self.realtime.set(Arc::downgrade(realtime));
     }
+
+    pub(crate) fn realtime(&self) -> Option<Arc<RealtimeHostRuntime>> {
+        self.realtime.get().and_then(Weak::upgrade)
+    }
 }
 
 impl InstanceRosterObserver for CurrentUserLocalPresenceObserver {
     fn on_instance_roster(&self, _snapshot: InstanceRosterSnapshot) {
-        if let Some(realtime) = self.realtime.get().and_then(Weak::upgrade) {
+        if let Some(realtime) = self.realtime() {
             realtime.refresh_current_user_local_presence();
         }
     }

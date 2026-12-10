@@ -1,0 +1,218 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { UgcThumbnailResponse } from '@/platform/tauri/bindings';
+
+import type { CachedUgcThumbnail } from './ugcThumbnailCacheStorage';
+import {
+    createUgcThumbnailRequest,
+    lookupUgcThumbnail,
+    purgeUgcThumbnailGroup,
+    refreshUgcThumbnail,
+    subscribeToUgcThumbnailInvalidation
+} from './ugcThumbnailService';
+
+const mocks = vi.hoisted(() => ({
+    fetch: vi.fn(),
+    entries: new Map<string, CachedUgcThumbnail>(),
+    decode: vi.fn()
+}));
+
+vi.mock('@/platform/tauri/bindings', () => ({
+    commands: { appFetchUgcThumbnail: mocks.fetch }
+}));
+
+vi.mock('./ugcThumbnailCacheStorage', () => ({
+    readUgcThumbnail: async (key: string) => mocks.entries.get(key),
+    writeUgcThumbnail: async (key: string, entry?: CachedUgcThumbnail) => {
+        if (entry) {
+            mocks.entries.set(key, entry);
+        } else {
+            mocks.entries.delete(key);
+        }
+    },
+    deleteUgcThumbnailGroup: async (prefix: string) => {
+        for (const key of mocks.entries.keys()) {
+            if (key.startsWith(prefix)) {
+                mocks.entries.delete(key);
+            }
+        }
+    }
+}));
+
+const imageUrl = (version: number) =>
+    `https://api.vrchat.cloud/api/1/image/file_abcd/${version}/128`;
+const requestFor = (url = imageUrl(1), account = 'usr_test') =>
+    createUgcThumbnailRequest(url, account, '', 'file:file_abcd')!;
+const response = (
+    status: number,
+    fields: Partial<UgcThumbnailResponse> = {}
+): UgcThumbnailResponse => ({
+    status,
+    mimeType: null,
+    base64: null,
+    etag: null,
+    lastModified: null,
+    noCache: false,
+    noStore: false,
+    ...fields
+});
+const updatedImage = response(200, { mimeType: 'image/png', base64: 'AQID' });
+
+function stored(
+    source: string,
+    validatedAt = Date.now() - 25 * 60 * 60 * 1000
+) {
+    const request = requestFor(source);
+    const entry: CachedUgcThumbnail = {
+        key: request.key,
+        source,
+        validatedAt,
+        image: new Blob(['previous'], { type: 'image/png' }),
+        etag: '"old"',
+        lastModified: 'Wed, 09 Dec 2026 00:00:00 GMT',
+        noCache: false
+    };
+    mocks.entries.set(request.key, entry);
+    return entry;
+}
+
+describe('UGC thumbnail caching', () => {
+    beforeEach(() => {
+        mocks.entries.clear();
+        mocks.fetch.mockReset();
+        mocks.decode.mockReset().mockResolvedValue(undefined);
+        vi.stubGlobal(
+            'Image',
+            class {
+                decode = mocks.decode;
+            }
+        );
+    });
+
+    it('uses one key per entity and size while isolating viewer accounts and endpoints', () => {
+        expect(requestFor(imageUrl(1)).key).toBe(requestFor(imageUrl(2)).key);
+        expect(requestFor(imageUrl(1), 'usr_other').key).not.toBe(
+            requestFor().key
+        );
+        expect(
+            createUgcThumbnailRequest(
+                imageUrl(1),
+                'usr_test',
+                'https://example.test/api/1',
+                'file:file_abcd'
+            )?.key
+        ).not.toBe(requestFor().key);
+        expect(requestFor(imageUrl(1).replace('/128', '/64')).key).not.toBe(
+            requestFor().key
+        );
+        for (const url of [
+            'https://other.example/preview.png',
+            'https://api.vrchat.cloud/api/1/auth/user',
+            imageUrl(1) + '?token=example',
+            imageUrl(1).replace('/128', '/1024')
+        ]) {
+            expect(requestFor(url)).toBeUndefined();
+        }
+    });
+
+    it('reuses a fresh version without a request and sends validators when it expires', async () => {
+        const cached = stored(imageUrl(1), Date.now());
+        const request = requestFor();
+        expect(await lookupUgcThumbnail(request)).toEqual(cached);
+        expect(await refreshUgcThumbnail(request, cached, false)).toEqual({
+            kind: 'image',
+            image: cached.image
+        });
+        expect(mocks.fetch).not.toHaveBeenCalled();
+        mocks.fetch.mockResolvedValueOnce(response(304));
+        const forced = await refreshUgcThumbnail(request, cached, true);
+        expect(forced).toEqual({ kind: 'image', image: cached.image });
+        expect(mocks.fetch).toHaveBeenCalledWith(
+            'usr_test',
+            'https://api.vrchat.cloud/api/1',
+            imageUrl(1),
+            cached.etag,
+            cached.lastModified
+        );
+        expect(mocks.entries.get(request.key)?.etag).toBe(cached.etag);
+    });
+
+    it('keeps the old image through an offline or undecodable upgrade, then commits the new version', async () => {
+        const old = stored(imageUrl(1));
+        const request = requestFor(imageUrl(2));
+        mocks.fetch.mockRejectedValueOnce(new Error('offline'));
+        expect(await refreshUgcThumbnail(request, old, false)).toEqual({
+            kind: 'image',
+            image: old.image
+        });
+        expect(mocks.entries.get(request.key)).toBe(old);
+        mocks.fetch.mockResolvedValue(updatedImage);
+        mocks.decode.mockRejectedValueOnce(new Error('corrupt'));
+        expect(await refreshUgcThumbnail(request, old, false)).toEqual({
+            kind: 'image',
+            image: old.image
+        });
+        expect(mocks.entries.get(request.key)).toBe(old);
+        await refreshUgcThumbnail(request, old, false);
+        expect(mocks.entries.get(request.key)?.source).toBe(imageUrl(2));
+        expect(mocks.fetch).toHaveBeenLastCalledWith(
+            'usr_test',
+            'https://api.vrchat.cloud/api/1',
+            imageUrl(2),
+            null,
+            null
+        );
+        await refreshUgcThumbnail(
+            requestFor(),
+            mocks.entries.get(request.key),
+            false
+        );
+        expect(mocks.fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('expires mutable URLs sooner and never persists a no-store image', async () => {
+        const url = 'https://assets.vrchat.com/image.webp';
+        const old = stored(url, Date.now() - 16 * 60 * 1000);
+        mocks.fetch.mockResolvedValueOnce({ ...updatedImage, noStore: true });
+        expect(
+            await refreshUgcThumbnail(requestFor(url), old, false)
+        ).toMatchObject({
+            kind: 'image'
+        });
+        expect(mocks.entries.has(old.key)).toBe(false);
+    });
+
+    it.each([401, 403, 404, 410])(
+        'clears persisted images for status %i',
+        async (status) => {
+            const cached = stored(imageUrl(1));
+            const invalidate = vi.fn();
+            const unsubscribe = subscribeToUgcThumbnailInvalidation(
+                cached.key,
+                invalidate
+            );
+            try {
+                mocks.fetch.mockResolvedValueOnce(response(status));
+                expect(
+                    await refreshUgcThumbnail(requestFor(), cached, false)
+                ).toEqual({
+                    kind: 'missing'
+                });
+                expect(mocks.entries.has(cached.key)).toBe(false);
+                expect(invalidate).toHaveBeenCalledOnce();
+            } finally {
+                unsubscribe();
+            }
+        }
+    );
+
+    it('purges a deleted file across sizes and leaves the other account intact', async () => {
+        const cached = stored(imageUrl(1));
+        const small = requestFor(imageUrl(1).replace('/128', '/64'));
+        const other = requestFor(imageUrl(1), 'usr_other');
+        mocks.entries.set(small.key, { ...cached, key: small.key });
+        mocks.entries.set(other.key, { ...cached, key: other.key });
+        await purgeUgcThumbnailGroup('usr_test', '', 'file:file_abcd');
+        expect([...mocks.entries.keys()]).toEqual([other.key]);
+    });
+});

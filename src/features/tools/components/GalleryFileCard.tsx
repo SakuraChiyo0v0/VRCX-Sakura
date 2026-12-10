@@ -107,6 +107,7 @@ export function GalleryFileCard({
                               file={null}
                               fadeIn={false}
                               imageUrl={imageUrl}
+                              ugcKey={`file:${file.id}`}
                               alt={file.displayName || file.name || file.id}
                               className={className}
                           />

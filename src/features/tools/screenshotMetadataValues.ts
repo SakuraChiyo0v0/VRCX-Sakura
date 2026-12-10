@@ -439,7 +439,8 @@ export function normalizeScreenshotMetadata(
     const author = isRecord(source.author)
         ? {
               id: stringValue(source.author.id) || undefined,
-              displayName: stringValue(source.author.displayName) || undefined
+              displayName: stringValue(source.author.displayName) || undefined,
+              avatarId: stringValue(source.author.avatarId) || undefined
           }
         : {};
     const players = Array.isArray(source.players)
@@ -450,7 +451,8 @@ export function normalizeScreenshotMetadata(
               return [
                   {
                       id: stringValue(player.id) || undefined,
-                      displayName: stringValue(player.displayName) || undefined
+                      displayName: stringValue(player.displayName) || undefined,
+                      avatarId: stringValue(player.avatarId) || undefined
                   }
               ];
           })

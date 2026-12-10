@@ -747,6 +747,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::host::calendar::app__open_calendar_file,
             commands::host::calendar::app__save_calendar_file,
             commands::host::media::app__save_image_file,
+            commands::host::media::app__fetch_ugc_thumbnail,
             commands::host::media::app__resize_image_to_fit_limits,
             commands::host::screenshots::app__get_extra_screenshot_data,
             commands::host::screenshots::app__get_screenshot_metadata,

@@ -49,6 +49,14 @@ export function ScreenshotMetadataDetailsCard({
                             </div>
                         )}
                         <MetadataAuthorLink author={metadata.author} />
+                        {metadata.author.avatarId ? (
+                            <div className="text-muted-foreground text-xs">
+                                {t('dialog.avatar.info.id')}{' '}
+                                <code className="break-all select-all">
+                                    {metadata.author.avatarId}
+                                </code>
+                            </div>
+                        ) : null}
                     </section>
 
                     <section className="flex flex-col gap-2 border-t pt-4">

@@ -5693,6 +5693,7 @@
                 "description": "描述",
                 "id": "模型 ID",
                 "copy_id": "复制 ID",
+                "view_screenshots": "查看使用此模型拍摄的照片",
                 "url": "VRChat 链接",
                 "copy_url": "复制链接",
                 "vrcx_url": "分享链接",

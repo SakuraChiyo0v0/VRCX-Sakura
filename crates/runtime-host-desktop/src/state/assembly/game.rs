@@ -20,6 +20,7 @@ use crate::{
 pub(crate) fn build_game_log_runtime(
     builder: &RuntimeHostStateBuilder,
     wiring: &DesktopWiring,
+    screenshot_cache: MetadataCacheDb,
 ) -> Arc<GameLogHostRuntime> {
     let context = builder.desktop_assembly();
     let game_log_observer: Arc<dyn GameLogSideEffectObserver> = wiring.services.clone();
@@ -36,6 +37,8 @@ pub(crate) fn build_game_log_runtime(
         world_cache: Arc::clone(context.world_cache()),
         file_access: wiring.host_file_access.clone(),
         app_paths: builder.paths().clone(),
+        current_user_presence: Arc::clone(&wiring.current_user_presence_observer),
+        screenshot_cache,
         snapshot: wiring.services.game_log_snapshot_handle(),
         activity_router: wiring.services.activity_router(),
         instance_roster_observer: Some(Arc::clone(&wiring.game_roster_observer)),
@@ -52,6 +55,7 @@ pub(crate) fn build_game_runtime(
     builder: &RuntimeHostStateBuilder,
     wiring: &DesktopWiring,
     game_log_runtime: Arc<GameLogHostRuntime>,
+    screenshot_cache: MetadataCacheDb,
 ) -> Result<Arc<GameRuntimeBundle>> {
     let context = builder.desktop_assembly();
     let game_log_sink: Arc<dyn GameLogEventSink> = game_log_runtime.clone();
@@ -79,8 +83,6 @@ pub(crate) fn build_game_runtime(
         context.session().clone(),
         wiring.backend_status.clone(),
     ));
-    let screenshot_cache =
-        MetadataCacheDb::new(&builder.paths().app_data.join("metadataCache.db"))?;
     let app_launcher_enabled = context
         .config_store()
         .get_bool(APP_LAUNCHER_ENABLED_CONFIG_KEY, true)?;

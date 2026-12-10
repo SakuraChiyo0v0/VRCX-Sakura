@@ -73,6 +73,7 @@ pub struct MetadataCacheDb {
 struct MetadataCacheDbInner {
     db_path: PathBuf,
     conn: Mutex<Connection>,
+    library_index: Mutex<()>,
     scan_status: Mutex<ScreenshotLibraryScanStatus>,
     scan_running: AtomicBool,
 }
@@ -91,6 +92,7 @@ impl MetadataCacheDb {
             inner: Arc::new(MetadataCacheDbInner {
                 db_path: db_path.to_path_buf(),
                 conn: Mutex::new(conn),
+                library_index: Mutex::new(()),
                 scan_status: Mutex::new(ScreenshotLibraryScanStatus::default()),
                 scan_running: AtomicBool::new(false),
             }),
@@ -178,6 +180,13 @@ impl MetadataCacheDb {
     pub fn finish_scan(&self, status: ScreenshotLibraryScanStatus) {
         self.set_scan_status(status);
         self.inner.scan_running.store(false, Ordering::SeqCst);
+    }
+
+    pub fn lock_library_index(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.inner
+            .library_index
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn library_file_states(&self, root: &str) -> HashMap<String, ScreenshotLibraryCachedState> {

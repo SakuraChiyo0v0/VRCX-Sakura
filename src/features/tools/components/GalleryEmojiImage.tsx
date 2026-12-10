@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
+import { useUgcThumbnailSource } from '@/components/media/useUgcThumbnailSource';
 import { cn } from '@/lib/utils';
 import type { MediaFileRecord } from '@/repositories/vrchatMediaRepository';
 import {
@@ -28,6 +29,7 @@ export function GalleryEmojiImage({
     file,
     fadeIn = true,
     imageUrl,
+    ugcKey,
     alt,
     className
 }: {
@@ -37,12 +39,20 @@ export function GalleryEmojiImage({
     > | null;
     fadeIn?: boolean;
     imageUrl: string;
+    ugcKey?: string;
     alt: string;
     className?: string;
 }) {
     const frameCount = file?.frames ?? 0;
     const isAnimated =
         imageUrl && Number.isFinite(frameCount) && frameCount > 1;
+    const animationRef = useRef<HTMLDivElement>(null);
+    const animationPreview = useUgcThumbnailSource(
+        imageUrl,
+        isAnimated && ugcKey ? { key: ugcKey } : undefined,
+        true,
+        animationRef
+    );
 
     useEffect(() => {
         if (isAnimated) {
@@ -54,6 +64,7 @@ export function GalleryEmojiImage({
         return (
             <FadeInImage
                 src={imageUrl}
+                ugcThumbnail={ugcKey ? { key: ugcKey } : undefined}
                 fade={fadeIn}
                 alt={alt}
                 loading="lazy"
@@ -72,6 +83,7 @@ export function GalleryEmojiImage({
 
     return (
         <div
+            ref={animationRef}
             className={cn('bg-muted relative overflow-hidden', className)}
             role="img"
             aria-label={alt}
@@ -80,7 +92,9 @@ export function GalleryEmojiImage({
                 className="absolute inset-0 bg-no-repeat"
                 style={{
                     animation: `${durationMs}ms steps(1) 0s infinite ${animationDirection} running ${animationName}`,
-                    backgroundImage: `url(${JSON.stringify(imageUrl)})`,
+                    backgroundImage: animationPreview.src
+                        ? `url(${JSON.stringify(animationPreview.src)})`
+                        : undefined,
                     backgroundSize: `${framesPerLine * 100}% ${framesPerLine * 100}%`
                 }}
             />

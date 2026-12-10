@@ -555,6 +555,10 @@ export function WorldDialogOverviewSection({
                     {imageUrl ? (
                         <FadeInImage
                             src={imageUrl}
+                            ugcThumbnail={{
+                                key: `world:${world.id}`,
+                                priority: 'detail'
+                            }}
                             alt={world.name || world.id || 'World'}
                             className="size-full object-cover"
                         />

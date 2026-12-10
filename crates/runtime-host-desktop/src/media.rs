@@ -12,9 +12,10 @@ use vrcx_0_application::social::{
 };
 use vrcx_0_application_core::{
     save_ugc_image_to_file, AuthenticatedMutationContext, ImageCache, RemoteMutationGate,
-    RuntimeAuthScope, RuntimeDiagnostics, RuntimeOperationStatus,
+    RuntimeAuthScope, RuntimeDiagnostics, RuntimeOperationStatus, WebClient,
 };
-use vrcx_0_contracts::UgcCategory;
+use vrcx_0_contracts::{UgcCategory, UgcThumbnailResponse};
+use vrcx_0_core::vrchat_endpoints::VRCHAT_WIKI_FILES_HOST;
 use vrcx_0_platform::app_paths::AppPaths;
 
 use crate::{HostFileAccess, Result};
@@ -24,6 +25,7 @@ pub struct DesktopMediaRuntime {
     pub(crate) file_access: HostFileAccess,
     pub(crate) paths: AppPaths,
     pub(crate) image_cache: Arc<ImageCache>,
+    pub(crate) web: Arc<WebClient>,
     pub(crate) print_adapter: Arc<dyn PrintFavoritesStore>,
     pub(crate) media_upload_adapter: Arc<vrcx_0_outbound_adapters::LocalMediaUploadAdapter>,
     pub(crate) inventory_remote: vrcx_0_outbound_adapters::VrchatRequestAdapter,
@@ -33,6 +35,43 @@ pub struct DesktopMediaRuntime {
 }
 
 impl DesktopMediaRuntime {
+    pub async fn fetch_ugc_thumbnail(
+        &self,
+        account_id: &str,
+        endpoint: &str,
+        url: &str,
+        etag: Option<&str>,
+        last_modified: Option<&str>,
+    ) -> Result<UgcThumbnailResponse> {
+        let scope = self.auth_scope.snapshot();
+        let session_changed =
+            || vrcx_0_application_core::Error::Custom("Thumbnail session changed.".into());
+        if !scope.active || scope.current_user_id != account_id || scope.endpoint != endpoint {
+            return Err(session_changed().into());
+        }
+        let thumbnail = self
+            .web
+            .fetch_ugc_thumbnail(url, etag, last_modified)
+            .await?;
+        if !self.auth_scope.snapshot().generation_matches(&scope) {
+            return Err(session_changed().into());
+        }
+        Ok(thumbnail)
+    }
+
+    pub async fn default_boop_preview(&self, file_name: &str, retry: bool) -> Result<Vec<u8>> {
+        let url = format!("https://{VRCHAT_WIKI_FILES_HOST}/{file_name}");
+        let file_id = format!("default-boop-{file_name}");
+        let path = if retry {
+            self.image_cache.retry_image(&url, &file_id, "1").await?
+        } else {
+            self.image_cache.get_image(&url, &file_id, "1").await?
+        };
+        Ok(tokio::fs::read(path)
+            .await
+            .map_err(vrcx_0_application_core::Error::from)?)
+    }
+
     pub fn decode_image_file(
         &self,
         default_name: &str,

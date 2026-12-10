@@ -23,6 +23,7 @@ export function WorldRoomsCover({
             {coverUrl ? (
                 <FadeInImage
                     src={coverUrl}
+                    ugcThumbnail={{ key: `world:${worldId}` }}
                     alt=""
                     loading="lazy"
                     className="size-full object-cover"

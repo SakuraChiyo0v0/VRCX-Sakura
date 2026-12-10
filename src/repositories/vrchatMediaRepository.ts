@@ -17,8 +17,10 @@ import type {
     PrintFavoriteState,
     ProfileDecorationEquipSlot
 } from '@/platform/tauri/bindings';
+import { purgeUgcThumbnailGroup } from '@/services/ugcThumbnailService';
 import { isRecord } from '@/shared/utils/record';
 import { DEFAULT_VRCHAT_API_ENDPOINT } from '@/shared/vrchatEndpoint';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { normalizePlatformError } from '../platform/tauri/errors';
 import {
@@ -263,7 +265,9 @@ async function deleteFile(fileId: string) {
         throw new Error('MediaRepository.deleteFile requires a file id.');
     }
 
-    return executeMediaCommand(
+    const { currentUserId, currentUserEndpoint } =
+        useRuntimeStore.getState().auth;
+    const result = await executeMediaCommand(
         () =>
             commands.appVrchatMediaFileDelete({
                 fileId: normalizedFileId
@@ -274,6 +278,14 @@ async function deleteFile(fileId: string) {
             }
         }
     );
+    if (currentUserId) {
+        await purgeUgcThumbnailGroup(
+            currentUserId,
+            currentUserEndpoint,
+            `file:${normalizedFileId}`
+        );
+    }
+    return result;
 }
 
 async function uploadGalleryImage(imageData: string) {

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FileDropOverlay } from '@/components/file-drop/FileDropOverlay';
 import { PageBody, PageScaffold } from '@/components/layout/PageScaffold';
+import { refreshVisibleUgcThumbnails } from '@/services/ugcThumbnailService';
 
 import { GalleryDialogs } from './components/GalleryDialogs';
 import { GalleryHeader } from './components/GalleryHeader';
@@ -27,6 +28,7 @@ export function GalleryPage() {
                 gridDensity={pageState.gridDensity}
                 onGridDensityChange={pageState.changeGridDensity}
                 onRefreshAll={() => {
+                    refreshVisibleUgcThumbnails(['file', 'inventory']);
                     pageState.refreshAll();
                 }}
             />
@@ -78,6 +80,7 @@ export function GalleryPage() {
                         },
                         onPreview: pageState.openImagePreview,
                         onRefresh: (tab: GalleryTab) => {
+                            refreshVisibleUgcThumbnails(['file', 'inventory']);
                             pageState.refreshTab(tab);
                         },
                         onSetProfileField: (

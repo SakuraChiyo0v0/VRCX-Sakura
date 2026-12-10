@@ -127,6 +127,7 @@ pub(crate) fn build_remote_runtimes(
         file_access: host_file_access.clone(),
         paths: runtime.paths().clone(),
         image_cache: Arc::clone(runtime.image_cache()),
+        web: Arc::clone(runtime.web_client()),
         print_adapter: print_adapter.clone(),
         media_upload_adapter: media_upload_adapter.clone(),
         inventory_remote: VrchatRequestAdapter::new(Arc::clone(runtime.web_client())),

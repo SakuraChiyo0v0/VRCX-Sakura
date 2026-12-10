@@ -272,11 +272,19 @@ impl DesktopRuntimeHostState {
         })?;
         cleanup_legacy_updater_files(&builder.paths().app_data);
         let wiring = assembly::desktop::build_desktop_wiring(&builder, &app_version)?;
-        let game_log_runtime = assembly::game::build_game_log_runtime(&builder, &wiring);
+        let screenshot_cache =
+            MetadataCacheDb::new(&builder.paths().app_data.join("metadataCache.db"))?;
+        let game_log_runtime =
+            assembly::game::build_game_log_runtime(&builder, &wiring, screenshot_cache.clone());
         let vr_overlay_runtime =
             Arc::new(DesktopVrOverlayRuntime::new(Arc::clone(&wiring.services))?);
         let desktop_widget = Arc::new(crate::desktop_widget::DesktopWidget::new(&wiring.services));
-        let game = assembly::game::build_game_runtime(&builder, &wiring, game_log_runtime)?;
+        let game = assembly::game::build_game_runtime(
+            &builder,
+            &wiring,
+            game_log_runtime,
+            screenshot_cache,
+        )?;
         let dataset_app_version = app_version.clone();
         let desktop = assembly::desktop::build_desktop_runtime(
             &builder,

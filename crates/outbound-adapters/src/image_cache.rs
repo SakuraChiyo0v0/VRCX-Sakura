@@ -109,6 +109,13 @@ impl LocalImageCacheAdapter {
 
 #[async_trait]
 impl ImageCachePort for LocalImageCacheAdapter {
+    async fn retry_image(&self, url: &str, file_id: &str, version: &str) -> Result<String> {
+        self.guards
+            .failures
+            .invalidate(&format!("{file_id}/{version}"));
+        self.get_image(url, file_id, version).await
+    }
+
     async fn get_image(&self, url: &str, file_id: &str, version: &str) -> Result<String> {
         let key = format!("{file_id}/{version}");
         if self.guards.recently_failed(&key) {

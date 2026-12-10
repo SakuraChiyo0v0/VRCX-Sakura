@@ -80,6 +80,7 @@ export const vrchatDefaultEmojis = Object.freeze(
     defaultEmojiCatalog.map(({ name, previewFile }) => ({
         id: defaultEmojiId(name),
         name,
+        previewFile,
         previewUrl: `https://wiki-files.vrchat.com/${previewFile}`
     }))
 );
@@ -97,4 +98,8 @@ export function defaultEmojiName(emojiId: string): string {
 
 export function defaultEmojiPreviewUrl(emojiId: string): string {
     return defaultEmojiById.get(emojiId)?.previewUrl ?? '';
+}
+
+export function defaultEmojiPreviewFile(emojiId: string): string | undefined {
+    return defaultEmojiById.get(emojiId)?.previewFile;
 }

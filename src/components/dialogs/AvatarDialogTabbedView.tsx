@@ -1,6 +1,7 @@
 import {
     CopyIcon,
     ExternalLinkIcon,
+    ImagesIcon,
     LockIcon,
     PersonStandingIcon
 } from 'lucide-react';
@@ -12,6 +13,7 @@ import {
     useState
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 
 import { AvatarPlatformDots } from '@/components/avatars/AvatarPlatformDots';
 import { FadeInImage } from '@/components/media/FadeInImage';
@@ -33,6 +35,8 @@ import {
     hasAvatarPerformanceDetails
 } from '@/shared/utils/avatarPlatform';
 import { replaceVrcPackageUrl } from '@/shared/utils/urlUtils';
+import { useDialogStore } from '@/state/dialogStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { HintTooltip } from '@/ui/hint-tooltip';
 import { Button } from '@/ui/shadcn/button';
 import { Separator } from '@/ui/shadcn/separator';
@@ -126,6 +130,10 @@ function AvatarOverviewReferences({
     onOpenAvatarUrl(): void;
 }) {
     const { t } = useTranslation();
+    const navigate = useNavigate();
+    const canBrowseScreenshots = useRuntimeStore(
+        (state) => state.hostCapabilities.screenshotCache.available
+    );
 
     if (!avatar.id && !avatarUrl) {
         return null;
@@ -144,6 +152,23 @@ function AvatarOverviewReferences({
                             icon={CopyIcon}
                             onClick={onCopyAvatarId}
                         />
+                        {canBrowseScreenshots ? (
+                            <EntityFactAction
+                                label={t('dialog.avatar.info.view_screenshots')}
+                                icon={ImagesIcon}
+                                onClick={() => {
+                                    const params = new URLSearchParams({
+                                        filter: JSON.stringify({
+                                            text: avatar.id
+                                        })
+                                    });
+                                    useDialogStore.getState().closeDialog();
+                                    navigate(
+                                        `/tools/screenshot-metadata?${params.toString()}`
+                                    );
+                                }}
+                            />
+                        ) : null}
                     </EntityFactValue>
                 </EntityFactRow>
             ) : null}
@@ -278,6 +303,10 @@ function AvatarDialogOverviewSection({
                         {imageUrl ? (
                             <FadeInImage
                                 src={imageUrl}
+                                ugcThumbnail={{
+                                    key: `avatar:${avatar.id}`,
+                                    priority: 'detail'
+                                }}
                                 alt={
                                     avatar.name ||
                                     avatar.id ||

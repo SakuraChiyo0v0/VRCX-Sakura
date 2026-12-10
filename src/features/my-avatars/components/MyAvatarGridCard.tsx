@@ -259,6 +259,9 @@ export function MyAvatarGridCard({
                             {avatar?.thumbnailImageUrl ? (
                                 <FadeInImage
                                     src={avatar.thumbnailImageUrl}
+                                    ugcThumbnail={{
+                                        key: `avatar:${avatar.id}`
+                                    }}
                                     alt={avatar?.name || 'Avatar'}
                                     className="h-full w-full object-cover"
                                     loading="lazy"

@@ -80,7 +80,13 @@ fn filter_clause(root_path: &str, filter: &ScreenshotFilter, include_people: boo
         clause.push(&condition, people.into_iter().map(Value::Text));
     }
     let text = filter.text.trim();
-    if !text.is_empty() {
+    if vrcx_0_core::vrchat_ids::is_avatar_id(text) {
+        clause.push(
+            "lower(CASE WHEN json_valid(f.metadata_json)
+                THEN json_extract(f.metadata_json, '$.author.avatarId') END) = ?",
+            [Value::Text(text.to_ascii_lowercase())],
+        );
+    } else if !text.is_empty() {
         let needle = Value::Text(text.to_lowercase());
         let exact = Value::Text(text.into());
         clause.push(

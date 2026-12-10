@@ -22,6 +22,7 @@ import {
 } from '@/domain/entities/inventory';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { cn } from '@/lib/utils';
+import { convertFileSrc, isTauri } from '@/platform/tauri/assets';
 import vrchatMediaRepository, {
     type InventoryItemRecord
 } from '@/repositories/vrchatMediaRepository';
@@ -32,7 +33,10 @@ import {
     TILE_CHECK_ANCHOR,
     TILE_MOTION_STANDALONE
 } from '@/shared/constants/selectableTile';
-import { vrchatDefaultEmojis } from '@/shared/constants/vrchatDefaultEmojis';
+import {
+    defaultEmojiPreviewFile,
+    vrchatDefaultEmojis
+} from '@/shared/constants/vrchatDefaultEmojis';
 import { isRecord } from '@/shared/utils/record';
 import { HintTooltip } from '@/ui/hint-tooltip';
 import { Button } from '@/ui/shadcn/button';
@@ -68,6 +72,18 @@ const defaultEmojiChoices: readonly BoopEmojiChoice[] = vrchatDefaultEmojis.map(
         name: emoji.name
     })
 );
+
+function emojiPreviewSrc(choice: BoopEmojiChoice, retry: number): string {
+    const file =
+        choice.kind === 'default'
+            ? defaultEmojiPreviewFile(choice.id)
+            : undefined;
+    if (!file || !isTauri()) {
+        return choice.imageUrl;
+    }
+    const url = convertFileSrc(file, 'vrcx-0-boop-img');
+    return retry ? `${url}?retry=${retry}` : url;
+}
 
 function isEmojiSource(value: string): value is EmojiSource {
     return EMOJI_SOURCES.some((source) => source === value);
@@ -191,6 +207,7 @@ function useEmojiRows(
 
 function EmojiChoice({
     imageUrl,
+    ugcKey,
     icon,
     label,
     imageOnly = false,
@@ -199,6 +216,7 @@ function EmojiChoice({
     onClick
 }: {
     imageUrl?: string;
+    ugcKey?: string;
     icon?: ReactNode;
     label: string;
     imageOnly?: boolean;
@@ -237,7 +255,9 @@ function EmojiChoice({
             >
                 {icon ?? (
                     <FadeInImage
+                        key={ugcKey || imageUrl}
                         src={imageUrl}
+                        ugcThumbnail={ugcKey ? { key: ugcKey } : undefined}
                         alt=""
                         loading="lazy"
                         decoding="async"
@@ -271,6 +291,7 @@ function EmojiChoiceGrid({
     selected,
     disabled,
     loading = false,
+    previewRetry = 0,
     emptyLabel,
     onSelect,
     onSelectNone
@@ -280,6 +301,7 @@ function EmojiChoiceGrid({
     selected: BoopEmojiChoice | null;
     disabled: boolean;
     loading?: boolean;
+    previewRetry?: number;
     emptyLabel: string;
     onSelect: (choice: BoopEmojiChoice) => void;
     onSelectNone?: () => void;
@@ -317,7 +339,12 @@ function EmojiChoiceGrid({
                     {rows.map((choice) => (
                         <EmojiChoice
                             key={`${choice.kind}:${choice.id}`}
-                            imageUrl={choice.imageUrl}
+                            imageUrl={emojiPreviewSrc(choice, previewRetry)}
+                            ugcKey={
+                                choice.kind === 'default'
+                                    ? undefined
+                                    : `${choice.kind}:${choice.id}`
+                            }
                             label={
                                 choice.name || t('dialog.gallery_icons.emoji')
                             }
@@ -353,6 +380,7 @@ export function BoopEmojiDialog({
     const [emojiSource, setEmojiSource] = useState<EmojiSource>('default');
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState('');
+    const [previewRetry, setPreviewRetry] = useState(0);
     const recent = useEmojiRows(getRecentBoopEmojis, open);
     const custom = useEmojiRows(
         fetchCustomEmojis,
@@ -364,6 +392,8 @@ export function BoopEmojiDialog({
         if (open) {
             setChoice(null);
             setSendError('');
+        } else {
+            setPreviewRetry(0);
         }
     }, [open]);
 
@@ -384,6 +414,11 @@ export function BoopEmojiDialog({
             : emojiSource === 'inventory'
               ? inventory
               : null;
+    const canRetryPreviews =
+        isTauri() &&
+        (emojiSource === 'default' ||
+            (emojiSource === 'recent' &&
+                recent.rows.some((emoji) => emoji.kind === 'default')));
 
     function toggleChoice(next: BoopEmojiChoice) {
         setChoice((current) => (isSameBoopEmoji(current, next) ? null : next));
@@ -459,7 +494,24 @@ export function BoopEmojiDialog({
                                     {t('dialog.boop_dialog.inventory_emojis')}
                                 </TabsTrigger>
                             </TabsList>
-                            {refreshable ? (
+                            {canRetryPreviews ? (
+                                <HintTooltip label={t('common.action.retry')}>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="icon-sm"
+                                        aria-label={t('common.action.retry')}
+                                        disabled={sending}
+                                        onClick={() =>
+                                            setPreviewRetry(
+                                                (current) => current + 1
+                                            )
+                                        }
+                                    >
+                                        <RefreshCcwIcon />
+                                    </Button>
+                                </HintTooltip>
+                            ) : refreshable ? (
                                 <HintTooltip
                                     label={t('common.actions.refresh')}
                                 >
@@ -483,6 +535,7 @@ export function BoopEmojiDialog({
                                 rows={recent.rows}
                                 selected={choice}
                                 disabled={sending}
+                                previewRetry={previewRetry}
                                 emptyLabel={t('empty_state.search_no_results')}
                                 onSelect={toggleChoice}
                                 onSelectNone={() => setChoice(null)}
@@ -493,6 +546,7 @@ export function BoopEmojiDialog({
                             rows={defaultEmojiChoices}
                             selected={choice}
                             disabled={sending}
+                            previewRetry={previewRetry}
                             emptyLabel={t('empty_state.search_no_results')}
                             onSelect={toggleChoice}
                             onSelectNone={() => setChoice(null)}
