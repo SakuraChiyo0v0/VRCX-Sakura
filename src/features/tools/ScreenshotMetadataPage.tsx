@@ -156,6 +156,7 @@ export function ScreenshotMetadataPage() {
     const dateLocale = i18n.resolvedLanguage || i18n.language;
     const {
         folderTree,
+        galleryRevision,
         galleryImagesError,
         galleryScanError,
         galleryTreeError,
@@ -190,7 +191,7 @@ export function ScreenshotMetadataPage() {
     const lastScanAt = scanStatus?.lastScanAt;
     const { peopleFacets, worldFacets, avatars } = useScreenshotSearchFacets(
         Boolean(screenshotCacheStatus?.available),
-        lastScanAt
+        galleryRevision
     );
     const capturedAvatarId = metadata?.author.avatarId?.trim().toLowerCase();
     const capturedAvatarName = avatars.data?.find(

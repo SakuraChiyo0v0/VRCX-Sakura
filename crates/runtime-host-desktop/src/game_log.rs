@@ -42,6 +42,7 @@ struct HostGameLogActions {
     app_paths: AppPaths,
     current_user_presence: Arc<CurrentUserLocalPresenceObserver>,
     screenshot_cache: MetadataCacheDb,
+    db: Arc<DatabaseService>,
 }
 
 impl GameLogHostActions for HostGameLogActions {
@@ -98,6 +99,25 @@ impl GameLogHostActions for HostGameLogActions {
     }
 
     fn screenshot_avatar_id(&self, user_id: &str, captured_at_ms: i64) -> Option<String> {
+        if user_id.is_empty() || captured_at_ms <= 0 {
+            return None;
+        }
+        match vrcx_0_persistence::avatars::avatar_wear_segments(
+            &self.db,
+            user_id.to_owned(),
+            captured_at_ms,
+            captured_at_ms.saturating_add(1),
+        ) {
+            Ok(segments) if !segments.is_empty() => {
+                return unique_screenshot_avatar(
+                    segments.iter().map(|segment| segment.avatar_id.as_str()),
+                )
+                .map(str::to_owned);
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "could not read avatar history for screenshot"),
+        }
+
         let snapshot = self
             .current_user_presence
             .realtime()?
@@ -116,6 +136,12 @@ impl GameLogHostActions for HostGameLogActions {
             path.to_string()
         }
     }
+}
+
+fn unique_screenshot_avatar<'a>(mut avatars: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let first = avatars.next()?;
+    (vrcx_0_core::vrchat_ids::is_avatar_id(first) && avatars.all(|avatar| avatar == first))
+        .then_some(first)
 }
 
 fn screenshot_avatar_from_snapshot<'a>(
@@ -195,6 +221,7 @@ impl GameLogHostRuntime {
                 app_paths: deps.app_paths,
                 current_user_presence: deps.current_user_presence,
                 screenshot_cache: deps.screenshot_cache,
+                db: Arc::clone(&deps.db),
             }),
             activity: Arc::new(deps.activity_router),
             world_cache: Arc::clone(&deps.world_cache),
@@ -360,7 +387,19 @@ impl GameProcessEventSink for GameLogHostRuntime {
 
 #[cfg(test)]
 mod tests {
-    use super::{later_timestamp, screenshot_avatar_from_snapshot};
+    use super::{later_timestamp, screenshot_avatar_from_snapshot, unique_screenshot_avatar};
+
+    #[test]
+    fn screenshot_model_uses_only_unambiguous_wear_history() {
+        let left = "avtr_12345678-1234-1234-1234-1234567890ab";
+        let right = "avtr_22345678-1234-1234-1234-1234567890ab";
+        assert_eq!(
+            unique_screenshot_avatar([left, left].into_iter()),
+            Some(left)
+        );
+        assert_eq!(unique_screenshot_avatar([left, right].into_iter()), None);
+        assert_eq!(unique_screenshot_avatar(["avtr_invalid"].into_iter()), None);
+    }
 
     #[test]
     fn screenshot_model_must_be_observed_by_capture_time_for_the_same_account() {

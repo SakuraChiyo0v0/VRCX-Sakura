@@ -420,6 +420,38 @@ fn unavailable_local_game_context_skips_game_dependent_side_effects() {
 }
 
 #[test]
+fn unobserved_avatar_change_does_not_inherit_another_avatars_capture_time() {
+    let runtime = RealtimeCurrentUserRuntime::new();
+    runtime.set_snapshot(
+        "usr_self".into(),
+        7,
+        json!({
+            "id": "usr_self",
+            "currentAvatar": "avtr_previous",
+            "$previousAvatarSwapTime": 1_000
+        }),
+    );
+    let output = runtime
+        .apply_ws_message(
+            7,
+            &RealtimeWsMessagePayload {
+                json: json!({
+                    "type": "user-update",
+                    "content": {"user": {"id": "usr_self", "currentAvatar": "avtr_current"}}
+                }),
+                raw: String::new(),
+                received_at: "2026-05-15T00:00:02Z".into(),
+            },
+            LocalGameContextSnapshot::Unavailable,
+        )
+        .unwrap();
+
+    assert_eq!(output.snapshot["currentAvatar"], json!("avtr_current"));
+    assert!(output.snapshot["$previousAvatarSwapTime"].is_null());
+    assert!(output.persistence.is_empty());
+}
+
+#[test]
 fn running_local_game_keeps_authoritative_location_above_remote_ws_location() {
     let runtime = RealtimeCurrentUserRuntime::new();
     runtime.set_snapshot(

@@ -1,7 +1,9 @@
 use std::io::{Read, Seek};
 use std::path::Path;
 
-use vrcx_0_core::screenshots::{parse_lfs_picture, parse_vrc_image, ScreenshotMetadata};
+use vrcx_0_core::screenshots::{
+    parse_lfs_picture, parse_vrc_image_with_author_id, ScreenshotMetadata,
+};
 
 use crate::png;
 
@@ -69,24 +71,87 @@ fn edit_png_in_place(
     }
 }
 
+fn vrcx_description(pf: &mut png::PngFile) -> Option<(png::PngChunk, serde_json::Value)> {
+    pf.get_chunks_of_type(&png::ChunkType::ITXT)
+        .into_iter()
+        .find_map(|chunk| {
+            let (keyword, text) = chunk.read_itxt()?;
+            if keyword != "Description" {
+                return None;
+            }
+            let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+            let metadata = serde_json::from_str::<ScreenshotMetadata>(&text).ok()?;
+            matches!(
+                metadata.application.as_deref(),
+                Some("VRCX" | "VRCX-0" | "VRCX-Sakura")
+            )
+            .then_some((chunk, value))
+        })
+}
+
+fn fill_missing_avatar(existing: &mut serde_json::Value, incoming: &ScreenshotMetadata) -> bool {
+    let Some(avatar_id) = incoming.author.avatar_id.as_deref() else {
+        return false;
+    };
+    if !vrcx_0_core::vrchat_ids::is_avatar_id(avatar_id)
+        || !vrcx_0_core::vrchat_ids::is_user_id(&incoming.author.id)
+    {
+        return false;
+    }
+    let Some(author) = existing
+        .get_mut("author")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return false;
+    };
+    if author.get("id").and_then(serde_json::Value::as_str) != Some(incoming.author.id.as_str())
+        || author.get("avatarId").is_some_and(|value| {
+            !value.is_null() && value.as_str().is_none_or(|avatar| !avatar.is_empty())
+        })
+    {
+        return false;
+    }
+    author.insert("avatarId".into(), avatar_id.into());
+    true
+}
+
+/// Adds the confirmed capture avatar to existing metadata from the same author.
+pub fn fill_vrcx_screenshot_avatar(path: &str, metadata: &str) -> bool {
+    let Ok(incoming) = serde_json::from_str::<ScreenshotMetadata>(metadata) else {
+        return true;
+    };
+    if incoming.author.avatar_id.is_none() {
+        return true;
+    }
+    let Ok(mut source) = png::PngFile::open_read(path) else {
+        return false;
+    };
+    let Some((_, mut current)) = vrcx_description(&mut source) else {
+        return false;
+    };
+    if !fill_missing_avatar(&mut current, &incoming) {
+        return true;
+    }
+    drop(source);
+
+    edit_png_in_place(path, |pf| {
+        let Some((chunk, mut current)) = vrcx_description(pf) else {
+            return Ok(false);
+        };
+        if !fill_missing_avatar(&mut current, &incoming) {
+            return Ok(true);
+        }
+        let description = png::generate_text_chunk("Description", &current.to_string());
+        pf.replace_chunk(&chunk, &description)
+    })
+}
+
 pub fn has_vrcx_metadata(path: &str) -> bool {
     let mut pf = match png::PngFile::open_read(path) {
         Ok(p) => p,
         Err(_) => return false,
     };
-    pf.get_chunks_of_type(&png::ChunkType::ITXT)
-        .into_iter()
-        .filter_map(|chunk| chunk.read_itxt())
-        .filter(|(keyword, _)| keyword == "Description")
-        .map(|(_, text)| text)
-        .any(|s| {
-            s.starts_with('{')
-                && s.ends_with('}')
-                && serde_json::from_str::<ScreenshotMetadata>(&s)
-                    .ok()
-                    .and_then(|metadata| metadata.application)
-                    .is_some_and(|application| application == "VRCX" || application == "VRCX-0")
-        })
+    vrcx_description(&mut pf).is_some()
 }
 
 pub fn is_png_file(path: &str) -> bool {
@@ -153,10 +218,11 @@ pub fn get_screenshot_metadata(path: &str) -> Option<ScreenshotMetadata> {
 
     let mut result = ScreenshotMetadata::default();
     let mut got_vrchat = false;
+    let mut vrchat_has_author_id = false;
 
     for metadata_string in &metadata_strs {
         if metadata_string.contains("<x:xmpmeta") {
-            result = parse_vrc_image(metadata_string);
+            (result, vrchat_has_author_id) = parse_vrc_image_with_author_id(metadata_string);
             result.source_file = Some(path.into());
             got_vrchat = true;
         } else if metadata_string.starts_with('{') && metadata_string.ends_with('}') {
@@ -166,6 +232,22 @@ pub fn get_screenshot_metadata(path: &str) -> Option<ScreenshotMetadata> {
                     result.players = vrcx.players;
                     result.world.instance_id = vrcx.world.instance_id;
                     if result.author.id == vrcx.author.id {
+                        result.author.avatar_id = vrcx.author.avatar_id;
+                    } else if !vrchat_has_author_id
+                        && vrcx_0_core::vrchat_ids::is_user_id(&vrcx.author.id)
+                        && vrcx
+                            .author
+                            .avatar_id
+                            .as_deref()
+                            .is_some_and(vrcx_0_core::vrchat_ids::is_avatar_id)
+                    {
+                        // Without an XMP author ID, the parsed ID contains the display name.
+                        result.author.display_name = if result.author.id.is_empty() {
+                            vrcx.author.display_name
+                        } else {
+                            Some(std::mem::take(&mut result.author.id))
+                        };
+                        result.author.id = vrcx.author.id;
                         result.author.avatar_id = vrcx.author.avatar_id;
                     }
                 } else {
@@ -285,6 +367,88 @@ mod tests {
         assert_eq!(metadata.players.len(), 1);
         assert_eq!(metadata.players[0].id, "usr_friend");
         assert_eq!(metadata.source_file.as_deref(), Some(path_str.as_str()));
+    }
+
+    #[test]
+    fn fills_only_the_missing_capture_avatar_and_retains_existing_png_metadata() {
+        let id = "usr_12345678-1234-1234-1234-1234567890ab";
+        let other_id = "usr_22345678-1234-1234-1234-1234567890ab";
+        let avatar = "avtr_12345678-1234-1234-1234-1234567890ab";
+        let other_avatar = "avtr_22345678-1234-1234-1234-1234567890ab";
+        let xmp = "<x:xmpmeta><CreatorTool>VRChat</CreatorTool><Author>Capture Author</Author></x:xmpmeta>";
+        let mut old = serde_json::json!({
+            "application": "VRCX-0",
+            "author": {"id": id, "displayName": "Earlier name"},
+            "world": {"id": "wrld_before"},
+            "players": [{"id": "usr_friend", "displayName": "Friend"}],
+            "extra": {"privateNotes": "fixture"}
+        });
+        let bytes = png_with_pre_idat_text_chunks(&[
+            generate_text_chunk("XML:com.adobe.xmp", xmp),
+            generate_text_chunk("Description", &old.to_string()),
+        ]);
+        let path = write_png("merge-capture-avatar", &bytes);
+        let name = path.to_str().unwrap();
+        let incoming = |id, avatar| {
+            serde_json::json!({
+                "application": "VRCX-0",
+                "author": {"id": id, "avatarId": avatar},
+                "world": {"id": "wrld_after"},
+                "players": [],
+            })
+            .to_string()
+        };
+        assert!(fill_vrcx_screenshot_avatar(
+            name,
+            &incoming(other_id, avatar)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(fill_vrcx_screenshot_avatar(name, &incoming(id, avatar)));
+        let filled_bytes = fs::read(&path).unwrap();
+        assert!(fill_vrcx_screenshot_avatar(
+            name,
+            &incoming(id, other_avatar)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), filled_bytes);
+        let chunks = read_text_metadata(name);
+        assert_eq!(&chunks[0], xmp);
+        old["author"]["avatarId"] = avatar.into();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&chunks[1]).unwrap(),
+            old
+        );
+        let metadata = get_screenshot_metadata(name).unwrap();
+        assert_eq!(metadata.author.id, id);
+        assert_eq!(
+            metadata.author.display_name.as_deref(),
+            Some("Capture Author")
+        );
+        assert_eq!(metadata.author.avatar_id.as_deref(), Some(avatar));
+        assert_eq!(metadata.players.len(), 1);
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn keeps_distinct_native_author_ids_separate_from_capture_avatars() {
+        let xmp = "<x:xmpmeta><CreatorTool>VRChat</CreatorTool><AuthorID>usr_other</AuthorID></x:xmpmeta>";
+        let vrcx = serde_json::json!({
+            "application": "VRCX-0",
+            "author": {
+                "id": "usr_12345678-1234-1234-1234-1234567890ab",
+                "avatarId": "avtr_12345678-1234-1234-1234-1234567890ab"
+            },
+            "world": {"id": "wrld_a"},
+            "players": []
+        });
+        let bytes = png_with_pre_idat_text_chunks(&[
+            generate_text_chunk("XML:com.adobe.xmp", xmp),
+            generate_text_chunk("Description", &vrcx.to_string()),
+        ]);
+        let path = write_png("different-native-author", &bytes);
+        let metadata = get_screenshot_metadata(path.to_str().unwrap()).unwrap();
+        fs::remove_file(path).ok();
+        assert_eq!(metadata.author.id, "usr_other");
+        assert_eq!(metadata.author.avatar_id, None);
     }
 
     #[test]

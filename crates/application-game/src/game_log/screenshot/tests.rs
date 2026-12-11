@@ -414,3 +414,29 @@ async fn screenshot_model_belongs_to_the_author_and_is_only_written_for_live_cap
     assert!(metadata[1]["players"][0].get("avatarId").is_none());
     assert_eq!(*host.indexed_paths.lock().unwrap(), [HOST_SCREENSHOT_PATH]);
 }
+
+#[test]
+fn capture_time_uses_the_filename_before_the_log_save_time() {
+    let capture = chrono::NaiveDate::from_ymd_opt(2026, 12, 11)
+        .unwrap()
+        .and_hms_milli_opt(10, 0, 0, 825)
+        .unwrap();
+    let capture = capture.and_local_timezone(chrono::Local).single().unwrap();
+    let logged = (capture + chrono::Duration::seconds(3)).to_rfc3339();
+    let path = r"C:\VRChat\VRChat_2026-12-11_10-00-00.825_7680x4320.png";
+    assert_eq!(
+        super::screenshot_capture_time(path, &logged),
+        Some(capture.timestamp_millis())
+    );
+    assert_eq!(
+        super::screenshot_capture_time(
+            path,
+            &(capture - chrono::Duration::seconds(3)).to_rfc3339()
+        ),
+        Some(capture.timestamp_millis() - 3_000)
+    );
+    assert_eq!(
+        super::screenshot_capture_time("custom.png", &logged),
+        parse_event_time_ms(&logged)
+    );
+}

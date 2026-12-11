@@ -13,7 +13,7 @@ const FACET_LIMIT = 5000;
 
 export function useScreenshotSearchFacets(
     enabled: boolean,
-    refreshKey: string | null | undefined
+    refreshKey: number
 ) {
     const [peopleFacets, setPeopleFacets] = useState<ScreenshotFacet[]>([]);
     const [worldFacets, setWorldFacets] = useState<ScreenshotFacet[]>([]);
@@ -44,6 +44,8 @@ export function useScreenshotSearchFacets(
     const avatars = useQuery({
         queryKey: ['screenshot-avatars', currentUserId, refreshKey],
         queryFn: () => commands.appGetScreenshotAvatars(FACET_LIMIT),
+        placeholderData: (previous, query) =>
+            query?.queryKey[1] === currentUserId ? previous : undefined,
         enabled,
         staleTime: 60_000,
         retry: false,

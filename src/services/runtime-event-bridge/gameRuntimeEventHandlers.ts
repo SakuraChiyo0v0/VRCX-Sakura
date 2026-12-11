@@ -61,7 +61,9 @@ export function handleGameLogSideEffect(
             break;
         case 'screenshotProcessed':
             runtimeStore.setGameState({
-                lastScreenshotPath: event.payload.path
+                lastScreenshotPath: event.payload.path,
+                screenshotRevision:
+                    runtimeStore.gameState.screenshotRevision + 1
             });
             break;
         case 'gameNoVR':

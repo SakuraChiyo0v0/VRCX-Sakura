@@ -363,9 +363,13 @@ impl ScreenshotMetadata {
 }
 
 pub fn parse_vrc_image(xml_string: &str) -> ScreenshotMetadata {
+    parse_vrc_image_with_author_id(xml_string).0
+}
+
+pub fn parse_vrc_image_with_author_id(xml_string: &str) -> (ScreenshotMetadata, bool) {
     let idx = match xml_string.find("<x:xmpmeta") {
         Some(i) => i,
-        None => return ScreenshotMetadata::default(),
+        None => return (ScreenshotMetadata::default(), false),
     };
     let xml = &xml_string[idx..];
 
@@ -422,11 +426,12 @@ pub fn parse_vrc_image(xml_string: &str) -> ScreenshotMetadata {
         buf.clear();
     }
 
-    if author_id.is_none() {
+    let has_author_id = author_id.is_some();
+    if !has_author_id {
         author_id = author_name.take();
     }
 
-    ScreenshotMetadata {
+    let metadata = ScreenshotMetadata {
         application: creator_tool,
         version: 1,
         author: AuthorDetail {
@@ -442,7 +447,8 @@ pub fn parse_vrc_image(xml_string: &str) -> ScreenshotMetadata {
         timestamp: date_time,
         note,
         ..Default::default()
-    }
+    };
+    (metadata, has_author_id)
 }
 
 pub fn parse_lfs_picture(metadata_string: &str) -> ScreenshotMetadata {

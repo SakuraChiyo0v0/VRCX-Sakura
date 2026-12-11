@@ -26,7 +26,7 @@ import {
     subscribeScreenshotLibraryScanStatus
 } from '@/services/screenshotLibraryScanService';
 import { toast } from '@/services/toastService';
-import type { CapabilityStatus } from '@/state/runtimeStore';
+import { useRuntimeStore, type CapabilityStatus } from '@/state/runtimeStore';
 
 import {
     getGalleryFolderPathSet,
@@ -332,6 +332,29 @@ export function useScreenshotGalleryController({
     ]);
 
     useEffect(() => {
+        if (!isGalleryMode || !screenshotCacheStatus?.available) {
+            return undefined;
+        }
+        let refreshTimer: number | undefined;
+        const unsubscribe = useRuntimeStore.subscribe((current, previous) => {
+            if (
+                current.gameState.screenshotRevision ===
+                previous.gameState.screenshotRevision
+            ) {
+                return;
+            }
+            window.clearTimeout(refreshTimer);
+            refreshTimer = window.setTimeout(() => {
+                void loadGalleryTree();
+            }, 150);
+        });
+        return () => {
+            unsubscribe();
+            window.clearTimeout(refreshTimer);
+        };
+    }, [isGalleryMode, screenshotCacheStatus?.available, loadGalleryTree]);
+
+    useEffect(() => {
         if (!isGalleryMode || !folderTree) {
             return;
         }
@@ -464,6 +487,7 @@ export function useScreenshotGalleryController({
 
     return {
         folderTree,
+        galleryRevision,
         galleryImagesError,
         galleryScanError,
         galleryTreeError,

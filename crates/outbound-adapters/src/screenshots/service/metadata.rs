@@ -194,7 +194,14 @@ pub fn add_screenshot_metadata(
         }
 
         if has_vrcx_metadata(&current_path_string) {
-            return current_path_string;
+            if vrcx_0_media::screenshot_metadata::fill_vrcx_screenshot_avatar(
+                &current_path_string,
+                metadata_string,
+            ) {
+                return current_path_string;
+            }
+            sleep_before_next_screenshot_attempt(attempt);
+            continue;
         }
 
         if change_filename && !renamed {

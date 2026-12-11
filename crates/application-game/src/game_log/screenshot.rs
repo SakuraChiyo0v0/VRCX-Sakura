@@ -6,7 +6,7 @@ use crate::game_log::ingest::ScreenshotInput;
 use crate::game_log::runtime_state::{parse_event_time_ms, world_id_from_location};
 use crate::{Error, Result};
 use crate::{GameLogSideEffectEvent, GameLogSideEffectSink, ScreenshotProcessedPayload};
-use vrcx_0_core::screenshots::{AuthorDetail, PlayerDetail};
+use vrcx_0_core::screenshots::{screenshot_captured_at_ms, AuthorDetail, PlayerDetail};
 use vrcx_0_core::OwnerId;
 
 const FALLBACK_LOCATION_MAX_AGE_MS: i64 = 15 * 60 * 1000;
@@ -54,22 +54,22 @@ pub async fn handle_screenshot(
             screenshot_context(store, &OwnerId::new(author.user_id.clone()), &input)?
         {
             let world_id = world_id_from_location(&context.location);
-            let avatar_id = if is_live {
-                parse_event_time_ms(&input.created_at)
-                    .and_then(|time| host_actions.screenshot_avatar_id(&author.user_id, time))
-            } else {
-                None
-            };
-            let metadata = build_metadata(author, &context, &world_id, avatar_id.as_deref());
-            let metadata_json = serde_json::to_string(&metadata)?;
+            let captured_at_ms = is_live
+                .then(|| screenshot_capture_time(&screenshot_path, &input.created_at))
+                .flatten();
             let path_for_task = screenshot_path.clone();
-            let world_id_for_task = world_id.clone();
+            let author = author.clone();
             let host_actions_for_task = std::sync::Arc::clone(&host_actions);
-            let written = tokio::task::spawn_blocking(move || {
+            let written = tokio::task::spawn_blocking(move || -> Result<String> {
+                let avatar_id = captured_at_ms.and_then(|time| {
+                    host_actions_for_task.screenshot_avatar_id(&author.user_id, time)
+                });
+                let metadata = build_metadata(&author, &context, &world_id, avatar_id.as_deref());
+                let metadata_json = serde_json::to_string(&metadata)?;
                 let path = host_actions_for_task.add_screenshot_metadata(
                     &path_for_task,
                     &metadata_json,
-                    &world_id_for_task,
+                    &world_id,
                     modify_filename,
                 );
                 if is_live && !path.is_empty() {
@@ -77,10 +77,10 @@ pub async fn handle_screenshot(
                         tracing::warn!(%error, "failed to index new screenshot");
                     }
                 }
-                path
+                Ok(path)
             })
             .await
-            .map_err(|error| Error::Custom(format!("screenshot metadata task: {error}")))?;
+            .map_err(|error| Error::Custom(format!("screenshot metadata task: {error}")))??;
             if !written.is_empty() {
                 next_path = written;
             }
@@ -97,6 +97,21 @@ pub async fn handle_screenshot(
         ScreenshotProcessedPayload { path: next_path },
     ));
     Ok(())
+}
+
+fn screenshot_capture_time(path: &str, logged_at: &str) -> Option<i64> {
+    let logged_at_ms = parse_event_time_ms(logged_at);
+    let file_name = path.rsplit(['/', '\\']).next()?;
+    let file_time = screenshot_captured_at_ms(None, file_name, 0);
+    // VRChat names the image at capture, and logs the save after encoding finishes.
+    // The log has second precision, so a file timestamp in that second is valid.
+    let plausible_file_time =
+        file_time > 0 && logged_at_ms.is_none_or(|logged| file_time < logged.saturating_add(1_000));
+    if plausible_file_time {
+        Some(file_time)
+    } else {
+        logged_at_ms
+    }
 }
 
 fn screenshot_context(

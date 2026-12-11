@@ -317,6 +317,27 @@ impl PngFile {
         Ok(true)
     }
 
+    pub(crate) fn replace_chunk(
+        &mut self,
+        original: &PngChunk,
+        replacement: &PngChunk,
+    ) -> std::io::Result<bool> {
+        if !original.exists_in_file(&mut self.file) {
+            return Ok(false);
+        }
+        let tail_offset = original.index + CHUNK_NONDATA_SIZE + original.data.len();
+        self.file.seek(SeekFrom::Start(tail_offset as u64))?;
+        let mut tail = Vec::new();
+        self.file.read_to_end(&mut tail)?;
+        self.file.seek(SeekFrom::Start(original.index as u64))?;
+        self.file.write_all(&replacement.to_bytes())?;
+        self.file.write_all(&tail)?;
+        let new_length = self.file.stream_position()?;
+        self.file.set_len(new_length)?;
+        self.cache.clear();
+        Ok(true)
+    }
+
     pub fn delete_chunk(&mut self, chunk: &PngChunk) -> std::io::Result<bool> {
         if !chunk.exists_in_file(&mut self.file) {
             return Ok(false);

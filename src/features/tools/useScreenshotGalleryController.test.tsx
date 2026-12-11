@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+    act,
     cleanup,
     fireEvent,
     render,
@@ -16,8 +17,27 @@ vi.mock('@/repositories/configRepository', () => ({
     }
 }));
 
-vi.mock('@/services/screenshotLibraryScanService', () => ({}));
+const mocks = vi.hoisted(() => ({
+    getFolderTree: vi.fn().mockResolvedValue({ rootPath: '', folders: [] }),
+    getFolderImages: vi.fn().mockResolvedValue([])
+}));
+
+vi.mock('@/platform/tauri/bindings', () => ({
+    commands: {
+        appGetScreenshotFolderTree: mocks.getFolderTree,
+        appGetScreenshotFolderImages: mocks.getFolderImages,
+        appQueryScreenshots: vi.fn().mockResolvedValue({ images: [] })
+    }
+}));
+vi.mock('@/services/screenshotLibraryScanService', () => ({
+    getCurrentScreenshotLibraryScanStatus: vi
+        .fn()
+        .mockResolvedValue({ running: true }),
+    subscribeScreenshotLibraryScanStatus: () => () => undefined
+}));
 vi.mock('@/services/toastService', () => ({ toast: { add: vi.fn() } }));
+
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { useScreenshotGalleryController } from './useScreenshotGalleryController';
 
@@ -65,4 +85,46 @@ describe('returning to the screenshot gallery', () => {
             expect(params.has('path')).toBe(false);
         }
     );
+});
+
+describe('refreshing after new screenshots', () => {
+    it('reloads the indexed gallery and advances the album revision once for a burst', async () => {
+        mocks.getFolderTree.mockClear();
+        const setSearchParams = vi.fn();
+        function Harness() {
+            const { galleryRevision } = useScreenshotGalleryController({
+                isGalleryMode: true,
+                routeFolder: '',
+                screenshotCacheStatus: {
+                    supported: true,
+                    enabled: true,
+                    available: true
+                },
+                setSearchParams
+            });
+            return <output data-testid="revision">{galleryRevision}</output>;
+        }
+
+        render(<Harness />);
+        await waitFor(() =>
+            expect(screen.getByTestId('revision').textContent).toBe('1')
+        );
+        const runtime = useRuntimeStore.getState();
+        const revision = runtime.gameState.screenshotRevision;
+        act(() => {
+            runtime.setGameState({
+                lastScreenshotPath: 'C:/VRChat/first.png',
+                screenshotRevision: revision + 1
+            });
+            runtime.setGameState({
+                lastScreenshotPath: 'C:/VRChat/second.png',
+                screenshotRevision: revision + 2
+            });
+        });
+
+        await waitFor(() =>
+            expect(screen.getByTestId('revision').textContent).toBe('2')
+        );
+        expect(mocks.getFolderTree).toHaveBeenCalledTimes(2);
+    });
 });

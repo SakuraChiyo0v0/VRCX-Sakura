@@ -202,6 +202,7 @@ type RuntimeStore = {
         lastGameLogAt: string | null;
         lastGameLogType: string;
         lastScreenshotPath: string;
+        screenshotRevision: number;
         lastBrowserFocusAt: string | null;
     };
     nowPlaying: NowPlayingState;
@@ -588,6 +589,7 @@ const initialState: RuntimeStoreState = {
         lastGameLogAt: null,
         lastGameLogType: '',
         lastScreenshotPath: '',
+        screenshotRevision: 0,
         lastBrowserFocusAt: null
     },
     nowPlaying: createNowPlayingState(),

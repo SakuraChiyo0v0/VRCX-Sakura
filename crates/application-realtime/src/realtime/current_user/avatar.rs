@@ -78,6 +78,10 @@ pub(super) fn apply_avatar_wear_transition(
     let mut persistence = RealtimePersistenceBatch::default();
 
     if !game.is_available() {
+        if previous_avatar_id != next_avatar_id {
+            next.set_previous_avatar_swap_time(None);
+            return (next, persistence);
+        }
         next.previous_avatar_swap_time = previous_swap_time;
         match previous
             .raw
