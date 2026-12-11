@@ -112,6 +112,33 @@ function renderTextNotification(
     );
 }
 
+it('opens a received default emoji from the full notification list', () => {
+    const onOpenImagePreview = vi.fn();
+    const notification: NotificationRecord = {
+        id: 'not_boop',
+        type: 'boop',
+        senderUserId: 'usr_pine',
+        message: 'Pine Booped You! mistletoe'
+    };
+    render(
+        <NotificationRow
+            notification={notification}
+            canInviteFromCurrentLocation={false}
+            handlers={{
+                ...actionHandlers(),
+                onDeleteNotification: vi.fn(),
+                onOpenImagePreview,
+                onOpenLink: vi.fn()
+            }}
+        />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mistletoe' }));
+    expect(onOpenImagePreview).toHaveBeenCalledWith(notification, {
+        title: 'Mistletoe',
+        url: 'https://wiki-files.vrchat.com/Winter_Mistletoe.webp'
+    });
+});
+
 describe.each(['page', 'drawer'] as const)(
     'notification translation in the %s',
     (surface) => {

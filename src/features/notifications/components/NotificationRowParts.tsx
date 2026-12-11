@@ -1,4 +1,5 @@
 import { SmileIcon, UserIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
 import { cn } from '@/lib/utils';
@@ -17,8 +18,9 @@ export function NotificationEmojiPreview({
 }: {
     className?: string;
     emoji: NotificationViewModelEmoji;
-    onClick?: () => void;
+    onClick?: (imageUrl: string) => void;
 }) {
+    const { t } = useTranslation();
     const imageUrl = useNotificationEmojiImage(emoji);
     const fallback = (
         <span
@@ -41,15 +43,15 @@ export function NotificationEmojiPreview({
     ) : (
         fallback
     );
-    if (!onClick) {
+    if (!onClick || !imageUrl) {
         return preview;
     }
     return (
         <button
             type="button"
             className="shrink-0 transition-transform ease-out active:scale-[0.97] motion-safe:duration-150"
-            aria-label={emoji.name}
-            onClick={onClick}
+            aria-label={emoji.name || t('view.notification.filters.boop')}
+            onClick={() => onClick(imageUrl)}
         >
             {preview}
         </button>

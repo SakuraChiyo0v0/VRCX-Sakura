@@ -53,7 +53,10 @@ export type NotificationFeedHandlers = NotificationRowActionHandlers & {
         notification: NotificationRecord,
         options?: { skipConfirm?: boolean }
     ): void | Promise<void>;
-    onOpenImagePreview(notification: NotificationRecord): void;
+    onOpenImagePreview(
+        notification: NotificationRecord,
+        emojiImage?: { url: string; title: string }
+    ): void;
     onOpenLink(link: unknown): void;
 };
 
@@ -237,14 +240,12 @@ export const NotificationRow = memo(function NotificationRow({
                         view.emoji ? (
                             <NotificationEmojiPreview
                                 emoji={view.emoji}
-                                className="size-7"
-                                onClick={
-                                    view.emoji.kind === 'custom'
-                                        ? () =>
-                                              handlers.onOpenImagePreview(
-                                                  notification
-                                              )
-                                        : undefined
+                                className="size-10"
+                                onClick={(url) =>
+                                    handlers.onOpenImagePreview(notification, {
+                                        url,
+                                        title: view.emoji?.name || typeLabel
+                                    })
                                 }
                             />
                         ) : null

@@ -171,14 +171,21 @@ export function useNotificationActions({
     );
 
     const openNotificationImagePreview = useCallback(
-        (notification: NotificationRow) => {
+        (
+            notification: NotificationRow,
+            emojiImage?: { url: string; title: string }
+        ) => {
             const imageUrl =
-                notification.details?.imageUrl || notification.imageUrl || '';
+                emojiImage?.url ||
+                notification.details?.imageUrl ||
+                notification.imageUrl ||
+                '';
             if (!imageUrl || imageUrl.startsWith('default_')) {
                 return;
             }
             openImagePreview({
                 title:
+                    emojiImage?.title ||
                     notification.title ||
                     notification.message ||
                     notification.type ||

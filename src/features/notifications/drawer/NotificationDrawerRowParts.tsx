@@ -103,7 +103,7 @@ export function NotificationHoverContent({
     absoluteTime: string;
     actorImageUrl: string;
     message: string;
-    emoji: NotificationViewModelEmoji | null;
+    emoji?: NotificationViewModelEmoji | null;
     notification: NotificationRow;
     translatable: boolean;
     senderName: string;
