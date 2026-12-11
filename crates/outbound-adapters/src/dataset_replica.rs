@@ -42,6 +42,15 @@ impl LocalDatasetReplica {
         dataset::apply(&self.0, expected, desired)
     }
 
+    pub fn apply_merge(
+        &self,
+        operation: &str,
+        expected: &[DatasetRow],
+        desired: &[DatasetRow],
+    ) -> DatasetReplicaResult<ApplyReport> {
+        dataset::apply_merge(&self.0, operation, expected, desired)
+    }
+
     pub fn save_user_memo_checked(
         &self,
         key: String,

@@ -2,6 +2,7 @@ mod cloud_backup;
 mod connection;
 mod exchange;
 mod journal;
+mod merge;
 #[cfg(test)]
 mod tests;
 mod transport;

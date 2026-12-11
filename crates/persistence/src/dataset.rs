@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use vrcx_0_sync_protocol::dataset::{DatasetKey, DatasetRow};
 
 use crate::{DatabaseService, Error, Result};
@@ -100,6 +100,25 @@ pub fn apply(
     expected: &[DatasetRow],
     desired: &[DatasetRow],
 ) -> Result<ApplyReport> {
+    apply_rows(db, expected, desired, None)
+}
+
+/// Apply a planned merge and record its operation in the same SQLite transaction.
+pub fn apply_merge(
+    db: &DatabaseService,
+    operation: &str,
+    expected: &[DatasetRow],
+    desired: &[DatasetRow],
+) -> Result<ApplyReport> {
+    apply_rows(db, expected, desired, Some(operation))
+}
+
+fn apply_rows(
+    db: &DatabaseService,
+    expected: &[DatasetRow],
+    desired: &[DatasetRow],
+    merge_operation: Option<&str>,
+) -> Result<ApplyReport> {
     if !db.is_main_mode() {
         return Err(invalid("数据库正在升级或恢复，暂缓应用同步数据。"));
     }
@@ -155,6 +174,29 @@ pub fn apply(
         .any(|change| change.before.row != change.after.row && change.after.key.table == "configs");
     let outcome = db.write_transaction(|tx| {
         let connection = tx.sqlite();
+        if let Some(operation) = merge_operation {
+            connection
+                .execute(
+                    "CREATE TABLE IF NOT EXISTS dataset_sync_merge_receipt (
+                        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                        operation_id TEXT NOT NULL,
+                        changed INTEGER NOT NULL
+                    )",
+                    [],
+                )
+                .map_err(Error::sqlite)?;
+            let prior = connection
+                .query_row(
+                    "SELECT changed FROM dataset_sync_merge_receipt WHERE singleton = 1 AND operation_id = ?1",
+                    [operation],
+                    |row| row.get::<_, u32>(0),
+                )
+                .optional()
+                .map_err(Error::sqlite)?;
+            if let Some(changed) = prior {
+                return Ok(ApplyReport::Applied { changed });
+            }
+        }
         let mut references = ReferenceMap::read(connection)?;
         let mut current = BTreeMap::<DatasetKey, LocalRow>::new();
         let mut tables = BTreeMap::<&str, Vec<&PlannedChange>>::new();
@@ -222,6 +264,15 @@ pub fn apply(
         connection
             .execute_batch("RELEASE dataset_sync_apply")
             .map_err(Error::sqlite)?;
+        if let Some(operation) = merge_operation {
+            connection
+                .execute(
+                    "INSERT INTO dataset_sync_merge_receipt(singleton,operation_id,changed) VALUES (1,?1,?2)
+                     ON CONFLICT(singleton) DO UPDATE SET operation_id=excluded.operation_id, changed=excluded.changed",
+                    rusqlite::params![operation, changed],
+                )
+                .map_err(Error::sqlite)?;
+        }
         Ok(ApplyReport::Applied { changed })
     })?;
     if touched_configs && matches!(outcome, ApplyReport::Applied { .. }) {

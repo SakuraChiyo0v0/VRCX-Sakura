@@ -439,3 +439,150 @@ fn assert_same_rows(
         "portable record counts differ"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL test database on localhost"]
+async fn browse_merge_recovery_keeps_new_clicks_and_applies_each_increment_once() {
+    let url = std::env::var("VRCX_DATASET_DATABASE_URL").unwrap();
+    let parsed = url::Url::parse(&url).unwrap();
+    assert_eq!(parsed.host_str(), Some("127.0.0.1"));
+    assert!(parsed.path().starts_with("/vrcx_dataset_desktop_test"));
+    secrets::init_secrets(Some([82; 32]), false);
+
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let (first_db, first) = new_profile(a.path());
+    let (_, second) = new_profile(b.path());
+    vrcx_0_persistence::browse_history::browse_history_record(
+        &first_db,
+        serde_json::from_value(serde_json::json!({
+            "ownerUserId": "owner", "entityKind": "user", "entityId": "shared",
+            "title": "Profile", "imageUrl": "image"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    vrcx_0_persistence::realtime::ensure_realtime_tables(&first_db, "usrSyncfixture").unwrap();
+    let first_sql = open(a.path());
+    let second_sql = open(b.path());
+    first_sql.execute_batch(
+        "CREATE TABLE usrSyncfixture_profile_bio (
+            user_id TEXT PRIMARY KEY, bio TEXT NOT NULL, checked_at TEXT NOT NULL, bio_links TEXT NOT NULL
+         );
+         INSERT INTO usrSyncfixture_profile_bio VALUES ('shared','Same bio','2026-12-09T12:00:00Z','[]');
+         INSERT INTO usrSyncfixture_notifications_v2(id,message,seen,expires_at)
+         VALUES ('shared','Same notification',1,'2020-01-01T00:00:00Z');",
+    ).unwrap();
+    first_sql
+        .execute(
+            "UPDATE browse_history SET first_viewed_at='2026-12-09T10:00:00Z',
+         last_viewed_at='2026-12-09T12:00:00Z',view_count=4 WHERE entity_id='shared'",
+            [],
+        )
+        .unwrap();
+
+    enroll(&first, &url).await;
+    settle(&first).await;
+    enroll(&second, &url).await;
+    settle(&second).await;
+
+    let browser = |db: &Connection, value: u32, timestamp: &str| {
+        db.execute(
+            "UPDATE browse_history SET view_count=?1,last_viewed_at=?2 WHERE entity_id='shared'",
+            rusqlite::params![value, timestamp],
+        )
+        .unwrap();
+    };
+    let visits = |db: &Connection| {
+        db.query_row(
+            "SELECT view_count FROM browse_history WHERE entity_id='shared'",
+            [],
+            |row| row.get::<_, u32>(0),
+        )
+        .unwrap()
+    };
+    browser(&first_sql, 13, "2026-12-10T13:00:00Z");
+    browser(&second_sql, 6, "2026-12-10T12:00:00Z");
+    first_sql.execute_batch(
+        "UPDATE usrSyncfixture_profile_bio SET checked_at='2026-12-10T13:00:00Z';
+         UPDATE usrSyncfixture_notifications_v2 SET expires_at='2020-01-01T00:00:02Z';
+         INSERT INTO browse_history (owner_user_id,entity_kind,entity_id,title,image_url,first_viewed_at,last_viewed_at,view_count)
+         VALUES ('owner','user','separate','Profile','image','2026-12-10T10:00:00Z','2026-12-10T11:00:00Z',2);",
+    ).unwrap();
+    second_sql.execute_batch(
+        "UPDATE usrSyncfixture_profile_bio SET checked_at='2026-12-10T14:00:00Z';
+         UPDATE usrSyncfixture_notifications_v2 SET expires_at='2020-01-01T00:00:01Z';
+         INSERT INTO browse_history (owner_user_id,entity_kind,entity_id,title,image_url,first_viewed_at,last_viewed_at,view_count)
+         VALUES ('owner','user','separate','Profile','image','2026-12-10T12:00:00Z','2026-12-10T12:00:00Z',1);",
+    ).unwrap();
+    settle(&first).await;
+    let journal = Connection::open(&second.journal_path).unwrap();
+    journal
+        .execute_batch(
+            "CREATE TRIGGER interrupt_merge_ack BEFORE DELETE ON pending_merge
+         BEGIN SELECT RAISE(ABORT, 'simulated crash after SQLite apply'); END;",
+        )
+        .unwrap();
+
+    let interrupted = second.sync_now().await.unwrap();
+    assert!(interrupted.last_error.is_some());
+    assert_eq!(visits(&second_sql), 15);
+    assert_eq!(count(&journal, "pending_merge"), 1);
+    browser(&second_sql, 16, "2026-12-10T14:00:00Z");
+    browser(&first_sql, 17, "2026-12-10T15:00:00Z");
+    settle(&first).await;
+    journal
+        .execute_batch(
+            "DROP TRIGGER interrupt_merge_ack;
+         CREATE TRIGGER interrupt_push_ack BEFORE DELETE ON outbox
+         BEGIN SELECT RAISE(ABORT, 'simulated interruption after PostgreSQL commit'); END;",
+        )
+        .unwrap();
+
+    let interrupted = second.sync_now().await.unwrap();
+    assert!(interrupted.last_error.is_some());
+    assert_eq!(visits(&second_sql), 20);
+    assert_eq!(count(&journal, "pending_merge"), 0);
+    assert_eq!(count(&journal, "outbox"), 3);
+    journal
+        .execute_batch("DROP TRIGGER interrupt_push_ack")
+        .unwrap();
+    assert_eq!(settle(&second).await.conflicts, 1);
+    assert_eq!(count(&journal, "outbox"), 0);
+    settle(&first).await;
+    assert_eq!(visits(&first_sql), 20);
+    assert_eq!(visits(&second_sql), 20);
+    for db in [&first_sql, &second_sql] {
+        let checked_at: String = db
+            .query_row(
+                "SELECT checked_at FROM usrSyncfixture_profile_bio WHERE user_id='shared'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let expires_at: String = db
+            .query_row(
+                "SELECT expires_at FROM usrSyncfixture_notifications_v2 WHERE id='shared'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(checked_at, "2026-12-10T14:00:00Z");
+        assert_eq!(expires_at, "2020-01-01T00:00:01Z");
+    }
+
+    // A delete and re-create ends the common history, even if both surviving rows
+    // happen to have the same first timestamp and their counters grew.
+    browser(&second_sql, 21, "2026-12-10T16:00:00Z");
+    first_sql
+        .execute("DELETE FROM browse_history WHERE entity_id='shared'", [])
+        .unwrap();
+    settle(&first).await;
+    first_sql.execute(
+        "INSERT INTO browse_history (owner_user_id,entity_kind,entity_id,title,image_url,first_viewed_at,last_viewed_at,view_count)
+         VALUES ('owner','user','shared','Profile','image','2026-12-09T10:00:00Z','2026-12-10T17:00:00Z',22)", [],
+    ).unwrap();
+    settle(&first).await;
+    assert_eq!(settle(&second).await.conflicts, 2);
+    assert_eq!(visits(&second_sql), 21);
+}

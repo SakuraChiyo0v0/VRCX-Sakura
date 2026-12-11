@@ -64,7 +64,7 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 3. Test the connection and preview the data before enabling sync. Connect your other devices to the same database. The app syncs while running, and you can also choose **Sync now**.
 4. For a complete snapshot, create a cloud backup. To restore it, choose a backup from the list and preview the restore.
 
-PostgreSQL is optional. Sakura uses local SQLite by default. When edits conflict across devices, compare the two versions in the sync settings. The preview shows which records sync. Login credentials, image caches, and device state stay local during regular sync.
+PostgreSQL is optional. Sakura uses local SQLite by default. Sync combines refresh timestamps for identical profile details and merges matching read notifications that have already expired when their expiry times are within five seconds. For browsing records with a common history, it adds the visits made on each device since that point. Other conflicts can be compared and resolved in the sync settings. The preview shows which records sync. Login credentials, image caches, and device state stay local during regular sync.
 
 ### Speech and translation
 

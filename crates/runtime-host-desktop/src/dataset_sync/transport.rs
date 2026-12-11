@@ -17,6 +17,13 @@ pub(super) trait DatasetBackend: Send + Sync {
     async fn initialize(&self) -> Result<String>;
     async fn head(&self, workspace: &str) -> Result<i64>;
     async fn record(&self, workspace: &str, key: &DatasetKey) -> Result<Option<DatasetRecord>>;
+    async fn browse_baseline(
+        &self,
+        workspace: &str,
+        key: &DatasetKey,
+        after: i64,
+        through: i64,
+    ) -> Result<Option<DatasetRecord>>;
     async fn pull(&self, workspace: &str, after: i64, limit: u32) -> Result<Vec<DatasetRecord>>;
     async fn push(
         &self,
@@ -88,6 +95,16 @@ impl DatasetBackend for DatasetStore {
 
     async fn record(&self, workspace: &str, key: &DatasetKey) -> Result<Option<DatasetRecord>> {
         Ok(self.record(workspace, key).await?)
+    }
+
+    async fn browse_baseline(
+        &self,
+        workspace: &str,
+        key: &DatasetKey,
+        after: i64,
+        through: i64,
+    ) -> Result<Option<DatasetRecord>> {
+        Ok(self.browse_baseline(workspace, key, after, through).await?)
     }
 
     async fn pull(&self, workspace: &str, after: i64, limit: u32) -> Result<Vec<DatasetRecord>> {

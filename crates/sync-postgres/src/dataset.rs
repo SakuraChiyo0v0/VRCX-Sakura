@@ -93,6 +93,53 @@ impl DatasetStore {
         Ok(record)
     }
 
+    /// Read the common browse snapshot only if no deletion interrupted that history.
+    pub async fn browse_baseline(
+        &self,
+        workspace: &str,
+        key: &DatasetKey,
+        after: i64,
+        through: i64,
+    ) -> Result<Option<DatasetRecord>, StoreError> {
+        if key.table != "browse_history" || after < 1 || through <= after {
+            return Ok(None);
+        }
+        let hash = key_hash(key)?;
+        let mut tx = self.read_transaction().await?;
+        let head = verify_workspace(&mut tx, workspace, WorkspaceLock::Read).await?;
+        if through > head {
+            return Ok(None);
+        }
+        let row = sqlx::query(
+            "WITH history AS (
+                 SELECT revision, row_json::jsonb AS data,
+                        lag((row_json::jsonb->>'view_count')::bigint) OVER (ORDER BY revision) AS prior_count
+                 FROM vrcx_sakura_dataset.changes
+                 WHERE revision BETWEEN $1 AND $3 AND key_sha256 = $2
+             )
+             SELECT base.revision, base.table_name, base.row_identity, base.row_json
+             FROM vrcx_sakura_dataset.changes base
+             WHERE base.revision = $1 AND base.key_sha256 = $2 AND base.row_json IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM history
+                   WHERE data IS NULL
+                      OR (data->>'first_viewed_at') IS DISTINCT FROM (base.row_json::jsonb->>'first_viewed_at')
+                      OR (data->>'view_count')::bigint < prior_count
+               )",
+        )
+        .bind(after)
+        .bind(hash.as_slice())
+        .bind(through)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let record = row.as_ref().map(read_record).transpose()?;
+        tx.commit().await?;
+        if record.as_ref().is_some_and(|record| record.row.key != *key) {
+            return Err(StoreError::DatasetIntegrity);
+        }
+        Ok(record)
+    }
+
     pub async fn push(
         &self,
         workspace: &str,

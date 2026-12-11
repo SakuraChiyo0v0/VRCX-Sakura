@@ -7,7 +7,22 @@ use vrcx_0_sync_protocol::dataset::{DatasetKey, DatasetMutation, DatasetRecord, 
 
 use super::{DatasetError, Result};
 
+use serde::{Deserialize, Serialize};
+
 pub(super) struct Journal(Connection);
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct PendingMerge {
+    pub operation_id: String,
+    pub edits: Vec<MergeEdit>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct MergeEdit {
+    pub expected: DatasetRow,
+    pub merged: DatasetRow,
+    pub remote: DatasetRecord,
+}
 
 #[derive(Clone)]
 pub(super) struct Binding {
@@ -58,6 +73,9 @@ impl Journal {
              CREATE TABLE IF NOT EXISTS outbox (
                  id INTEGER PRIMARY KEY, payload TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS pending_merge (
+                 singleton INTEGER PRIMARY KEY CHECK(singleton = 1), payload TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS event_aliases (
                  workspace TEXT NOT NULL, profile_id TEXT NOT NULL,
                  table_name TEXT NOT NULL, source_identity TEXT NOT NULL,
@@ -100,7 +118,7 @@ impl Journal {
             )?;
         } else {
             let tx = self.0.transaction()?;
-            tx.execute_batch("DELETE FROM baseline; DELETE FROM outbox; DELETE FROM conflicts; DELETE FROM sync_progress; DELETE FROM binding;")?;
+            tx.execute_batch("DELETE FROM baseline; DELETE FROM outbox; DELETE FROM conflicts; DELETE FROM sync_progress; DELETE FROM pending_merge; DELETE FROM binding;")?;
             tx.execute(
                 "INSERT INTO binding(id,workspace,profile_id,connection) VALUES(1,?1,?2,?3)",
                 params![workspace, profile_id, encrypted],
@@ -189,6 +207,36 @@ impl Journal {
             ))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn pending_merge(&self) -> Result<Option<PendingMerge>> {
+        let payload: Option<String> = self
+            .0
+            .query_row(
+                "SELECT payload FROM pending_merge WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        payload
+            .map(|payload| serde_json::from_str(&payload).map_err(|_| DatasetError::Journal))
+            .transpose()
+    }
+
+    pub fn enqueue_merge(&self, merge: &PendingMerge) -> Result<()> {
+        self.0.execute(
+            "INSERT INTO pending_merge(singleton,payload) VALUES (1,?1)",
+            [serde_json::to_string(merge).map_err(|_| DatasetError::Journal)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn complete_merge(&mut self, adopted: &[DatasetRecord]) -> Result<()> {
+        let tx = self.0.transaction()?;
+        store_records(&tx, adopted)?;
+        tx.execute("DELETE FROM pending_merge WHERE singleton = 1", [])?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn counts(&self) -> Result<(u32, u32)> {

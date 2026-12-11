@@ -70,6 +70,9 @@ impl DatasetSyncRuntime {
             ));
         }
 
+        let (recovered, _) = self.finish_pending_merge(journal).await?;
+        *applied = applied.saturating_add(recovered);
+
         // A restart or a lost response must replay the original operation IDs
         // before pulling. Otherwise our own committed changes can look foreign.
         *applied = applied.saturating_add(
@@ -86,21 +89,36 @@ impl DatasetSyncRuntime {
                 .into_iter()
                 .take_while(|record| record.revision <= head)
                 .collect();
-            cursor = page.last().map(|record| record.revision).ok_or_else(|| {
-                DatasetError::Context("远程同步历史缺少记录，已暂停当前同步轮次".into())
-            })?;
-            self.merge_page(
-                journal,
-                &mut local,
-                &mut baseline,
-                &mut conflicts,
-                cursor,
-                page,
-                applied,
-            )
-            .await?;
+            cursor = self
+                .merge_page(
+                    journal,
+                    &mut local,
+                    &mut baseline,
+                    &mut conflicts,
+                    page,
+                    applied,
+                )
+                .await?;
         }
 
+        let (merged, adopted) = self
+            .merge_conflicts(journal, binding, remote, &local, &baseline, &conflicts)
+            .await?;
+        *applied = applied.saturating_add(merged);
+        for edit in adopted {
+            let key = edit.merged.key;
+            if let Some(value) = edit.merged.row {
+                local.insert(key.clone(), value);
+            }
+            conflicts.remove(&key);
+            baseline.insert(
+                key,
+                Baseline {
+                    revision: edit.remote.revision,
+                    hash: hash(edit.remote.row.row.as_deref()),
+                },
+            );
+        }
         let mut mutations = changes(&local, &baseline, &conflicts, &binding.profile_id);
         for _ in 0..MAX_PUSH_BATCHES {
             let batch = next_batch(&mut mutations);
@@ -123,10 +141,12 @@ impl DatasetSyncRuntime {
         local: &mut LocalRows,
         baseline: &mut HashMap<DatasetKey, Baseline>,
         conflicts: &mut BTreeMap<DatasetKey, DatasetRecord>,
-        cursor: i64,
         page: Vec<DatasetRecord>,
         applied: &mut u32,
-    ) -> Result<()> {
+    ) -> Result<i64> {
+        let cursor = page.last().map(|record| record.revision).ok_or_else(|| {
+            DatasetError::Context("远程同步历史缺少记录，已暂停当前同步轮次".into())
+        })?;
         let latest: BTreeMap<_, _> = page
             .into_iter()
             .map(|record| (record.row.key.clone(), record))
@@ -200,7 +220,7 @@ impl DatasetSyncRuntime {
         for record in unresolved {
             conflicts.insert(record.row.key.clone(), record);
         }
-        Ok(())
+        Ok(cursor)
     }
 
     pub async fn conflicts(&self) -> Result<Vec<DatasetConflict>> {
@@ -243,6 +263,7 @@ impl DatasetSyncRuntime {
         let _operation = self.operation.lock().await;
         let (mut journal, binding, remote) = self.active()?;
         self.check_profile(&binding).await?;
+        let (recovered, _) = self.finish_pending_merge(&mut journal).await?;
         self.send_batch(
             &mut journal,
             &binding.workspace,
@@ -290,7 +311,7 @@ impl DatasetSyncRuntime {
                 0
             }
         };
-        self.status_view(applied)
+        self.status_view(applied.saturating_add(recovered))
     }
 }
 
