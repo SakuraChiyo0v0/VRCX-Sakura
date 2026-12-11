@@ -5,8 +5,8 @@ use std::{fmt::Display, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
 use vrcx_0_application::profile::ProfileRestoreValidationOutcome;
 use vrcx_0_runtime_host_desktop::dataset_sync::{
-    DatabaseConnectionInput, DatasetBackup, DatasetConflict, DatasetPhase, DatasetPreview,
-    DatasetResolution, DatasetStatus,
+    DatabaseConnectionInput, DatasetBackup, DatasetConflict, DatasetDedupPreview,
+    DatasetDedupResult, DatasetPhase, DatasetPreview, DatasetResolution, DatasetStatus,
 };
 
 use crate::{error::AppError, state::AppState};
@@ -18,9 +18,12 @@ fn custom(error: impl Display) -> AppError {
 }
 
 fn emit_if_changed(app: &AppHandle, status: &DatasetStatus) {
-    if status.applied_local == 0 {
-        return;
+    if status.applied_local > 0 {
+        emit_local_changed(app);
     }
+}
+
+fn emit_local_changed(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         state.runtime_host().invalidate_quick_search_working_set();
     }
@@ -125,6 +128,38 @@ pub async fn app__dataset_sync_sync_now(
         .map_err(custom)?;
     emit_if_changed(&app, &status);
     Ok(status)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_dedup_preview(
+    state: State<'_, AppState>,
+) -> Result<DatasetDedupPreview, AppError> {
+    state
+        .runtime_host()
+        .dataset_sync()
+        .preview_dedup()
+        .await
+        .map_err(custom)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_dedup_confirm(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<DatasetDedupResult, AppError> {
+    let result = state
+        .runtime_host()
+        .dataset_sync()
+        .confirm_dedup(token)
+        .await
+        .map_err(custom)?;
+    if result.local_changed {
+        emit_local_changed(&app);
+    }
+    Ok(result)
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
 mod backup;
+mod dedup;
 mod events;
 
 use std::collections::HashMap;
@@ -15,6 +16,7 @@ use crate::StoreError;
 use events::Events;
 
 pub use backup::{DatasetBackupDownload, DatasetBackupUpload, DATASET_BACKUP_CHUNK_BYTES};
+pub use dedup::{DedupPair, DedupRemoteRow, DedupSnapshot, DEDUP_LIMIT};
 
 pub const DATASET_PUSH_LIMIT: usize = 128;
 pub const DATASET_PULL_LIMIT: u32 = 512;

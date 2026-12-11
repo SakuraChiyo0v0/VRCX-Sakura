@@ -3275,6 +3275,22 @@
                 }
             },
             "integrations": {
+                "dataset_sync": {
+                    "dedup": {
+                        "title": "Deduplication",
+                        "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
+                        "scan": "Find duplicates",
+                        "preview": "Review duplicate records",
+                        "preview_counts": "Found {count} duplicates · this device {local} · PostgreSQL {remote}.",
+                        "confirm_description": "Sakura keeps one copy of each event and backs up this device before removing local records.",
+                        "more": "There are more matches. Scan again after this batch.",
+                        "confirm": "Remove duplicates",
+                        "empty": "No confirmed duplicates found",
+                        "completed": "Duplicates removed · {count}",
+                        "completed_pending": "Duplicate removals recorded · {count}. Local changes are pending sync.",
+                        "locations": "Removed from this device {local} · PostgreSQL {remote}."
+                    }
+                },
                 "mcp_server": {
                     "header": "MCP 서버",
                     "description": "신뢰할 수 있는 MCP 클라이언트가 VRCX-0 데이터에 접근할 수 있도록 합니다. 기본값은 localhost 전용입니다.",

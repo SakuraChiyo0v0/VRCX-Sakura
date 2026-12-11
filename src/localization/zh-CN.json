@@ -3403,6 +3403,20 @@
             },
             "integrations": {
                 "dataset_sync": {
+                    "dedup": {
+                        "title": "历史记录去重",
+                        "description": "比较本机和 PostgreSQL 的事件记录，查找先前同步留下的重复项。",
+                        "scan": "查找重复",
+                        "preview": "确认清理重复记录",
+                        "preview_counts": "共发现 {count} 条重复记录，本机有 {local} 条，PostgreSQL 有 {remote} 条。",
+                        "confirm_description": "同一事件保留一条。涉及本机记录时，清理前会先创建备份。",
+                        "more": "还有更多匹配项，完成本批后可再次查找。",
+                        "confirm": "确认去重",
+                        "empty": "未找到可确认的重复记录",
+                        "completed": "已去重 {count} 条",
+                        "completed_pending": "已登记 {count} 条删除，本机稍后同步处理",
+                        "locations": "本机已清理 {local} 条，PostgreSQL 已清理 {remote} 条。"
+                    },
                     "header": "PostgreSQL 数据同步",
                     "description": "跨设备同步 VRCX 本地业务数据。PostgreSQL 不可用时，仍可在这台设备上查看和保存数据。",
                     "connection": "PostgreSQL 连接",

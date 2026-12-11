@@ -29,6 +29,7 @@ import {
     DatasetSyncConflicts,
     datasetSyncConflictsKey
 } from './dataset-sync/DatasetSyncConflicts';
+import { DatasetSyncDedup } from './dataset-sync/DatasetSyncDedup';
 import {
     DatasetBackupsDialog,
     DatasetConnectionDialog,
@@ -279,6 +280,7 @@ export function DatasetSyncSettingsGroup() {
                     ) : null}
                 </div>
             </Field>
+            {connected ? <DatasetSyncDedup busy={busy} run={run} /> : null}
             {connected ? (
                 <Field
                     settingId="integrations.dataset-sync.profile-history"

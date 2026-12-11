@@ -1,5 +1,7 @@
 import type {
     DatabaseConnectionInput,
+    DatasetDedupPreview,
+    DatasetDedupResult,
     ProfileRestoreValidationOutcome
 } from '@/platform/tauri/bindings';
 import { normalizePlatformError } from '@/platform/tauri/errors';
@@ -56,6 +58,12 @@ export const datasetSyncService = {
             previewToken
         }),
     sync: () => invoke<DatasetSyncStatus>('app__dataset_sync_sync_now'),
+    previewDedup: () =>
+        invoke<DatasetDedupPreview>('app__dataset_sync_dedup_preview'),
+    confirmDedup: (token: string) =>
+        invoke<DatasetDedupResult>('app__dataset_sync_dedup_confirm', {
+            token
+        }),
     pause: (paused: boolean) =>
         invoke<DatasetSyncStatus>('app__dataset_sync_pause', { paused }),
     enableProfileHistory: () =>

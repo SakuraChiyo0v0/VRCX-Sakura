@@ -1,9 +1,12 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use vrcx_0_sync_postgres::dataset::{DatasetStore, DATASET_BACKUP_CHUNK_BYTES};
+use vrcx_0_sync_postgres::dataset::{
+    DatasetStore, DedupPair, DedupSnapshot, DATASET_BACKUP_CHUNK_BYTES,
+};
 use vrcx_0_sync_protocol::dataset::{
     DatasetBackupSummary, DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord,
 };
@@ -17,6 +20,13 @@ pub(super) trait DatasetBackend: Send + Sync {
     async fn initialize(&self) -> Result<String>;
     async fn head(&self, workspace: &str) -> Result<i64>;
     async fn record(&self, workspace: &str, key: &DatasetKey) -> Result<Option<DatasetRecord>>;
+    async fn dedup_snapshot(&self, workspace: &str) -> Result<DedupSnapshot>;
+    async fn commit_dedup(&self, workspace: &str, head: i64, pairs: &[DedupPair]) -> Result<bool>;
+    async fn dedup_retirements(
+        &self,
+        workspace: &str,
+        revisions: &[i64],
+    ) -> Result<HashMap<i64, Vec<u8>>>;
     async fn browse_baseline(
         &self,
         workspace: &str,
@@ -91,6 +101,22 @@ impl DatasetBackend for DatasetStore {
 
     async fn head(&self, workspace: &str) -> Result<i64> {
         Ok(self.head(workspace).await?)
+    }
+
+    async fn dedup_snapshot(&self, workspace: &str) -> Result<DedupSnapshot> {
+        Ok(self.dedup_snapshot(workspace).await?)
+    }
+
+    async fn commit_dedup(&self, workspace: &str, head: i64, pairs: &[DedupPair]) -> Result<bool> {
+        Ok(self.commit_dedup(workspace, head, pairs).await?)
+    }
+
+    async fn dedup_retirements(
+        &self,
+        workspace: &str,
+        revisions: &[i64],
+    ) -> Result<HashMap<i64, Vec<u8>>> {
+        Ok(self.dedup_retirements(workspace, revisions).await?)
     }
 
     async fn record(&self, workspace: &str, key: &DatasetKey) -> Result<Option<DatasetRecord>> {

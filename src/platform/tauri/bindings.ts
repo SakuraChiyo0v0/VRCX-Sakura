@@ -1064,6 +1064,12 @@ export const commands = {
         }),
     appDatasetSyncSyncNow: () =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_sync_now'),
+    appDatasetSyncDedupPreview: () =>
+        __TAURI_INVOKE<DatasetDedupPreview>('app__dataset_sync_dedup_preview'),
+    appDatasetSyncDedupConfirm: (token: string) =>
+        __TAURI_INVOKE<DatasetDedupResult>('app__dataset_sync_dedup_confirm', {
+            token
+        }),
     appDatasetSyncPause: (paused: boolean) =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_pause', { paused }),
     appDatasetSyncEnableProfileHistory: () =>
@@ -4589,6 +4595,22 @@ export type DatasetConflict = {
     localPreview: string | null;
     remotePreview: string | null;
     revision: string;
+};
+
+export type DatasetDedupPreview = {
+    token: string;
+    total: number;
+    local: number;
+    remote: number;
+    hasMore: boolean;
+};
+
+export type DatasetDedupResult = {
+    total: number;
+    local: number;
+    remote: number;
+    pendingLocal: boolean;
+    localChanged: boolean;
 };
 
 export type DatasetPhase = 'unconfigured' | 'ready' | 'paused' | 'error';

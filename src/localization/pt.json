@@ -3345,6 +3345,22 @@
                 }
             },
             "integrations": {
+                "dataset_sync": {
+                    "dedup": {
+                        "title": "Deduplication",
+                        "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
+                        "scan": "Find duplicates",
+                        "preview": "Review duplicate records",
+                        "preview_counts": "Found {count} duplicates · this device {local} · PostgreSQL {remote}.",
+                        "confirm_description": "Sakura keeps one copy of each event and backs up this device before removing local records.",
+                        "more": "There are more matches. Scan again after this batch.",
+                        "confirm": "Remove duplicates",
+                        "empty": "No confirmed duplicates found",
+                        "completed": "Duplicates removed · {count}",
+                        "completed_pending": "Duplicate removals recorded · {count}. Local changes are pending sync.",
+                        "locations": "Removed from this device {local} · PostgreSQL {remote}."
+                    }
+                },
                 "mcp_server": {
                     "header": "Servidor MCP",
                     "description": "Permite que clientes MCP de confiança acedam aos dados do VRCX-0. Apenas localhost por predefinição.",

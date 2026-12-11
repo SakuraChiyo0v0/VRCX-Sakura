@@ -20,6 +20,11 @@ const PUSH_LIMIT: usize = 128;
 const PUSH_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PUSH_BATCHES: usize = 160;
 
+struct PullPage {
+    records: Vec<DatasetRecord>,
+    retired: HashMap<i64, Vec<u8>>,
+}
+
 impl DatasetSyncRuntime {
     pub async fn sync_now(&self) -> Result<DatasetStatus> {
         let _operation = self.operation.lock().await;
@@ -89,13 +94,28 @@ impl DatasetSyncRuntime {
                 .into_iter()
                 .take_while(|record| record.revision <= head)
                 .collect();
+            let revisions: Vec<_> = page
+                .iter()
+                .filter(|record| record.row.row.is_none() && local.contains_key(&record.row.key))
+                .map(|record| record.revision)
+                .collect();
+            let retired = if revisions.is_empty() {
+                HashMap::new()
+            } else {
+                remote
+                    .dedup_retirements(&binding.workspace, &revisions)
+                    .await?
+            };
             cursor = self
                 .merge_page(
                     journal,
                     &mut local,
                     &mut baseline,
                     &mut conflicts,
-                    page,
+                    PullPage {
+                        records: page,
+                        retired,
+                    },
                     applied,
                 )
                 .await?;
@@ -148,13 +168,18 @@ impl DatasetSyncRuntime {
         local: &mut LocalRows,
         baseline: &mut HashMap<DatasetKey, Baseline>,
         conflicts: &mut BTreeMap<DatasetKey, DatasetRecord>,
-        page: Vec<DatasetRecord>,
+        page: PullPage,
         applied: &mut u32,
     ) -> Result<i64> {
-        let cursor = page.last().map(|record| record.revision).ok_or_else(|| {
-            DatasetError::Context("远程同步历史缺少记录，已暂停当前同步轮次".into())
-        })?;
+        let cursor = page
+            .records
+            .last()
+            .map(|record| record.revision)
+            .ok_or_else(|| {
+                DatasetError::Context("远程同步历史缺少记录，已暂停当前同步轮次".into())
+            })?;
         let latest: BTreeMap<_, _> = page
+            .records
             .into_iter()
             .map(|record| (record.row.key.clone(), record))
             .collect();
@@ -164,19 +189,27 @@ impl DatasetSyncRuntime {
         let mut unresolved = Vec::new();
         for (key, record) in latest {
             let base = baseline.get(&key);
+            let current = local.get(&key).map(String::as_str);
+            let current_hash = hash(current);
+            let retired_copy = record.row.row.is_none()
+                && page
+                    .retired
+                    .get(&record.revision)
+                    .is_some_and(|prior| current_hash.as_ref() == Some(prior));
             if base.is_some_and(|base| record.revision <= base.revision)
-                || conflicts
-                    .get(&key)
-                    .is_some_and(|old| record.revision <= old.revision)
+                || conflicts.get(&key).is_some_and(|old| {
+                    record.revision < old.revision
+                        || (record.revision == old.revision && !retired_copy)
+                })
             {
                 continue;
             }
 
-            let current = local.get(&key).map(String::as_str);
             if current == record.row.row.as_deref() {
                 successes.push(record);
-            } else if !conflicts.contains_key(&key)
-                && hash(current) == base.and_then(|base| base.hash.clone())
+            } else if retired_copy
+                || (!conflicts.contains_key(&key)
+                    && current_hash == base.and_then(|base| base.hash.clone()))
             {
                 local_edits.push(local_row(local, &key));
                 remote_edits.push(record.row.clone());

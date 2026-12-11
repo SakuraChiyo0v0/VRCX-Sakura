@@ -426,6 +426,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::application::dataset_sync::app__dataset_sync_connect,
             commands::application::dataset_sync::app__dataset_sync_confirm_connect,
             commands::application::dataset_sync::app__dataset_sync_sync_now,
+            commands::application::dataset_sync::app__dataset_sync_dedup_preview,
+            commands::application::dataset_sync::app__dataset_sync_dedup_confirm,
             commands::application::dataset_sync::app__dataset_sync_pause,
             commands::application::dataset_sync::app__dataset_sync_enable_profile_history,
             commands::application::dataset_sync::app__dataset_sync_disconnect,

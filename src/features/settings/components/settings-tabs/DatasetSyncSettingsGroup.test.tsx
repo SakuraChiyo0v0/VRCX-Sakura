@@ -14,11 +14,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetSyncStatus } from '@/services/datasetSyncService';
 import { useProfileBackupStore } from '@/state/profileBackupStore';
 
+const toastAdd = vi.hoisted(() => vi.fn());
+vi.mock('@/services/toastService', () => ({ toast: { add: toastAdd } }));
+
 const mocks = vi.hoisted(() => ({
     status: vi.fn(),
     connect: vi.fn(),
     confirmConnect: vi.fn(),
     enableProfileHistory: vi.fn(),
+    previewDedup: vi.fn(),
+    confirmDedup: vi.fn(),
     conflicts: vi.fn(),
     resolve: vi.fn(),
     disconnect: vi.fn(),
@@ -70,6 +75,45 @@ describe('DatasetSyncSettingsGroup', () => {
     });
 
     afterEach(cleanup);
+
+    it('previews duplicates before submitting the token and reports the result', async () => {
+        const dedup = `${labels}.dedup`;
+        mocks.status.mockResolvedValue(connectedStatus);
+        mocks.previewDedup.mockResolvedValue({
+            token: 'cleanup-preview',
+            total: 4,
+            local: 4,
+            remote: 2,
+            hasMore: false
+        });
+        mocks.confirmDedup.mockResolvedValue({
+            total: 4,
+            local: 4,
+            remote: 2,
+            pendingLocal: false,
+            localChanged: true
+        });
+        renderSettings();
+        fireEvent.click(
+            await screen.findByRole('button', { name: `${dedup}.scan` })
+        );
+        const confirmation = within(await screen.findByRole('alertdialog'));
+        expect(
+            confirmation.getByText(new RegExp(`${dedup}.preview_counts`))
+        ).toBeTruthy();
+        expect(mocks.confirmDedup).not.toHaveBeenCalled();
+        fireEvent.click(
+            confirmation.getByRole('button', { name: `${dedup}.confirm` })
+        );
+        await waitFor(() =>
+            expect(toastAdd).toHaveBeenCalledWith({
+                type: 'success',
+                title: `${dedup}.completed`,
+                description: `${dedup}.locations`
+            })
+        );
+        expect(mocks.confirmDedup).toHaveBeenCalledWith('cleanup-preview');
+    });
 
     it('requires explicit confirmation before enabling profile history uploads', async () => {
         const history = 'dialog.user.profile_history';

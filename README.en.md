@@ -65,6 +65,8 @@ History for the new fields stays local by default. Once every client sharing a s
 
 ### PostgreSQL sync and backup
 
+To clean up past records, go to **Settings → Integrations → PostgreSQL data sync** and select **Find duplicates**. Sakura compares local and database copies of friend activity, friend logs, and profile changes. Review the proposed cleanup before confirming. Sakura keeps one record per match and syncs the removals to other devices. The notification counts each removed record once and gives separate local and database counts. Before removing local copies, Sakura saves a restore archive in the data directory under `dedup-backups`.
+
 1. Go to **Settings → Integrations → PostgreSQL data sync**.
 2. Enter a connection string or fill in the host, port, database, and credentials. For a new sync space, the database role needs permission to create its schema and tables.
 3. Test the connection and preview the data before enabling sync. Connect your other devices to the same database. The app syncs while running, and you can also choose **Sync now**.

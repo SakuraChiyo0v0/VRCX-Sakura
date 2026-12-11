@@ -1,5 +1,6 @@
 mod cloud_backup;
 mod connection;
+mod dedup;
 mod exchange;
 mod journal;
 mod merge;
@@ -11,6 +12,7 @@ pub use cloud_backup::DatasetBackup;
 pub use connection::{
     DatabaseConnectionInput, DatabaseEngine, DatabaseParameters, DatabaseTlsMode, SyncError,
 };
+pub use dedup::{DatasetDedupPreview, DatasetDedupResult};
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
@@ -134,6 +136,7 @@ pub struct DatasetSyncRuntime {
     operation: tokio::sync::Mutex<()>,
     remote: RwLock<Option<Remote>>,
     preview: Mutex<Option<Preview>>,
+    dedup_preview: Mutex<Option<dedup::DedupPreviewState>>,
     last_error: Mutex<Option<String>>,
 }
 
@@ -154,6 +157,7 @@ impl DatasetSyncRuntime {
             operation: tokio::sync::Mutex::new(()),
             remote: RwLock::new(None),
             preview: Mutex::new(None),
+            dedup_preview: Mutex::new(None),
             last_error: Mutex::new(None),
         }
     }

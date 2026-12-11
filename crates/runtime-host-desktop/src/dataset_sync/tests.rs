@@ -504,6 +504,126 @@ async fn profile_history_cloud_is_opt_in_and_preserves_real_rollbacks() {
     assert_eq!(count(&right_sql, TABLE), 3);
 }
 
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL test database on localhost"]
+async fn manual_dedup_removes_existing_and_unsynced_copies_and_replays_retirements() {
+    use vrcx_0_sync_protocol::dataset::{DatasetMutation, DatasetPushResult};
+
+    let url = std::env::var("VRCX_DATASET_DATABASE_URL").unwrap();
+    let address = url::Url::parse(&url).unwrap();
+    assert_eq!(address.host_str(), Some("127.0.0.1"));
+    assert!(address.path().starts_with("/vrcx_dataset_desktop_test"));
+    secrets::init_secrets(Some([82; 32]), false);
+
+    let left_dir = tempfile::tempdir().unwrap();
+    let right_dir = tempfile::tempdir().unwrap();
+    let stale_dir = tempfile::tempdir().unwrap();
+    let edited_dir = tempfile::tempdir().unwrap();
+    let (left_db, left) = new_profile(left_dir.path());
+    let (_, right) = new_profile(right_dir.path());
+    let (stale_db, stale_device) = new_profile(stale_dir.path());
+    let (edited_db, edited_device) = new_profile(edited_dir.path());
+    for db in [&left_db, &stale_db, &edited_db] {
+        vrcx_0_persistence::realtime::ensure_realtime_tables(db, "usrSyncfixture").unwrap();
+    }
+    let left_sql = open(left_dir.path());
+    let right_sql = open(right_dir.path());
+    let stale_sql = open(stale_dir.path());
+    friend_location(&left_sql, "2026-12-11T10:00:00.000Z");
+    friend_location(&left_sql, "2026-12-11T10:00:00.100Z");
+    friend_location(&stale_sql, "2026-12-11T10:00:00.100Z");
+    enroll(&left, &url).await;
+    enroll(&right, &url).await;
+
+    let (_, binding, remote) = left.active().unwrap();
+    let old_rows: Vec<_> = dataset::scan(&left_db)
+        .unwrap()
+        .rows
+        .into_iter()
+        .filter(|row| row.key.table == TEST_FEED)
+        .map(|row| DatasetMutation {
+            operation_id: uuid::Uuid::new_v4().to_string(),
+            row,
+            source_id: None,
+            base_revision: 0,
+        })
+        .collect();
+    let imported = remote
+        .backend
+        .push(&binding.workspace, &old_rows)
+        .await
+        .unwrap();
+    assert!(imported
+        .iter()
+        .all(|outcome| matches!(outcome, DatasetPushResult::Applied(_))));
+    settle(&left).await;
+    settle(&right).await;
+    assert_eq!(count(&right_sql, TEST_FEED), 2);
+
+    friend_location(&left_sql, "2026-12-11T10:01:00.000Z");
+    friend_location(&left_sql, "2026-12-11T10:01:00.200Z");
+    for time in [
+        "2026-12-11T10:02:00.000Z",
+        "2026-12-11T10:02:00.100Z",
+        "2026-12-11T10:02:00.200Z",
+    ] {
+        friend_location(&left_sql, time);
+    }
+    left_sql.execute(
+        "UPDATE usrSyncfixture_feed_gps SET previous_location='wrld_test:2',location='wrld_test:1' WHERE created_at='2026-12-11T10:02:00.100Z'",
+        [],
+    ).unwrap();
+
+    let preview = left.preview_dedup().await.unwrap();
+    assert_eq!((preview.total, preview.local, preview.remote), (2, 2, 1));
+    assert_eq!(count(&left_sql, TEST_FEED), 7);
+    assert!(!left_dir.path().join("dedup-backups").exists());
+
+    left_sql.execute(
+        "UPDATE usrSyncfixture_feed_gps SET world_name='different' WHERE created_at='2026-12-11T10:01:00.200Z'",
+        [],
+    ).unwrap();
+    assert!(left.confirm_dedup(preview.token).await.is_err());
+    assert_eq!(count(&left_sql, TEST_FEED), 7);
+
+    left_sql.execute(
+        "UPDATE usrSyncfixture_feed_gps SET world_name='Test' WHERE created_at='2026-12-11T10:01:00.200Z'",
+        [],
+    ).unwrap();
+    let preview = left.preview_dedup().await.unwrap();
+    let result = left.confirm_dedup(preview.token).await.unwrap();
+    assert_eq!((result.total, result.local, result.remote), (2, 2, 1));
+    assert!(!result.pending_local);
+    assert_eq!(count(&left_sql, TEST_FEED), 5);
+    assert_eq!(
+        std::fs::read_dir(left_dir.path().join("dedup-backups"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert_eq!(left.preview_dedup().await.unwrap().total, 0);
+
+    settle(&left).await;
+    assert_eq!(settle(&right).await.conflicts, 0);
+    assert_eq!(count(&right_sql, TEST_FEED), 5);
+
+    enroll(&stale_device, &url).await;
+    assert_eq!(settle(&stale_device).await.conflicts, 0);
+    assert_eq!(count(&stale_sql, TEST_FEED), 5);
+
+    let edited_sql = open(edited_dir.path());
+    friend_location(&edited_sql, "2026-12-11T10:00:00.100Z");
+    edited_sql
+        .execute(
+            "UPDATE usrSyncfixture_feed_gps SET world_name='device-specific edit'",
+            [],
+        )
+        .unwrap();
+    enroll(&edited_device, &url).await;
+    assert_eq!(settle(&edited_device).await.conflicts, 1);
+    assert_eq!(count(&edited_sql, TEST_FEED), 6);
+}
+
 fn assert_same_rows(
     expected: &[vrcx_0_sync_protocol::dataset::DatasetRow],
     actual: &[vrcx_0_sync_protocol::dataset::DatasetRow],

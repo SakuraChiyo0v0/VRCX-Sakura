@@ -3395,6 +3395,20 @@
             },
             "integrations": {
                 "dataset_sync": {
+                    "dedup": {
+                        "title": "歷史記錄去重",
+                        "description": "比較本機和 PostgreSQL 的事件記錄，找出先前同步留下的重複項目。",
+                        "scan": "尋找重複",
+                        "preview": "確認清理重複記錄",
+                        "preview_counts": "共發現 {count} 筆重複記錄，本機有 {local} 筆，PostgreSQL 有 {remote} 筆。",
+                        "confirm_description": "同一事件保留一筆。涉及本機記錄時，清理前會先建立備份。",
+                        "more": "還有更多符合的記錄，完成本批後可再次尋找。",
+                        "confirm": "確認去重",
+                        "empty": "找不到可確認的重複記錄",
+                        "completed": "已去重 {count} 筆",
+                        "completed_pending": "已登記 {count} 筆刪除，本機稍後同步處理",
+                        "locations": "本機已清理 {local} 筆，PostgreSQL 已清理 {remote} 筆。"
+                    },
                     "header": "PostgreSQL 資料同步",
                     "description": "跨裝置同步 VRCX 本機業務資料。PostgreSQL 無法使用時，仍可在這台裝置上檢視和儲存資料。",
                     "connection": "PostgreSQL 連線",
