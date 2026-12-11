@@ -699,6 +699,13 @@ impl LocalDataRuntime {
         self.store.memo_list_user_notes(owner_user_id)
     }
 
+    pub fn profile_history(
+        &self,
+        query: vrcx_0_contracts::profile_history::ProfileHistoryQuery,
+    ) -> Result<vrcx_0_contracts::profile_history::ProfileHistoryPage> {
+        self.store.profile_history(&self.current_owner(), query)
+    }
+
     pub fn profile_bio_list(&self, owner_user_id: OwnerId) -> Result<Vec<ProfileBioOutput>> {
         self.store.profile_bio_list(owner_user_id)
     }

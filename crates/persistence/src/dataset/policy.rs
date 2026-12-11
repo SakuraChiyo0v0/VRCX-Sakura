@@ -10,6 +10,7 @@ pub(super) enum Family {
     Browse,
     Account,
     Bio,
+    ProfileHistory,
     Legacy,
 }
 
@@ -151,6 +152,32 @@ pub(super) fn classify(table: &str) -> TableClass<'_> {
             return LocalOnly("本机截图和缩略图索引")
         }
         name if name.starts_with("sqlite_") => return LocalOnly("SQLite 内部元数据"),
+        name if name.starts_with(crate::profile_history::TABLE_PREFIX)
+            && name.ends_with(crate::profile_history::HISTORY_SUFFIX) =>
+        {
+            let Some(prefix) = name
+                .strip_prefix(crate::profile_history::TABLE_PREFIX)
+                .and_then(|name| name.strip_suffix(crate::profile_history::HISTORY_SUFFIX))
+                .filter(|prefix| valid_prefix(prefix))
+            else {
+                return Unrecognized;
+            };
+            return Business(
+                TablePolicy::new(
+                    ProfileHistory,
+                    &[
+                        "user_id",
+                        "field",
+                        "created_at",
+                        "previous_value",
+                        "value",
+                        "prior_observed_at",
+                    ],
+                )
+                .generated(),
+                Some(prefix),
+            );
+        }
         name if name.starts_with("memo_sync_") || name.starts_with("dataset_sync_") => {
             return LocalOnly("本设备同步状态")
         }

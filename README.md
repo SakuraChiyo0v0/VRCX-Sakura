@@ -1,6 +1,6 @@
 # <img src="images/brand/VRCX-Sakura.svg" width="36" height="36" alt="" /> VRCX-Sakura
 
-**基于 VRCX-0，增加 PostgreSQL 多设备同步、语音转写与翻译、图片本地缓存。**
+**基于 VRCX-0，增加 PostgreSQL 多设备同步、资料历史、语音转写与翻译、图片本地缓存。**
 
 [![Release](https://img.shields.io/github/v/release/SakuraChiyo0v0/VRCX-Sakura?style=flat-square)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest)
 [![Windows build](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml/badge.svg?branch=master)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml)
@@ -56,6 +56,12 @@ Sakura 会继续跟随 VRCX-0 主线。遇到对上游用户也有价值的功�
 版本号采用 `上游版本-sakura.修订号`。例如 `2.37.0-sakura.1` 表示基于 VRCX-0 2.37.0 的第 1 次 Sakura 发布。应用内检查更新使用本仓库的发布渠道。
 
 ## 使用增强功能
+
+### 资料历史
+
+在自己的资料或好友资料里，点击「个人简介」右侧的时钟。默认查看简介与链接，可切到「全部资料」，展开任一条记录看改动，或选中两条比较。页面使用现有好友动态和资料日志，也会在日常读取资料时记录新增字段。时间表示 Sakura 首次观察到变化，已有旧值观察时间时会一并显示。
+
+新增字段历史默认保存在本机。等同一同步空间内的所有客户端升级到支持资料历史的版本后，可在 **设置 → 集成 → PostgreSQL 数据同步 → 资料历史上传** 中逐台启用。启用后，这些变更会随现有同步和云端备份发送到用户配置的数据库。无需配置 PostgreSQL 即可在本地记录与查看。
 
 ### PostgreSQL 同步与备份
 

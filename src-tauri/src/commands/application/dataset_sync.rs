@@ -143,6 +143,19 @@ pub async fn app__dataset_sync_pause(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__dataset_sync_enable_profile_history(
+    state: State<'_, AppState>,
+) -> Result<DatasetStatus, AppError> {
+    state
+        .runtime_host()
+        .dataset_sync()
+        .enable_profile_history_upload()
+        .await
+        .map_err(custom)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__dataset_sync_disconnect(
     state: State<'_, AppState>,
 ) -> Result<DatasetStatus, AppError> {

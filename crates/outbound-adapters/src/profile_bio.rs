@@ -3,6 +3,7 @@ use std::sync::Arc;
 use vrcx_0_application::social::ProfileBioStore;
 use vrcx_0_application_core::Result;
 use vrcx_0_contracts::profile_bio::ProfileBioRecord;
+use vrcx_0_contracts::profile_history::ProfileFieldObservation;
 use vrcx_0_core::OwnerId;
 use vrcx_0_persistence::profile_bio;
 use vrcx_0_persistence::realtime::{
@@ -38,6 +39,11 @@ impl ProfileBioStore for LocalProfileBioStore {
 
     fn next_stale_friend(&self, owner: &OwnerId, checked_before: &str) -> Result<Option<String>> {
         profile_bio::profile_bio_next_stale_friend(&self.db, owner, checked_before)
+            .map_err(crate::Error::from)
+    }
+
+    fn observe_fields(&self, owner: &OwnerId, observation: &ProfileFieldObservation) -> Result<()> {
+        vrcx_0_persistence::profile_history::observe_profile_fields(&self.db, owner, observation)
             .map_err(crate::Error::from)
     }
 

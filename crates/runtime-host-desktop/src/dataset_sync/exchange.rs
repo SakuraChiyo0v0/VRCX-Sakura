@@ -4,7 +4,7 @@ use super::transport::DatasetBackend;
 use vrcx_0_outbound_adapters::dataset_replica::{
     dependency_rank, ApplyReport, LocalDatasetReplica,
 };
-use vrcx_0_sync_protocol::dataset::event::observation;
+use vrcx_0_sync_protocol::dataset::event::{observation, PROFILE_HISTORY_SUFFIX};
 use vrcx_0_sync_protocol::dataset::{
     DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord, DatasetRow,
 };
@@ -119,7 +119,14 @@ impl DatasetSyncRuntime {
                 },
             );
         }
-        let mut mutations = changes(&local, &baseline, &conflicts, &binding.profile_id);
+        let allow_profile_history = journal.profile_history_upload_enabled(&binding.workspace)?;
+        let mut mutations = changes(
+            &local,
+            &baseline,
+            &conflicts,
+            &binding.profile_id,
+            allow_profile_history,
+        );
         for _ in 0..MAX_PUSH_BATCHES {
             let batch = next_batch(&mut mutations);
             if batch.is_empty() {
@@ -369,6 +376,7 @@ fn changes(
     baseline: &HashMap<DatasetKey, Baseline>,
     conflicts: &BTreeMap<DatasetKey, DatasetRecord>,
     profile_id: &str,
+    allow_profile_history: bool,
 ) -> std::iter::Peekable<impl Iterator<Item = DatasetMutation>> {
     let upserts = local.iter().filter_map(|(key, value)| {
         let base = baseline.get(key);
@@ -387,6 +395,7 @@ fn changes(
     });
     let mut mutations: Vec<_> = upserts
         .chain(removals)
+        .filter(|(key, _, _)| allow_profile_history || !key.table.ends_with(PROFILE_HISTORY_SUFFIX))
         .map(|(key, value, revision)| {
             let mut change = mutation(
                 DatasetRow {

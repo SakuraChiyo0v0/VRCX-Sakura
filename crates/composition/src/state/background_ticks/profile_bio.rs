@@ -42,6 +42,7 @@ pub(in crate::state) async fn run_background_profile_bio_scan(
         remote: &remote,
         realtime: context.realtime_runtime,
         pacer,
+        auth_scope: context.runtime_context.auth_scope(),
         owner: OwnerId::new(session.current_user_id),
         endpoint: session.endpoint,
     };

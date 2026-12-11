@@ -38,12 +38,13 @@ import {
 
 const scope = 'view.settings.integrations.dataset_sync';
 const statusKey = ['dataset-sync', 'status'] as const;
+const historyScope = 'dialog.user.profile_history';
 
 export function DatasetSyncSettingsGroup() {
     const { t, i18n } = useTranslation();
     const client = useQueryClient();
     const [dialog, setDialog] = useState<
-        'connection' | 'disconnect' | 'backups' | null
+        'connection' | 'disconnect' | 'backups' | 'profile-history' | null
     >(null);
     const [busy, setBusy] = useState(false);
     const active = useRef(false);
@@ -278,6 +279,29 @@ export function DatasetSyncSettingsGroup() {
                     ) : null}
                 </div>
             </Field>
+            {connected ? (
+                <Field
+                    settingId="integrations.dataset-sync.profile-history"
+                    label={t(`${historyScope}.sync_title`)}
+                    description={t(`${historyScope}.sync_description`)}
+                >
+                    {status?.profileHistoryUploadEnabled ? (
+                        <Badge variant="secondary">
+                            {t(`${historyScope}.enabled`)}
+                        </Badge>
+                    ) : (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => setDialog('profile-history')}
+                        >
+                            {t(`${historyScope}.sync_enable`)}
+                        </Button>
+                    )}
+                </Field>
+            ) : null}
             {conflicts > 0 ? (
                 <Field
                     label={t(`${scope}.conflicts_title`)}
@@ -363,7 +387,7 @@ export function DatasetSyncSettingsGroup() {
                 />
             ) : null}
             <AlertDialog
-                open={dialog === 'disconnect'}
+                open={dialog === 'disconnect' || dialog === 'profile-history'}
                 onOpenChange={(open) => {
                     if (!open && !busy) setDialog(null);
                 }}
@@ -371,10 +395,14 @@ export function DatasetSyncSettingsGroup() {
                 <AlertDialogContent>
                     <AlertDialogHeader>
                         <AlertDialogTitle>
-                            {t(`${scope}.disconnect`)}
+                            {dialog === 'profile-history'
+                                ? t(`${historyScope}.sync_enable`)
+                                : t(`${scope}.disconnect`)}
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                            {t(`${scope}.disconnect_description`)}
+                            {dialog === 'profile-history'
+                                ? t(`${historyScope}.sync_confirm`)
+                                : t(`${scope}.disconnect_description`)}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -388,16 +416,26 @@ export function DatasetSyncSettingsGroup() {
                         </Button>
                         <Button
                             type="button"
-                            variant="destructive"
+                            variant={
+                                dialog === 'profile-history'
+                                    ? 'default'
+                                    : 'destructive'
+                            }
                             disabled={busy}
                             onClick={() => {
-                                run(datasetSyncService.disconnect, (next) => {
+                                const action =
+                                    dialog === 'profile-history'
+                                        ? datasetSyncService.enableProfileHistory
+                                        : datasetSyncService.disconnect;
+                                run(action, (next) => {
                                     setStatus(next);
                                     setDialog(null);
                                 });
                             }}
                         >
-                            {t(`${scope}.disconnect`)}
+                            {dialog === 'profile-history'
+                                ? t(`${historyScope}.sync_enable`)
+                                : t(`${scope}.disconnect`)}
                         </Button>
                     </AlertDialogFooter>
                 </AlertDialogContent>

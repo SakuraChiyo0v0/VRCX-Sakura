@@ -101,6 +101,16 @@ impl LocalDataStore {
         )?)
     }
 
+    pub fn profile_history(
+        &self,
+        owner: &OwnerId,
+        query: vrcx_0_contracts::profile_history::ProfileHistoryQuery,
+    ) -> Result<vrcx_0_contracts::profile_history::ProfileHistoryPage> {
+        Ok(vrcx_0_persistence::profile_history::query_profile_history(
+            &self.db, owner, query,
+        )?)
+    }
+
     pub fn profile_bio_list(&self, owner_user_id: OwnerId) -> Result<Vec<ProfileBioOutput>> {
         Ok(vrcx_0_persistence::profile_bio::profile_bio_list(
             self.db.as_ref(),

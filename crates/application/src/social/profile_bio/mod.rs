@@ -1,13 +1,14 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
-use vrcx_0_application_core::Result;
+use vrcx_0_application_core::{Result, RuntimeAuthScope};
 use vrcx_0_application_realtime::RealtimeHostRuntime;
 use vrcx_0_contracts::feed_live::FeedLiveEntry;
 pub use vrcx_0_contracts::profile_bio::{
     ProfileBioObservation, ProfileBioRecord, PROFILE_BIO_SCAN_INTERVAL, PROFILE_BIO_SCAN_MIN_AGE,
     PROFILE_BIO_SCAN_PAUSE,
 };
+use vrcx_0_contracts::profile_history::ProfileFieldObservation;
 use vrcx_0_contracts::vrchat_api::{
     classify_vrchat_response, VrchatJsonResponse, VrchatResponse, VrchatResponseClass, VrchatScope,
 };
@@ -15,6 +16,9 @@ use vrcx_0_core::time::iso_millis;
 use vrcx_0_core::OwnerId;
 
 use crate::remote::VrchatRequestPort;
+
+mod history;
+pub use history::represented_group_field;
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +31,7 @@ pub trait ProfileBioStore: Send + Sync {
     fn mark_checked(&self, owner: &OwnerId, user_id: &str, checked_at: &str) -> Result<()>;
     fn next_stale_friend(&self, owner: &OwnerId, checked_before: &str) -> Result<Option<String>>;
     fn observe_self_bio(&self, owner: &OwnerId, bio: &str, observed_at: &str) -> Result<()>;
+    fn observe_fields(&self, owner: &OwnerId, observation: &ProfileFieldObservation) -> Result<()>;
 }
 
 fn observation_from_response(response: &VrchatResponse) -> Option<ProfileBioObservation> {
@@ -97,14 +102,30 @@ pub fn observe_profile_response(
     response: &VrchatResponse,
     now: &str,
 ) -> Result<Option<ProfileBioOutcome>> {
-    let Some(observation) = observation_from_response(response) else {
+    if owner.is_empty()
+        || classify_vrchat_response(response.status).class != VrchatResponseClass::Ok
+    {
+        return Ok(None);
+    }
+    let profile = VrchatJsonResponse::from(response).json;
+    let Some(user_id) = profile.get("id").and_then(serde_json::Value::as_str) else {
+        return Ok(None);
+    };
+    let is_self = user_id == owner.as_str();
+    if !user_id.starts_with("usr_") || (!is_self && !realtime.is_current_friend(user_id)) {
+        return Ok(None);
+    }
+    if let Err(error) = store.observe_fields(
+        owner,
+        &history::profile_fields(&profile, user_id, now, is_self),
+    ) {
+        tracing::warn!(error = %error, "failed to store profile history observation");
+    }
+    let Some(observation) = ProfileBioObservation::from_profile(&profile) else {
         return Ok(None);
     };
     if observation.user_id == owner.as_str() {
         store.observe_self_bio(owner, &observation.bio, now)?;
-        return Ok(None);
-    }
-    if !realtime.is_current_friend(&observation.user_id) {
         return Ok(None);
     }
     observe_profile_bio(store, realtime, owner, &observation, now).map(Some)
@@ -136,6 +157,7 @@ pub struct ProfileBioScanDeps<'a> {
     pub remote: &'a dyn VrchatRequestPort,
     pub realtime: &'a Arc<RealtimeHostRuntime>,
     pub pacer: &'a ProfileBioScanPacer,
+    pub auth_scope: &'a RuntimeAuthScope,
     pub owner: OwnerId,
     pub endpoint: String,
 }
@@ -175,10 +197,21 @@ pub async fn scan_next_profile_bio(
         false,
     )?
     .1;
+    let session = deps.auth_scope.snapshot();
+    if !session.active
+        || session.current_user_id != deps.owner.as_str()
+        || session.endpoint != deps.endpoint
+    {
+        return Ok(ProfileBioScanOutcome::Idle);
+    }
     let response = deps.remote.send(request, VrchatScope::Vrchat).await?;
+    if !deps.auth_scope.snapshot().generation_matches(&session) {
+        return Ok(ProfileBioScanOutcome::Idle);
+    }
     let now_iso = iso_millis(now);
     let observation = match classify_vrchat_response(response.status).class {
-        VrchatResponseClass::Ok => observation_from_response(&response),
+        VrchatResponseClass::Ok => observation_from_response(&response)
+            .filter(|observation| observation.user_id == user_id),
         VrchatResponseClass::ClientError => None,
         VrchatResponseClass::Auth
         | VrchatResponseClass::RateLimited
@@ -190,19 +223,15 @@ pub async fn scan_next_profile_bio(
             });
         }
     };
-    let Some(observation) = observation else {
+    if observation.is_none() {
         deps.store.mark_checked(&deps.owner, &user_id, &now_iso)?;
         return Ok(ProfileBioScanOutcome::Unavailable {
             user_id,
             status: response.status,
         });
-    };
-    let outcome = observe_profile_bio(
-        deps.store,
-        deps.realtime,
-        &deps.owner,
-        &observation,
-        &now_iso,
-    )?;
+    }
+    let outcome =
+        observe_profile_response(deps.store, deps.realtime, &deps.owner, &response, &now_iso)?
+            .unwrap_or(ProfileBioOutcome::Deferred);
     Ok(ProfileBioScanOutcome::Checked { user_id, outcome })
 }

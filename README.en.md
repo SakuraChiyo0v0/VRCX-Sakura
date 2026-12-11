@@ -1,6 +1,6 @@
 # <img src="images/brand/VRCX-Sakura.svg" width="36" height="36" alt="" /> VRCX-Sakura
 
-**A VRCX-0 fork with PostgreSQL sync, speech transcription and translation, and a local image cache.**
+**A VRCX-0 fork with PostgreSQL sync, profile history, speech transcription and translation, and a local image cache.**
 
 [![Release](https://img.shields.io/github/v/release/SakuraChiyo0v0/VRCX-Sakura?style=flat-square)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest)
 [![Windows build](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml/badge.svg?branch=master)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml)
@@ -56,6 +56,12 @@ This page describes the current source. See the [release notes](https://github.c
 Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` is the first Sakura release based on VRCX-0 2.37.0. The app checks for updates from this repository.
 
 ## Using the added features
+
+### Profile history
+
+Open your own or a friend's profile and click the clock beside the bio. The timeline defaults to the bio and links. Switch to **All profile fields** for other changes, expand an entry to see its diff, or select two entries to compare them. The timeline uses existing activity and profile logs and records additional fields as Sakura reads profiles. Times show when Sakura first noticed the change and include when it last saw the old value when available.
+
+History for the new fields stays local by default. Once every client sharing a sync workspace supports profile history, enable **Profile history uploads** on each device under **Settings → Integrations → PostgreSQL data sync**. These changes then go to your selected database through regular sync and cloud backups. Local history also works without PostgreSQL.
 
 ### PostgreSQL sync and backup
 

@@ -1,12 +1,20 @@
 import {
     ChevronRightIcon,
     CrownIcon,
+    HistoryIcon,
     ImageIcon,
     PencilIcon,
     SparklesIcon,
     UsersRoundIcon
 } from 'lucide-react';
-import { memo, type ReactNode, useMemo } from 'react';
+import {
+    memo,
+    type ReactNode,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { shallow } from 'zustand/shallow';
 
@@ -63,6 +71,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/shadcn/tooltip';
 import { EntityDialogTabContent } from '../../EntityDialogScaffold';
 import { formatStatsDuration } from '../userDialogRows';
 import { EntityList } from '../UserDialogViewParts';
+import { UserDialogProfileHistory } from './UserDialogProfileHistory';
 
 type OpenGroupDialog =
     (typeof import('@/services/dialogService'))['openGroupDialog'];
@@ -122,6 +131,7 @@ export type UserDialogNotesSectionProps = {
 export type UserDialogBioSectionProps = {
     profile: UserProfileEntity;
     onEditBio?: () => void;
+    onOpenHistory?: () => void;
 };
 
 export type UserDialogProfileLinksSectionProps = {
@@ -740,12 +750,14 @@ function UserDialogProfileLinksPanel({
 
 export function UserDialogBioPanel({
     profile,
-    onEditBio
+    onEditBio,
+    onOpenHistory
 }: UserDialogBioSectionProps) {
     const { t } = useTranslation();
     const editLabel = t('dialog.user.actions.edit_profile');
 
-    if (!profile.bio?.trim() && !onEditBio) {
+    const historyLabel = t('dialog.user.profile_history.title');
+    if (!profile.bio?.trim() && !onEditBio && !onOpenHistory) {
         return null;
     }
 
@@ -759,26 +771,51 @@ export function UserDialogBioPanel({
                 <InfoPanel
                     title={t('dialog.user.info.bio')}
                     action={
-                        onEditBio ? (
+                        onEditBio || onOpenHistory ? (
                             <div className="flex items-center gap-1">
                                 {action}
-                                <Tooltip>
-                                    <TooltipTrigger
-                                        render={
-                                            <Button
-                                                type="button"
-                                                size="icon-xs"
-                                                variant="ghost"
-                                                className="text-muted-foreground"
-                                                aria-label={editLabel}
-                                                onClick={onEditBio}
-                                            >
-                                                <PencilIcon data-icon="inline-start" />
-                                            </Button>
-                                        }
-                                    />
-                                    <TooltipContent>{editLabel}</TooltipContent>
-                                </Tooltip>
+                                {onOpenHistory ? (
+                                    <Tooltip>
+                                        <TooltipTrigger
+                                            render={
+                                                <Button
+                                                    type="button"
+                                                    size="icon-xs"
+                                                    variant="ghost"
+                                                    aria-label={historyLabel}
+                                                    data-profile-history-trigger
+                                                    onClick={onOpenHistory}
+                                                >
+                                                    <HistoryIcon data-icon="inline-start" />
+                                                </Button>
+                                            }
+                                        />
+                                        <TooltipContent>
+                                            {historyLabel}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                ) : null}
+                                {onEditBio ? (
+                                    <Tooltip>
+                                        <TooltipTrigger
+                                            render={
+                                                <Button
+                                                    type="button"
+                                                    size="icon-xs"
+                                                    variant="ghost"
+                                                    className="text-muted-foreground"
+                                                    aria-label={editLabel}
+                                                    onClick={onEditBio}
+                                                >
+                                                    <PencilIcon data-icon="inline-start" />
+                                                </Button>
+                                            }
+                                        />
+                                        <TooltipContent>
+                                            {editLabel}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                ) : null}
                             </div>
                         ) : (
                             action
@@ -1040,10 +1077,52 @@ export function UserDialogInfoTab({
     activitySummarySection
 }: UserDialogInfoTabProps) {
     const { profile, onEditBio } = bioSection;
+    const ownerId = presenceSection.presence.currentUserId || '';
+    const targetUserId = profile.id || '';
+    const canOpenHistory = Boolean(
+        ownerId &&
+        targetUserId &&
+        (activitySummarySection.isCurrentUser ||
+            activitySummarySection.isFriend)
+    );
+    const historyKey = `${ownerId}:${targetUserId}`;
+    const [openedHistory, setOpenedHistory] = useState<string | null>(null);
+    const infoGrid = useRef<HTMLDivElement>(null);
+    const restoreScroll = useRef<{ key: string; top: number } | null>(null);
+    const showHistory = canOpenHistory && openedHistory === historyKey;
+
+    useLayoutEffect(() => {
+        const previous = restoreScroll.current;
+        if (showHistory || !previous) return;
+        restoreScroll.current = null;
+        if (previous.key !== historyKey) return;
+
+        infoGrid.current
+            ?.querySelector<HTMLButtonElement>('[data-profile-history-trigger]')
+            ?.focus({ preventScroll: true });
+        const panel = infoGrid.current?.closest('[role="tabpanel"]');
+        if (panel) panel.scrollTop = previous.top;
+    }, [historyKey, showHistory]);
+
+    if (showHistory) {
+        return (
+            <EntityDialogTabContent value="info" className="pt-3">
+                <UserDialogProfileHistory
+                    key={historyKey}
+                    ownerId={ownerId}
+                    targetUserId={targetUserId}
+                    onBack={() => setOpenedHistory(null)}
+                />
+            </EntityDialogTabContent>
+        );
+    }
 
     return (
         <EntityDialogTabContent value="info" className="pt-3">
-            <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+            <div
+                ref={infoGrid}
+                className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]"
+            >
                 <div className="flex min-w-0 flex-col gap-4">
                     <MemoPresenceSection
                         presence={presenceSection.presence}
@@ -1056,7 +1135,24 @@ export function UserDialogInfoTab({
                         hideUserMemos={notesSection.hideUserMemos}
                         onEditMemo={notesSection.onEditMemo}
                     />
-                    <MemoBioPanel profile={profile} onEditBio={onEditBio} />
+                    <MemoBioPanel
+                        profile={profile}
+                        onEditBio={onEditBio}
+                        onOpenHistory={
+                            canOpenHistory
+                                ? () => {
+                                      restoreScroll.current = {
+                                          key: historyKey,
+                                          top:
+                                              infoGrid.current?.closest(
+                                                  '[role="tabpanel"]'
+                                              )?.scrollTop ?? 0
+                                      };
+                                      setOpenedHistory(historyKey);
+                                  }
+                                : undefined
+                        }
+                    />
                 </div>
                 <div className="flex min-w-0 flex-col gap-4">
                     <MemoProfileLinksPanel

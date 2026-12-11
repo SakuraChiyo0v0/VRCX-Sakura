@@ -62,6 +62,10 @@ pub(super) fn ensure_target_schema(
             )?;
             Ok(())
         }
+        ProfileHistory => crate::profile_history::ensure_history_table(
+            db,
+            prefix.expect("classified account table"),
+        ),
         Account => {
             ensure_user_store_tables(db, prefix.expect("classified account table"))?;
             if table.ends_with("_feed_bio") {

@@ -1066,6 +1066,10 @@ export const commands = {
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_sync_now'),
     appDatasetSyncPause: (paused: boolean) =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_pause', { paused }),
+    appDatasetSyncEnableProfileHistory: () =>
+        __TAURI_INVOKE<DatasetStatus>(
+            'app__dataset_sync_enable_profile_history'
+        ),
     appDatasetSyncDisconnect: () =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_disconnect'),
     appDatasetSyncConflicts: () =>
@@ -1142,6 +1146,10 @@ export const commands = {
     appFriendProfileBioList: (ownerUserId: OwnerId) =>
         __TAURI_INVOKE<ProfileBioOutput[]>('app__friend_profile_bio_list', {
             ownerUserId
+        }),
+    appProfileHistoryQuery: (query: ProfileHistoryQuery) =>
+        __TAURI_INVOKE<ProfileHistoryPage>('app__profile_history_query', {
+            query
         }),
     appNotificationListQuery: (query: NotificationListQueryInput) =>
         __TAURI_INVOKE<NotificationListItemOutput[]>(
@@ -4603,6 +4611,7 @@ export type DatasetStatus = {
     lastSuccessAt: string | null;
     lastError: string | null;
     appliedLocal: number;
+    profileHistoryUploadEnabled: boolean;
 };
 
 export type DebugLoggingOutcome = {
@@ -7410,6 +7419,47 @@ export type ProfileDecorationEquipSlot =
     | 'iconFrame'
     | 'profileEffect'
     | 'nameplateEffect';
+
+export type ProfileHistoryCursor = {
+    observedAt: string;
+    source: number;
+    rowId: string;
+};
+
+export type ProfileHistoryEntry = {
+    cursor: ProfileHistoryCursor;
+    field: ProfileHistoryField;
+    /**  A JSON-encoded visible value. None means that the previous value was unknown. */
+    before: string | null;
+    after: string;
+    priorObservedAt: string | null;
+};
+
+export type ProfileHistoryField =
+    | 'bio'
+    | 'bioLinks'
+    | 'displayName'
+    | 'status'
+    | 'statusDescription'
+    | 'avatar'
+    | 'profilePicture'
+    | 'background'
+    | 'pronouns'
+    | 'languages'
+    | 'representedGroup'
+    | 'allowAvatarCopying';
+
+export type ProfileHistoryPage = {
+    entries: ProfileHistoryEntry[];
+    nextCursor: ProfileHistoryCursor | null;
+};
+
+export type ProfileHistoryQuery = {
+    targetUserId: string;
+    expectedOwnerUserId: string;
+    bioOnly: boolean;
+    cursor: ProfileHistoryCursor | null;
+};
 
 export type ProfileRestoreAppVersionCheck = 'compatible';
 

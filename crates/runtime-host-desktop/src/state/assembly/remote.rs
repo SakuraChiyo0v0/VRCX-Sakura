@@ -61,6 +61,7 @@ pub(crate) fn build_remote_runtimes(
         remote_mutations: Arc::clone(context.remote_mutations()),
         db: Arc::clone(context.database()),
     });
+    let profile_bio = Arc::new(LocalProfileBioStore::new(Arc::clone(runtime.database())));
     let current_user_mutations = CurrentUserMutationRuntime::new(
         context.auth_scope().clone(),
         Arc::clone(context.remote_mutations()),
@@ -69,6 +70,8 @@ pub(crate) fn build_remote_runtimes(
             context.diagnostics().clone(),
             context.sync().clone(),
             Arc::clone(runtime.realtime_runtime()),
+            context.auth_scope().clone(),
+            profile_bio.clone(),
         )),
     );
     let avatars = DesktopAvatarRuntime {
@@ -160,7 +163,7 @@ pub(crate) fn build_remote_runtimes(
         vrchat_api.clone(),
         media_upload_adapter,
         print_adapter,
-        Arc::new(LocalProfileBioStore::new(Arc::clone(runtime.database()))),
+        profile_bio,
         Arc::clone(runtime.realtime_runtime()),
         context.auth_scope().clone(),
     );

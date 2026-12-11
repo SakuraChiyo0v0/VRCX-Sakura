@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use super::DatasetRow;
 
 pub const WINDOW_NS: i64 = 8_000_000_000;
+pub const PROFILE_HISTORY_SUFFIX: &str = "_profile_field_history";
 const RELATIONSHIP_WINDOW_NS: i64 = 2_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub struct EventObservation {
 enum EventKind {
     FriendLog,
     SelfProfile,
+    ProfileHistory,
     AppNotification,
     Feed(&'static [&'static str]),
 }
@@ -31,6 +33,9 @@ pub fn observation(row: &DatasetRow) -> Option<EventObservation> {
     } else if let Some(account) = table.strip_suffix("_self_profile_log") {
         valid_account(account)?;
         EventKind::SelfProfile
+    } else if let Some(account) = table.strip_suffix(PROFILE_HISTORY_SUFFIX) {
+        valid_account(account)?;
+        EventKind::ProfileHistory
     } else if let Some(account) = table.strip_suffix("_app_notification_log") {
         valid_account(account)?;
         EventKind::AppNotification
@@ -46,6 +51,11 @@ pub fn observation(row: &DatasetRow) -> Option<EventObservation> {
         EventKind::AppNotification => group_notification(table, &payload)?,
         EventKind::SelfProfile => (
             digest(&[table, text(&payload, "field")?])?,
+            signature(&payload, &["previous_value", "value"])?,
+            WINDOW_NS,
+        ),
+        EventKind::ProfileHistory => (
+            digest(&[table, text(&payload, "user_id")?, text(&payload, "field")?])?,
             signature(&payload, &["previous_value", "value"])?,
             WINDOW_NS,
         ),

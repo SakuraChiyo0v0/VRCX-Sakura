@@ -85,9 +85,10 @@ impl LocalDatasetReplica {
         archive: &Path,
         app_version: String,
         created_at: String,
+        allow_profile_history: bool,
     ) -> DatasetReplicaResult<()> {
         self.0.vacuum_into(sqlite)?;
-        dataset::sanitize_backup_snapshot(sqlite)?;
+        dataset::sanitize_backup_snapshot(sqlite, allow_profile_history)?;
         let db_version = read_profile_database_version(sqlite)?;
         create_backup_archive(
             sqlite,

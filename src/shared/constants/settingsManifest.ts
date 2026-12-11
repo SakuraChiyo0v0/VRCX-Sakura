@@ -1362,6 +1362,11 @@ defineCard(
             labelKey: 'view.settings.integrations.dataset_sync.status_label'
         },
         {
+            key: 'profile-history',
+            labelKey: 'dialog.user.profile_history.sync_title',
+            descriptionKey: 'dialog.user.profile_history.sync_description'
+        },
+        {
             key: 'backups',
             labelKey: 'view.settings.integrations.dataset_sync.backups',
             descriptionKey:

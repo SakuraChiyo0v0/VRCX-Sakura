@@ -60,6 +60,9 @@ impl Journal {
                  id INTEGER PRIMARY KEY CHECK(id = 1),
                  last_success_at TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS profile_history_upload (
+                 workspace TEXT PRIMARY KEY
+             ) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS baseline (
                  table_name TEXT NOT NULL, identity TEXT NOT NULL,
                  revision INTEGER NOT NULL, hash BLOB,
@@ -125,6 +128,22 @@ impl Journal {
             )?;
             tx.commit()?;
         }
+        Ok(())
+    }
+
+    pub fn profile_history_upload_enabled(&self, workspace: &str) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS (SELECT 1 FROM profile_history_upload WHERE workspace = ?1)",
+            [workspace],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn enable_profile_history_upload(&self, workspace: &str) -> Result<()> {
+        self.0.execute(
+            "INSERT OR IGNORE INTO profile_history_upload (workspace) VALUES (?1)",
+            [workspace],
+        )?;
         Ok(())
     }
 

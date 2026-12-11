@@ -306,6 +306,22 @@ describe('UserDialogActivitySummaryPanel', () => {
 });
 
 describe('UserDialogBioPanel', () => {
+    it('can open old revisions after the current bio is cleared', () => {
+        const openHistory = vi.fn();
+        render(
+            <UserDialogBioPanel
+                profile={{ id: 'usr_test', bio: '' }}
+                onOpenHistory={openHistory}
+            />
+        );
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'dialog.user.profile_history.title'
+            })
+        );
+        expect(openHistory).toHaveBeenCalledOnce();
+    });
+
     it('keeps an empty bio panel only when it can be edited', () => {
         const { rerender } = render(
             <UserDialogBioPanel profile={{ id: 'usr_test', bio: '  ' }} />

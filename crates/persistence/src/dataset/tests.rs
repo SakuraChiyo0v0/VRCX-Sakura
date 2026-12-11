@@ -289,7 +289,7 @@ fn backup_sanitizes_device_data_without_editing_the_source_or_discarding_history
         &clone,
         b"secret-test-cookie-never-upload"
     ));
-    sanitize_backup_snapshot(&clone).unwrap();
+    sanitize_backup_snapshot(&clone, false).unwrap();
     for value in [
         b"secret-test-cookie-never-upload".as_slice(),
         b"secret-test-key-never-upload",

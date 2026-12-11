@@ -14,6 +14,7 @@ export interface DatasetSyncStatus {
     lastSuccessAt: string | null;
     lastError: string | null;
     appliedLocal: number;
+    profileHistoryUploadEnabled: boolean;
 }
 
 export interface DatasetSyncPreview {
@@ -57,6 +58,8 @@ export const datasetSyncService = {
     sync: () => invoke<DatasetSyncStatus>('app__dataset_sync_sync_now'),
     pause: (paused: boolean) =>
         invoke<DatasetSyncStatus>('app__dataset_sync_pause', { paused }),
+    enableProfileHistory: () =>
+        invoke<DatasetSyncStatus>('app__dataset_sync_enable_profile_history'),
     disconnect: () => invoke<DatasetSyncStatus>('app__dataset_sync_disconnect'),
     conflicts: () =>
         invoke<DatasetSyncConflict[]>('app__dataset_sync_conflicts'),

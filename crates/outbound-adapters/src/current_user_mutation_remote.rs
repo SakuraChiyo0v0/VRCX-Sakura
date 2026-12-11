@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
 use vrcx_0_application::social::{
-    CurrentUserMutationFuture, CurrentUserMutationPort, CurrentUserMutationRequest,
-    CurrentUserQueryInvalidationFuture,
+    observe_profile_response, CurrentUserMutationFuture, CurrentUserMutationPort,
+    CurrentUserMutationRequest, CurrentUserQueryInvalidationFuture, ProfileBioStore,
 };
 use vrcx_0_application_core::vrchat_api::execute_api_command;
 use vrcx_0_application_core::{
-    RuntimeAuthScopeSnapshot, RuntimeDiagnostics, RuntimeSyncEngine, WebClient,
+    RuntimeAuthScope, RuntimeAuthScopeSnapshot, RuntimeDiagnostics, RuntimeSyncEngine, WebClient,
 };
 use vrcx_0_application_realtime::RealtimeHostRuntime;
-use vrcx_0_contracts::vrchat_api::VrchatScope;
+use vrcx_0_contracts::vrchat_api::{VrchatJsonResponse, VrchatScope};
+use vrcx_0_core::{time::now_iso, OwnerId};
 use vrcx_0_vrchat_protocol::users::{
     current_user_badge_update_input, current_user_tags_add_input, current_user_tags_remove_input,
     current_user_update_input, profile_update_input,
@@ -20,6 +21,8 @@ pub struct VrchatCurrentUserMutationRemote {
     diagnostics: RuntimeDiagnostics,
     sync: RuntimeSyncEngine,
     realtime_runtime: Arc<RealtimeHostRuntime>,
+    auth_scope: RuntimeAuthScope,
+    profile_bio: Arc<dyn ProfileBioStore>,
 }
 
 impl VrchatCurrentUserMutationRemote {
@@ -28,12 +31,16 @@ impl VrchatCurrentUserMutationRemote {
         diagnostics: RuntimeDiagnostics,
         sync: RuntimeSyncEngine,
         realtime_runtime: Arc<RealtimeHostRuntime>,
+        auth_scope: RuntimeAuthScope,
+        profile_bio: Arc<dyn ProfileBioStore>,
     ) -> Self {
         Self {
             web,
             diagnostics,
             sync,
             realtime_runtime,
+            auth_scope,
+            profile_bio,
         }
     }
 }
@@ -45,6 +52,8 @@ impl CurrentUserMutationPort for VrchatCurrentUserMutationRemote {
         request: CurrentUserMutationRequest,
     ) -> CurrentUserMutationFuture<'a> {
         Box::pin(async move {
+            let owner = OwnerId::new(scope.current_user_id.clone());
+            let expected_session = scope.clone();
             let (command, detail, request) = match request {
                 CurrentUserMutationRequest::Profile(params) => {
                     let (user_id, request) =
@@ -104,7 +113,7 @@ impl CurrentUserMutationPort for VrchatCurrentUserMutationRemote {
                     )
                 }
             };
-            execute_api_command(
+            let response = execute_api_command(
                 &self.web,
                 &self.diagnostics,
                 &self.sync,
@@ -112,7 +121,29 @@ impl CurrentUserMutationPort for VrchatCurrentUserMutationRemote {
                 request,
                 VrchatScope::Vrchat,
             )
-            .await
+            .await?;
+            if (200..300).contains(&response.status)
+                && self
+                    .auth_scope
+                    .snapshot()
+                    .generation_matches(&expected_session)
+                && VrchatJsonResponse::from(&response)
+                    .json
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(owner.as_str())
+            {
+                if let Err(error) = observe_profile_response(
+                    self.profile_bio.as_ref(),
+                    &self.realtime_runtime,
+                    &owner,
+                    &response,
+                    &now_iso(),
+                ) {
+                    tracing::warn!(error = %error, "failed to observe the updated profile");
+                }
+            }
+            Ok(response)
         })
     }
 

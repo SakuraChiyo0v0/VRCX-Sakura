@@ -420,6 +420,90 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
         pre_remote.rows.len(), original_locations);
 }
 
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL test database on localhost"]
+async fn profile_history_cloud_is_opt_in_and_preserves_real_rollbacks() {
+    use vrcx_0_contracts::profile_history::{ProfileFieldObservation, ProfileHistoryField};
+    use vrcx_0_core::OwnerId;
+
+    const TABLE: &str = "dataset_sync_usrProfileFixture_profile_field_history";
+    let url = std::env::var("VRCX_DATASET_DATABASE_URL").unwrap();
+    let endpoint = url::Url::parse(&url).unwrap();
+    assert_eq!(endpoint.host_str(), Some("127.0.0.1"));
+    assert!(endpoint.path().starts_with("/vrcx_dataset_desktop_test"));
+    secrets::init_secrets(Some([82; 32]), false);
+
+    let left_dir = tempfile::tempdir().unwrap();
+    let right_dir = tempfile::tempdir().unwrap();
+    let (left_db, left) = new_profile(left_dir.path());
+    let (right_db, right) = new_profile(right_dir.path());
+    let left_sql = open(left_dir.path());
+    let right_sql = open(right_dir.path());
+    let owner = OwnerId::new("usr_ProfileFixture");
+
+    let record = |db: &DatabaseService, time: &str, value: &str| {
+        vrcx_0_persistence::profile_history::observe_profile_fields(
+            db,
+            &owner,
+            &ProfileFieldObservation {
+                user_id: "usr_friend".into(),
+                observed_at: format!("2026-12-11T10:00:{time}Z"),
+                fields: vec![(ProfileHistoryField::Pronouns, serde_json::json!(value))],
+            },
+        )
+        .unwrap();
+    };
+
+    record(&left_db, "00.000", "A");
+    record(&left_db, "10.000", "B");
+    enroll(&left, &url).await;
+    enroll(&right, &url).await;
+    settle(&left).await;
+    settle(&right).await;
+    assert_eq!(count(&left_sql, TABLE), 1);
+    let history_exists: bool = right_sql
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
+            [TABLE],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!history_exists);
+
+    record(&right_db, "01.000", "A");
+    record(&right_db, "11.000", "B");
+    assert!(
+        left.enable_profile_history_upload()
+            .await
+            .unwrap()
+            .profile_history_upload_enabled
+    );
+    settle(&left).await;
+    assert!(
+        right
+            .enable_profile_history_upload()
+            .await
+            .unwrap()
+            .profile_history_upload_enabled
+    );
+    settle(&right).await;
+    settle(&left).await;
+    assert_eq!(count(&left_sql, TABLE), 1);
+    assert_eq!(count(&right_sql, TABLE), 1);
+
+    left.pause(true).await.unwrap();
+    record(&left_db, "12.000", "A");
+    record(&left_db, "13.000", "B");
+    settle(&right).await;
+    assert_eq!(count(&left_sql, TABLE), 3);
+    assert_eq!(count(&right_sql, TABLE), 1);
+    left.pause(false).await.unwrap();
+    settle(&left).await;
+    settle(&right).await;
+    assert_eq!(count(&left_sql, TABLE), 3);
+    assert_eq!(count(&right_sql, TABLE), 3);
+}
+
 fn assert_same_rows(
     expected: &[vrcx_0_sync_protocol::dataset::DatasetRow],
     actual: &[vrcx_0_sync_protocol::dataset::DatasetRow],

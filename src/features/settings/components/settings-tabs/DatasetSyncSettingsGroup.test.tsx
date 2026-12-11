@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     status: vi.fn(),
     connect: vi.fn(),
     confirmConnect: vi.fn(),
+    enableProfileHistory: vi.fn(),
     conflicts: vi.fn(),
     resolve: vi.fn(),
     disconnect: vi.fn(),
@@ -39,7 +40,8 @@ const localStatus: DatasetSyncStatus = {
     syncedRecords: 0,
     lastSuccessAt: null,
     lastError: null,
-    appliedLocal: 0
+    appliedLocal: 0,
+    profileHistoryUploadEnabled: false
 };
 const connectedStatus: DatasetSyncStatus = {
     ...localStatus,
@@ -68,6 +70,32 @@ describe('DatasetSyncSettingsGroup', () => {
     });
 
     afterEach(cleanup);
+
+    it('requires explicit confirmation before enabling profile history uploads', async () => {
+        const history = 'dialog.user.profile_history';
+        mocks.status.mockResolvedValue(connectedStatus);
+        mocks.enableProfileHistory.mockImplementation(async () => {
+            const enabled = {
+                ...connectedStatus,
+                profileHistoryUploadEnabled: true
+            };
+            mocks.status.mockResolvedValue(enabled);
+            return enabled;
+        });
+        renderSettings();
+        const open = await screen.findByRole('button', {
+            name: `${history}.sync_enable`
+        });
+        fireEvent.click(open);
+        const confirmation = within(screen.getByRole('alertdialog'));
+        expect(confirmation.getByText(`${history}.sync_confirm`)).toBeTruthy();
+        expect(mocks.enableProfileHistory).not.toHaveBeenCalled();
+        fireEvent.click(
+            confirmation.getByRole('button', { name: `${history}.sync_enable` })
+        );
+        await screen.findByText(`${history}.enabled`);
+        expect(mocks.enableProfileHistory).toHaveBeenCalledOnce();
+    });
 
     it('previews the filtered dataset and confirms the exact connection preview', async () => {
         mocks.connect.mockResolvedValue({

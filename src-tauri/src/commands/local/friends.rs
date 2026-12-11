@@ -11,6 +11,7 @@ use vrcx_0_contracts::friend_log::{
     FriendLogHistoryQueryInput,
 };
 use vrcx_0_contracts::profile_bio::ProfileBioOutput;
+use vrcx_0_contracts::profile_history::{ProfileHistoryPage, ProfileHistoryQuery};
 use vrcx_0_core::OwnerId;
 
 #[tauri::command]
@@ -49,6 +50,19 @@ pub async fn app__friend_log_history_query(
     let local_data = state.runtime_host().local_data().clone();
     run_blocking("friend log history query", move || {
         local_data.friend_log_history_query(query)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__profile_history_query(
+    state: State<'_, AppState>,
+    query: ProfileHistoryQuery,
+) -> Result<ProfileHistoryPage, AppError> {
+    let local_data = state.runtime_host().local_data().clone();
+    run_blocking("profile history query", move || {
+        local_data.profile_history(query)
     })
     .await
 }

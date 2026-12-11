@@ -87,6 +87,7 @@ pub struct DatasetStatus {
     pub last_success_at: Option<String>,
     pub last_error: Option<String>,
     pub applied_local: u32,
+    pub profile_history_upload_enabled: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize, Type)]
@@ -220,6 +221,7 @@ impl DatasetSyncRuntime {
                 last_success_at: None,
                 last_error: None,
                 applied_local,
+                profile_history_upload_enabled: false,
             });
         };
         let journal = Journal::open(&self.journal_path)?;
@@ -260,6 +262,8 @@ impl DatasetSyncRuntime {
             last_success_at,
             last_error,
             applied_local,
+            profile_history_upload_enabled: connected
+                && journal.profile_history_upload_enabled(&binding.workspace)?,
         })
     }
 
@@ -366,6 +370,14 @@ impl DatasetSyncRuntime {
             Journal::open(&self.journal_path)?.pause(paused)?;
         }
         self.clear_error();
+        self.status_view(0)
+    }
+
+    pub async fn enable_profile_history_upload(&self) -> Result<DatasetStatus> {
+        let _operation = self.operation.lock().await;
+        let (journal, binding, _) = self.active()?;
+        self.check_profile(&binding).await?;
+        journal.enable_profile_history_upload(&binding.workspace)?;
         self.status_view(0)
     }
 

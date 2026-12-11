@@ -55,6 +55,10 @@ impl ProfileBioStore for MemoryProfileBioStore {
         Ok(self.candidates.lock().unwrap().first().cloned())
     }
 
+    fn observe_fields(&self, _: &OwnerId, _: &ProfileFieldObservation) -> Result<()> {
+        Ok(())
+    }
+
     fn observe_self_bio(&self, owner: &OwnerId, bio: &str, observed_at: &str) -> Result<()> {
         self.self_bios.lock().unwrap().push((
             owner.as_str().to_string(),
@@ -344,6 +348,7 @@ async fn scan_checks_the_next_stale_friend_and_pauses_when_vrchat_pushes_back() 
         remote: &remote,
         realtime: runtime.runtime(),
         pacer: &pacer,
+        auth_scope: runtime.auth_scope(),
         owner: owner.clone(),
         endpoint: "https://api.vrchat.cloud/api/1".into(),
     };
