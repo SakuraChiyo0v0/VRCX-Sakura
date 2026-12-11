@@ -89,14 +89,29 @@ export default defineConfig(({ mode }) => {
         plugins: [
             createReactDevtoolsStandalonePlugin(enableReactDevtoolsStandalone),
             {
-                name: 'sakura-document-title',
-                transformIndexHtml(html) {
-                    return mode === 'sakura'
-                        ? html.replace(
-                              '<title>VRCX-0</title>',
-                              '<title>VRCX-Sakura</title>'
-                          )
-                        : html;
+                name: 'sakura-document-brand',
+                transformIndexHtml: {
+                    order: 'pre',
+                    handler(html) {
+                        if (mode !== 'sakura') return html;
+                        return {
+                            html: html.replace(
+                                '<title>VRCX-0</title>',
+                                '<title>VRCX-Sakura</title>'
+                            ),
+                            tags: [
+                                {
+                                    tag: 'link',
+                                    attrs: {
+                                        rel: 'icon',
+                                        type: 'image/svg+xml',
+                                        href: '/images/brand/VRCX-Sakura.svg'
+                                    },
+                                    injectTo: 'head'
+                                }
+                            ]
+                        };
+                    }
                 }
             },
             react(),

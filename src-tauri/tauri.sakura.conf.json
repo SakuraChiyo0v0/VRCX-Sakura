@@ -1,6 +1,6 @@
 {
     "productName": "VRCX-Sakura",
-    "version": "2.37.0-sakura.1",
+    "version": "2.37.0-sakura.2",
     "mainBinaryName": "vrcx-sakura",
     "identifier": "com.sakurachiyo.vrcx-sakura",
     "app": {
@@ -19,17 +19,30 @@
             }
         ],
         "trayIcon": {
+            "iconPath": "icons/sakura/icon.png",
             "tooltip": "VRCX-Sakura"
         }
     },
     "bundle": {
         "createUpdaterArtifacts": false,
+        "icon": [
+            "icons/sakura/32x32.png",
+            "icons/sakura/128x128.png",
+            "icons/sakura/128x128@2x.png",
+            "icons/sakura/icon.icns",
+            "icons/sakura/icon.ico"
+        ],
         "resources": {
             "../LICENSES/Kikitan-MIT.txt": "licenses/Kikitan-MIT.txt"
         },
         "windows": {
             "certificateThumbprint": null,
-            "timestampUrl": null
+            "timestampUrl": null,
+            "nsis": {
+                "installerIcon": "icons/sakura/icon.ico",
+                "uninstallerIcon": "icons/sakura/icon.ico",
+                "installerHooks": "installer-hooks.sakura.nsh"
+            }
         },
         "licenseFile": "DISCLAIMER.sakura.txt"
     },

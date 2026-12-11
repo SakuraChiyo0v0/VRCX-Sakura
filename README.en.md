@@ -1,4 +1,4 @@
-# VRCX-Sakura
+# <img src="images/brand/VRCX-Sakura.svg" width="36" height="36" alt="" /> VRCX-Sakura
 
 **A VRCX-0 fork with PostgreSQL sync, speech transcription and translation, and a local image cache.**
 
@@ -13,6 +13,8 @@
 Sakura is a fork of [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0). Friends, instances, worlds, avatars, groups, the Activity timeline, screenshots, and Chatbox come from VRCX-0. Thanks to Map1en and the upstream contributors for maintaining these features. See the [VRCX-0 README](https://github.com/Map1en/VRCX-0/blob/master/README.md) for the shared features.
 
 **VRCX-Sakura is independently maintained by an individual developer with no affiliation with the developers of VRCX or VRCX-0.**
+
+The About dialog loads the contributor list from GitHub and shows a bundled list if GitHub is unavailable.
 
 Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its authors and contributors for sharing their implementation. [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
 

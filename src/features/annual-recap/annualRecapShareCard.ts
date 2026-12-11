@@ -4,9 +4,8 @@ import {
     type AnnualRecapClock,
     type AnnualRecapDay
 } from '@/platform/tauri/bindings';
-import { appDisplayName } from '@/shared/constants/appBrand';
+import { appDisplayName, appIconUrl } from '@/shared/constants/appBrand';
 
-import markUrl from '../../../images/brand/VRCX-0.svg?url';
 import { calendarDots, clockRays } from './annualRecapModel';
 
 export type ShareCardImage = ImageBitmap | HTMLImageElement;
@@ -573,7 +572,7 @@ export async function loadShareCardImage(source: {
 
 export async function loadShareCardMark(): Promise<HTMLImageElement> {
     const image = new Image();
-    image.src = markUrl;
+    image.src = appIconUrl;
     await image.decode();
     return image;
 }

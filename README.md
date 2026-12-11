@@ -1,4 +1,4 @@
-# VRCX-Sakura
+# <img src="images/brand/VRCX-Sakura.svg" width="36" height="36" alt="" /> VRCX-Sakura
 
 **基于 VRCX-0，增加 PostgreSQL 多设备同步、语音转写与翻译、图片本地缓存。**
 
@@ -13,6 +13,8 @@
 Sakura fork 自 [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0)。好友与房间、世界与模型、群组、活动时间线、截图管理和 Chatbox 等基础能力来自 VRCX-0。感谢 Map1en 和上游贡献者维护这些功能。常规功能与用法见 [VRCX-0 中文文档](https://github.com/Map1en/VRCX-0/blob/master/README.zh-CN.md)。
 
 **VRCX-Sakura 由个人开发者独立维护，维护者与 VRCX 及 VRCX-0 的开发人员均无关联。**
+
+Sakura 的「关于」页面会从 GitHub 获取贡献者名单。暂时无法访问 GitHub 时，显示随版本附带的名单。
 
 Sakura 的流式语音识别参考了 Kikitan Translator。感谢项目作者和贡献者公开这套实现。 [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
 

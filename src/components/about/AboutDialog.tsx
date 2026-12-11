@@ -154,12 +154,11 @@ function ContributorNode({
 
 function AboutContributorsWall({ open }: { open: boolean }) {
     const { t } = useTranslation();
-    const contributorsQuery = useAboutContributors(open);
-    const contributors = contributorsQuery.data ?? [];
+    const { contributors, isPending, isError } = useAboutContributors(open);
 
     return (
         <div className="flex min-h-11 flex-wrap items-start justify-center gap-2">
-            {contributorsQuery.isPending
+            {isPending
                 ? Array.from({ length: 10 }, (_, index) => (
                       <Skeleton
                           key={index}
@@ -170,7 +169,7 @@ function AboutContributorsWall({ open }: { open: boolean }) {
                       />
                   ))
                 : null}
-            {contributorsQuery.isError ? (
+            {isError ? (
                 <p className="text-muted-foreground self-center text-xs">
                     {t('view.about.contributors_error')}
                 </p>

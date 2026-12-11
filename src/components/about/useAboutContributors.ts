@@ -1,15 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { commands } from '@/platform/tauri/bindings';
-import { links } from '@/shared/constants/link';
+import { IS_SAKURA_BUILD, links } from '@/shared/constants/link';
 import { HOUR_MS } from '@/shared/constants/time';
 import { isRecord } from '@/shared/utils/record';
+
+import sakuraContributorIds from './sakuraContributors.json';
 
 export type AboutContributor = {
     login: string;
     avatarUrl: string;
     profileUrl: string;
 };
+
+// Public GitHub contributor snapshot used while the live list is unavailable.
+const bundledContributors: AboutContributor[] = IS_SAKURA_BUILD
+    ? Object.entries(sakuraContributorIds).map(([login, id]) => ({
+          login,
+          avatarUrl: `https://avatars.githubusercontent.com/u/${id}?s=88`,
+          profileUrl: `https://github.com/${login}`
+      }))
+    : [];
 
 function isBotContributor(entry: Record<string, unknown>): boolean {
     return (
@@ -36,7 +47,7 @@ function parseContributors(data: string): AboutContributor[] {
 }
 
 export function useAboutContributors(enabled: boolean) {
-    return useQuery({
+    const query = useQuery({
         queryKey: ['about-contributors'],
         queryFn: async () => {
             const response = await commands.appExternalApiGithubContributorsGet(
@@ -57,4 +68,11 @@ export function useAboutContributors(enabled: boolean) {
         retry: 1,
         refetchOnWindowFocus: false
     });
+
+    const contributors = query.data ?? bundledContributors;
+    return {
+        contributors,
+        isPending: query.isPending && contributors.length === 0,
+        isError: query.isError && contributors.length === 0
+    };
 }

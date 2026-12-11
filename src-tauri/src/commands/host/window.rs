@@ -11,10 +11,23 @@ use crate::error::AppError;
 use crate::state::AppState;
 use vrcx_0_runtime_host_desktop::AutostartPlatform;
 
+macro_rules! include_tray_icon {
+    ($path:literal) => {{
+        #[cfg(feature = "sakura-build")]
+        {
+            include_bytes!(concat!("../../../icons/sakura/", $path))
+        }
+        #[cfg(not(feature = "sakura-build"))]
+        {
+            include_bytes!(concat!("../../../icons/", $path))
+        }
+    }};
+}
+
 #[cfg(not(windows))]
-const TRAY_ICON_DEFAULT: &[u8] = include_bytes!("../../../icons/icon.png");
+const TRAY_ICON_DEFAULT: &[u8] = include_tray_icon!("icon.png");
 #[cfg(not(windows))]
-const TRAY_ICON_NOTIFY: &[u8] = include_bytes!("../../../icons/icon_notify.png");
+const TRAY_ICON_NOTIFY: &[u8] = include_tray_icon!("icon_notify.png");
 
 #[cfg(windows)]
 type SizedTrayIcon = (i32, &'static [u8], &'static [u8]);
@@ -23,23 +36,23 @@ type SizedTrayIcon = (i32, &'static [u8], &'static [u8]);
 const TRAY_ICONS_BY_SIZE: [SizedTrayIcon; 4] = [
     (
         16,
-        include_bytes!("../../../icons/tray/tray-16.png"),
-        include_bytes!("../../../icons/tray/tray-notify-16.png"),
+        include_tray_icon!("tray/tray-16.png"),
+        include_tray_icon!("tray/tray-notify-16.png"),
     ),
     (
         20,
-        include_bytes!("../../../icons/tray/tray-20.png"),
-        include_bytes!("../../../icons/tray/tray-notify-20.png"),
+        include_tray_icon!("tray/tray-20.png"),
+        include_tray_icon!("tray/tray-notify-20.png"),
     ),
     (
         24,
-        include_bytes!("../../../icons/tray/tray-24.png"),
-        include_bytes!("../../../icons/tray/tray-notify-24.png"),
+        include_tray_icon!("tray/tray-24.png"),
+        include_tray_icon!("tray/tray-notify-24.png"),
     ),
     (
         28,
-        include_bytes!("../../../icons/tray/tray-28.png"),
-        include_bytes!("../../../icons/tray/tray-notify-28.png"),
+        include_tray_icon!("tray/tray-28.png"),
+        include_tray_icon!("tray/tray-notify-28.png"),
     ),
 ];
 
