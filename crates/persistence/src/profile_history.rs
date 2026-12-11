@@ -117,6 +117,12 @@ pub fn query_profile_history(
     if owner.is_empty() || owner.as_str() != query.expected_owner_user_id {
         return Err(Error::InvalidData("The active account changed.".into()));
     }
+    if query.fields.is_empty() {
+        return Ok(ProfileHistoryPage {
+            entries: Vec::new(),
+            next_cursor: None,
+        });
+    }
     let prefix = normalize_user_table_prefix(owner.as_str())?;
     ensure_realtime_tables(db, &prefix)?;
     ensure_history_table(db, &prefix)?;
@@ -153,7 +159,7 @@ pub fn query_profile_history(
     let mut params = ParamsBuilder::new()
         .set("user", query.target_user_id)
         .set("limit", (PAGE_SIZE + 1) as i64)
-        .set("bio_only", i64::from(query.bio_only));
+        .set("fields", serde_json::to_string(&query.fields)?);
     let mut page_filter = "";
     if let Some(cursor) = query.cursor {
         let row_id = cursor
@@ -169,7 +175,7 @@ pub fn query_profile_history(
     let sql = format!(
         "WITH history(id, created_at, source, field, previous_value, value, prior_observed_at) AS ({})
          SELECT id, created_at, source, field, previous_value, value, prior_observed_at FROM history
-         WHERE (@bio_only = 0 OR field IN ('bio', 'bioLinks'))
+         WHERE field IN (SELECT value FROM json_each(@fields))
            AND julianday(created_at) IS NOT NULL {page_filter}
          ORDER BY julianday(created_at) DESC, source DESC, id DESC LIMIT @limit",
         sources.join(" UNION ALL ")

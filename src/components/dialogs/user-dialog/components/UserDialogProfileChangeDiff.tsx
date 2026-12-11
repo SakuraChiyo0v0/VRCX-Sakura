@@ -143,7 +143,7 @@ export function UserDialogProfileChangeDiff({
                     <div
                         key={index}
                         className={cn(
-                            'grid grid-cols-[1.75rem_minmax(0,1fr)] break-words whitespace-pre-wrap',
+                            'grid grid-cols-[2rem_minmax(0,1fr)] break-words whitespace-pre-wrap',
                             kind === 'removed' && 'bg-destructive/10',
                             kind === 'added' && 'bg-primary/10'
                         )}
@@ -154,7 +154,7 @@ export function UserDialogProfileChangeDiff({
                                     ? undefined
                                     : t(`${scope}.${kind}`)
                             }
-                            className="border-r text-center font-mono select-none"
+                            className="border-r py-1.5 text-center font-mono select-none"
                         >
                             {kind === 'removed'
                                 ? '−'
@@ -162,14 +162,14 @@ export function UserDialogProfileChangeDiff({
                                   ? '+'
                                   : ' '}
                         </span>
-                        <span className="px-2">{text || '\u00a0'}</span>
+                        <span className="px-3 py-1.5">{text || '\u00a0'}</span>
                     </div>
                 ))}
             </div>
         );
     }
     return (
-        <dl className="grid min-w-0 grid-cols-2 gap-2 text-sm">
+        <dl className="bg-muted/40 divide-border grid min-w-0 grid-cols-1 divide-y rounded-lg text-sm @lg/history:grid-cols-2 @lg/history:divide-x @lg/history:divide-y-0">
             {(
                 [
                     ['before', before],
@@ -178,7 +178,7 @@ export function UserDialogProfileChangeDiff({
             ).map(([label, value]) => (
                 <div
                     key={label}
-                    className="min-w-0 rounded-md border p-2 break-words whitespace-pre-wrap"
+                    className="min-w-0 px-4 py-3 break-words whitespace-pre-wrap"
                 >
                     <dt className="text-muted-foreground mb-1 text-xs">
                         {t(`${scope}.${label}`)}

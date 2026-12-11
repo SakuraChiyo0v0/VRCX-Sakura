@@ -4,18 +4,30 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { EmptyState, LoadingState } from '@/components/layout/PageScaffold';
+import {
+    readStoredJson,
+    STORAGE_KEYS,
+    writeStoredText
+} from '@/lib/browserStorage';
 import { formatDateTime } from '@/lib/dateTime';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { commands, type ProfileHistoryCursor } from '@/platform/tauri/bindings';
 import { Button } from '@/ui/shadcn/button';
+import { ToggleGroup, ToggleGroupItem } from '@/ui/shadcn/toggle-group';
 
 import {
-    compareProfileHistory,
-    groupProfileHistory,
     profileHistoryFieldLabels as fieldLabels,
+    profileHistoryFields,
     profileHistoryScope as scope
 } from '../profileHistoryDiff';
 import { UserDialogProfileChangeDiff } from './UserDialogProfileChangeDiff';
+
+function readFields() {
+    const stored = readStoredJson(STORAGE_KEYS.userDialogProfileHistoryFields);
+    return Array.isArray(stored)
+        ? profileHistoryFields.filter((field) => stored.includes(field))
+        : profileHistoryFields;
+}
 
 function formatTime(time: string) {
     return formatDateTime(time, {
@@ -40,28 +52,25 @@ export function UserDialogProfileHistory({
     const { t } = useTranslation();
     const headingId = useId();
     const backButton = useRef<HTMLButtonElement>(null);
-    const [bioOnly, setBioOnly] = useState(true);
-    const [selected, setSelected] = useState<string[]>([]);
+    const [fields, setFields] = useState(readFields);
+    const hasSelection = fields.length > 0;
     const query = useInfiniteQuery({
-        queryKey: ['profile-history', ownerId, targetUserId, bioOnly],
+        queryKey: ['profile-history', ownerId, targetUserId, fields],
         initialPageParam: null as ProfileHistoryCursor | null,
         queryFn: ({ pageParam }) =>
             commands.appProfileHistoryQuery({
                 expectedOwnerUserId: ownerId,
                 targetUserId,
-                bioOnly,
+                fields,
                 cursor: pageParam
             }),
         getNextPageParam: (page) => page.nextCursor,
-        enabled: Boolean(ownerId && targetUserId),
+        enabled: Boolean(ownerId && targetUserId && hasSelection),
         staleTime: 0,
         retry: false,
         refetchOnWindowFocus: false
     });
-    const groups = groupProfileHistory(
-        query.data?.pages.flatMap((page) => page.entries) ?? []
-    );
-    const comparison = compareProfileHistory(groups, selected);
+    const entries = query.data?.pages.flatMap((page) => page.entries) ?? [];
 
     useEffect(() => {
         backButton.current?.focus();
@@ -69,58 +78,75 @@ export function UserDialogProfileHistory({
         if (panel) panel.scrollTop = 0;
     }, []);
 
-    function setFilter(next: boolean) {
-        if (next === bioOnly) return;
-        setSelected([]);
-        setBioOnly(next);
+    function updateFields(next: string[]) {
+        const selected = profileHistoryFields.filter((field) =>
+            next.includes(field)
+        );
+        setFields(selected);
+        writeStoredText(
+            STORAGE_KEYS.userDialogProfileHistoryFields,
+            JSON.stringify(selected)
+        );
     }
 
     return (
         <section
-            className="flex min-w-0 flex-col gap-3"
+            className="@container/history flex min-w-0 flex-col gap-5"
             aria-labelledby={headingId}
         >
-            <div className="flex flex-wrap items-center gap-2">
-                <Button
-                    ref={backButton}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={onBack}
-                >
-                    <ArrowLeftIcon data-icon="inline-start" />
-                    {t(`${scope}.back`)}
-                </Button>
-                <h2 id={headingId} className="text-base font-semibold">
-                    {t(`${scope}.title`)}
-                </h2>
-            </div>
-            <div className="flex flex-wrap gap-2">
-                {[true, false].map((value) => (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <Button
-                        key={String(value)}
+                        ref={backButton}
                         type="button"
                         size="sm"
-                        variant={bioOnly === value ? 'secondary' : 'ghost'}
-                        aria-pressed={bioOnly === value}
-                        onClick={() => setFilter(value)}
+                        variant="ghost"
+                        onClick={onBack}
                     >
-                        {t(`${scope}.${value ? 'bio_only' : 'all_fields'}`)}
+                        <ArrowLeftIcon data-icon="inline-start" />
+                        {t(`${scope}.back`)}
                     </Button>
-                ))}
+                    <h2 id={headingId} className="text-lg font-semibold">
+                        {t(`${scope}.title`)}
+                    </h2>
+                </div>
                 <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="ml-auto"
-                    disabled={query.isFetching}
+                    className="shrink-0"
+                    disabled={!hasSelection || query.isFetching}
                     onClick={() => void query.refetch()}
                 >
                     <RotateCwIcon data-icon="inline-start" />
                     {t('common.actions.refresh')}
                 </Button>
             </div>
-            {query.isPending ? (
+            <ToggleGroup
+                aria-label={t(`${scope}.filter_by_field`)}
+                className="w-full min-w-0 flex-wrap gap-2"
+                multiple
+                value={fields}
+                onValueChange={updateFields}
+            >
+                {profileHistoryFields.map((field) => (
+                    <ToggleGroupItem
+                        key={field}
+                        value={field}
+                        className="bg-muted/45 text-muted-foreground data-pressed:border-primary/20 data-pressed:bg-primary/10 data-pressed:text-foreground max-w-full rounded-full px-3 text-sm whitespace-normal"
+                    >
+                        {t(`${scope}.fields.${fieldLabels[field]}`)}
+                    </ToggleGroupItem>
+                ))}
+            </ToggleGroup>
+            {!hasSelection ? (
+                <EmptyState
+                    variant="table"
+                    icon={HistoryIcon}
+                    title={t(`${scope}.select_fields`)}
+                />
+            ) : null}
+            {hasSelection && query.isPending ? (
                 <LoadingState label={t(`${scope}.loading`)} />
             ) : null}
             {query.isError ? (
@@ -141,7 +167,7 @@ export function UserDialogProfileHistory({
                     </Button>
                 </div>
             ) : null}
-            {query.isSuccess && !groups.length ? (
+            {hasSelection && query.isSuccess && !entries.length ? (
                 <EmptyState
                     variant="table"
                     icon={HistoryIcon}
@@ -149,124 +175,32 @@ export function UserDialogProfileHistory({
                     description={t(`${scope}.no_history_detail`)}
                 />
             ) : null}
-            {comparison ? (
-                <section
-                    className="flex flex-col gap-2 rounded-xl border p-3"
-                    aria-live="polite"
-                >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="font-medium">{t(`${scope}.compare`)}</h3>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setSelected([])}
-                        >
-                            {t(`${scope}.clear_comparison`)}
-                        </Button>
-                    </div>
-                    <p className="text-muted-foreground text-xs">
-                        {formatTime(comparison.older)} →{' '}
-                        {formatTime(comparison.newer)}
-                    </p>
-                    {comparison.changes.length ? (
-                        comparison.changes.map((change) => (
-                            <div key={change.field} className="space-y-1">
-                                <h4 className="text-sm font-medium">
-                                    {t(
-                                        `${scope}.fields.${fieldLabels[change.field]}`
-                                    )}
-                                </h4>
-                                <UserDialogProfileChangeDiff change={change} />
-                            </div>
-                        ))
-                    ) : (
-                        <p className="text-muted-foreground text-sm">
-                            {t(`${scope}.no_difference`)}
-                        </p>
-                    )}
-                </section>
-            ) : null}
-            {groups.length ? (
-                <ol className="flex min-w-0 flex-col gap-2">
-                    {groups.map((group) => (
-                        <li
-                            key={group.id}
-                            className="flex min-w-0 items-start gap-2 rounded-xl border p-3"
-                        >
-                            <details className="min-w-0 flex-1">
-                                <summary className="cursor-pointer text-sm font-medium">
-                                    {group.entries
-                                        .map((entry) =>
-                                            t(
-                                                `${scope}.fields.${fieldLabels[entry.field]}`
-                                            )
-                                        )
-                                        .join(' · ')}
-                                    <time
-                                        dateTime={group.observedAt}
-                                        className="text-muted-foreground ml-2 inline-block text-xs font-normal tabular-nums"
-                                    >
-                                        {t(`${scope}.observed_at`, {
-                                            time: formatTime(group.observedAt)
-                                        })}
-                                    </time>
-                                </summary>
-                                <div className="mt-3 flex min-w-0 flex-col gap-3">
-                                    {group.entries.map((entry) => (
-                                        <div
-                                            key={entry.field}
-                                            className="space-y-1"
-                                        >
-                                            {group.entries.length > 1 ? (
-                                                <h4 className="text-sm font-medium">
-                                                    {t(
-                                                        `${scope}.fields.${fieldLabels[entry.field]}`
-                                                    )}
-                                                </h4>
-                                            ) : null}
-                                            {entry.priorObservedAt ? (
-                                                <p className="text-muted-foreground text-xs">
-                                                    {t(
-                                                        `${scope}.previously_seen`,
-                                                        {
-                                                            time: formatTime(
-                                                                entry.priorObservedAt
-                                                            )
-                                                        }
-                                                    )}
-                                                </p>
-                                            ) : null}
-                                            <UserDialogProfileChangeDiff
-                                                change={entry}
-                                            />
-                                        </div>
-                                    ))}
-                                </div>
-                            </details>
-                            <Button
-                                type="button"
-                                variant={
-                                    selected.includes(group.id)
-                                        ? 'secondary'
-                                        : 'ghost'
-                                }
-                                size="sm"
-                                aria-pressed={selected.includes(group.id)}
-                                onClick={() =>
-                                    setSelected((current) =>
-                                        current.includes(group.id)
-                                            ? current.filter(
-                                                  (id) => id !== group.id
-                                              )
-                                            : [...current.slice(-1), group.id]
-                                    )
-                                }
+            {entries.length ? (
+                <ol className="flex min-w-0 flex-col gap-4">
+                    {entries.map((entry) => {
+                        const { observedAt, rowId, source } = entry.cursor;
+                        return (
+                            <li
+                                key={`${source}/${rowId}`}
+                                className="min-w-0 space-y-3 rounded-xl border p-4 @lg/history:p-5"
                             >
-                                {t(`${scope}.select_version`)}
-                            </Button>
-                        </li>
-                    ))}
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                    <h3 className="text-sm font-medium">
+                                        {t(
+                                            `${scope}.fields.${fieldLabels[entry.field]}`
+                                        )}
+                                    </h3>
+                                    <time
+                                        dateTime={observedAt}
+                                        className="text-muted-foreground ml-auto text-right text-xs whitespace-nowrap tabular-nums"
+                                    >
+                                        {formatTime(observedAt)}
+                                    </time>
+                                </div>
+                                <UserDialogProfileChangeDiff change={entry} />
+                            </li>
+                        );
+                    })}
                 </ol>
             ) : null}
             {query.hasNextPage ? (

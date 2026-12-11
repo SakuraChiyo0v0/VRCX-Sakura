@@ -28,7 +28,7 @@ fn query(owner: &OwnerId, cursor: Option<ProfileHistoryCursor>) -> ProfileHistor
     ProfileHistoryQuery {
         expected_owner_user_id: owner.as_str().into(),
         target_user_id: "usr_friend".into(),
-        bio_only: false,
+        fields: vec![ProfileHistoryField::Bio, ProfileHistoryField::BioLinks],
         cursor,
     }
 }
@@ -125,4 +125,50 @@ fn pagination_keeps_events_at_the_same_timestamp_from_multiple_sources() {
     assert_eq!(next.entries.len(), 1);
     assert_eq!(next.entries[0].field, ProfileHistoryField::Bio);
     assert!(next.next_cursor.is_none());
+}
+
+#[test]
+fn selected_categories_are_filtered_before_paging() {
+    let root = TempProfile::new();
+    let db = root.db();
+    let owner = OwnerId::new("usr_owner");
+    ensure_realtime_tables(&db, "usrowner").unwrap();
+    record(&db, &owner, 0, json!([]));
+    record(&db, &owner, 1, json!(["https://example.test/a"]));
+    db.execute_non_query(
+        "INSERT INTO usrowner_friend_log_history (created_at, user_id, type, previous_display_name, display_name)
+         VALUES ('2026-12-11T09:17:02.000Z', 'usr_friend', 'DisplayName', 'Old name', 'New name')",
+        &Default::default(),
+    ).unwrap();
+    for _ in 0..=PAGE_SIZE {
+        db.execute_non_query(
+            "INSERT INTO usrowner_feed_bio (created_at, user_id, previous_bio, bio)
+             VALUES ('2026-12-11T09:18:00.000Z', 'usr_friend', 'before', 'after')",
+            &Default::default(),
+        )
+        .unwrap();
+    }
+    let mut selected = query(&owner, None);
+    selected.fields = vec![
+        ProfileHistoryField::BioLinks,
+        ProfileHistoryField::DisplayName,
+    ];
+    let page = query_profile_history(&db, &owner, selected).unwrap();
+    assert_eq!(
+        page.entries
+            .into_iter()
+            .map(|entry| entry.field)
+            .collect::<Vec<_>>(),
+        [
+            ProfileHistoryField::DisplayName,
+            ProfileHistoryField::BioLinks
+        ]
+    );
+    assert!(page.next_cursor.is_none());
+
+    let mut empty = query(&owner, None);
+    empty.fields.clear();
+    let empty_page = query_profile_history(&db, &owner, empty).unwrap();
+    assert!(empty_page.entries.is_empty());
+    assert!(empty_page.next_cursor.is_none());
 }

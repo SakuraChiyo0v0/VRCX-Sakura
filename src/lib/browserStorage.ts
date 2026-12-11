@@ -38,6 +38,7 @@ export const STORAGE_KEYS = {
     searchPageSizes: 'VRCX_0_SearchPageSizes',
     sidebarWindowWidth: 'VRCX_0_SidebarWindowWidth',
     userDialogMutualView: 'VRCX_0_UserDialogMutualView',
+    userDialogProfileHistoryFields: 'VRCX_0_UserDialogProfileHistoryFields',
     vrchatLogViewerPrefs: 'VRCX_0_VrchatLogViewerPrefs',
     windowAlwaysOnTop: 'VRCX_0_WindowAlwaysOnTop',
     windowDisplayMode: 'VRCX_0_WindowDisplayMode'

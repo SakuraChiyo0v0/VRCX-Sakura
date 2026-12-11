@@ -58,7 +58,7 @@ pub struct ProfileHistoryCursor {
 pub struct ProfileHistoryQuery {
     pub target_user_id: String,
     pub expected_owner_user_id: String,
-    pub bio_only: bool,
+    pub fields: Vec<ProfileHistoryField>,
     pub cursor: Option<ProfileHistoryCursor>,
 }
 

@@ -59,7 +59,7 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 
 ### Profile history
 
-Open your own or a friend's profile and click the clock beside the bio. The timeline defaults to the bio and links. Switch to **All profile fields** for other changes, expand an entry to see its diff, or select two entries to compare them. The timeline uses existing activity and profile logs and records additional fields as Sakura reads profiles. Times show when Sakura first noticed the change and include when it last saw the old value when available.
+Open your own or a friend's profile and click the clock beside the bio. Filter by bio, bio links, display name, status, status message, current avatar, profile picture, or profile background. Sakura remembers which filters you select on this device. Each entry shows the change inline and the time Sakura noticed it on the right. The timeline uses existing activity and profile logs and records additional fields as Sakura reads profiles.
 
 History for the new fields stays local by default. Once every client sharing a sync workspace supports profile history, enable **Profile history uploads** on each device under **Settings → Integrations → PostgreSQL data sync**. These changes then go to your selected database through regular sync and cloud backups. Local history also works without PostgreSQL.
 

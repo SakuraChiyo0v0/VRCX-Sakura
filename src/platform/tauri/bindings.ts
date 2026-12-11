@@ -7479,7 +7479,7 @@ export type ProfileHistoryPage = {
 export type ProfileHistoryQuery = {
     targetUserId: string;
     expectedOwnerUserId: string;
-    bioOnly: boolean;
+    fields: ProfileHistoryField[];
     cursor: ProfileHistoryCursor | null;
 };
 
