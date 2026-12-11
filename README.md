@@ -1,234 +1,90 @@
-<div align="center">
+# VRCX-Sakura
 
-# <img src="images/brand/VRCX-0.png" alt="VRCX-0 Logo" width="25"> VRCX-0
+**基于 VRCX-0，增加 PostgreSQL 多设备同步、语音转写与翻译、图片本地缓存。**
 
-### Faster. Better. Works with AI.
+[![Release](https://img.shields.io/github/v/release/SakuraChiyo0v0/VRCX-Sakura?style=flat-square)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest)
+[![Windows build](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml/badge.svg?branch=master)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 
-English | [Français](README.fr-FR.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja-JP.md) | [한국어](README.ko-KR.md)
+**简体中文** · [English](README.en.md) · [下载 Sakura](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) · [更新记录](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases)
 
-[![Release](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Map1en/VRCX-0/badge-data/version.json&style=flat&color=4c566a&labelColor=1f2328&logo=github&logoColor=white)](https://github.com/Map1en/VRCX-0/releases/latest)
-[![Downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Map1en/VRCX-0/badge-data/downloads.json&style=flat&color=4c566a&labelColor=1f2328)](https://github.com/Map1en/VRCX-0/releases)
-[![Windows installer size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Map1en/VRCX-0/badge-data/windows-installer-size.json&style=flat&label=installer&color=4c566a&labelColor=1f2328&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTIuNCAyLjRoOC41djguNUgyLjR6TTEzLjEgMi40SDIxLjZ2OC41aC04LjV6TTIuNCAxMy4xaDguNVYyMS42SDIuNHpNMTMuMSAxMy4xSDIxLjZWMjEuNmgtOC41eiIvPjwvc3ZnPg%3D%3D)](https://github.com/Map1en/VRCX-0/releases/latest)
-[![Discord](https://img.shields.io/discord/1494343220467994644?style=flat&logo=discord&logoColor=white&label=discord&color=5865f2&labelColor=1f2328)](https://discord.gg/fehKP3SVPN)
-<br>
-[![CI](https://img.shields.io/github/actions/workflow/status/Map1en/VRCX-0/ci.yml?branch=master&label=ci&style=flat&labelColor=1f2328)](https://github.com/Map1en/VRCX-0/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Map1en/VRCX-0/badge-data/coverage.json&style=flat&color=4c566a&labelColor=1f2328)](https://github.com/Map1en/VRCX-0/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-GPL--3.0-4c566a?style=flat&labelColor=1f2328)](LICENSE)
+## 致谢与项目定位
 
-[![Download](https://img.shields.io/badge/Download%20VRCX--0-4340a2?style=for-the-badge)](https://github.com/Map1en/VRCX-0/releases/latest)
+Sakura fork 自 [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0)。好友与房间、世界与模型、群组、活动时间线、截图管理和 Chatbox 等基础能力来自 VRCX-0。感谢 Map1en 和上游贡献者维护这些功能。常规功能与用法见 [VRCX-0 中文文档](https://github.com/Map1en/VRCX-0/blob/master/README.zh-CN.md)。
 
-Windows · macOS · Linux
+Sakura 的流式语音识别参考了 Kikitan Translator。感谢项目作者和贡献者公开这套实现。 [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
 
-![VRCX-0](images/screenshots/user-dialog.webp)
+Sakura 是独立维护的增强版，主要解决多台设备之间的数据互通，以及在 VRChat 里用语音输入和翻译。项目定期从上游主线拉取更新。Sakura 自己的改动在本仓库评审、合并和发布。
 
-</div>
+**稳定性说明**。Sakura 目前尚未经过广泛测试，日常使用中可能遇到稳定性或兼容性问题。如果你优先考虑稳定性，建议使用 VRCX-0 的正式发布版。 [下载 VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
 
-A desktop toolbox for VRChat — friends and instances, worlds and avatars, screenshots, groups, notifications, chatbox, VR overlay and backups, all in one app. It's a [sibling project](https://github.com/vrcx-team/VRCX/releases/tag/v2026.05.03) of [VRCX](https://github.com/vrcx-team/VRCX), rewritten from the ground up by one of VRCX's former maintainers. It brings over your VRCX data and settings, does nearly everything VRCX does, and stays fast and light even with years of history.
+本页介绍当前源码。已安装版本所包含的功能以对应的 [Release 说明](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) 为准。
 
-On top of that: Social AI that answers questions about your VRChat social life through the AI service you already use, an Activity timeline of every visit, Sidebar Mode, built-in chatbox features, and more.
+## 维护原则
 
-## Highlights
+- **本地优先**。新增同步路径保留本机写入，连接恢复后再补传。
+- **跟随上游**。基础功能优先沿用上游实现，Sakura 的增强功能尽量复用现有入口，降低后续同步上游的成本。
+- **验证关键流程**。同步、恢复和发布前，检查失败后的恢复路径以及旧数据能否继续使用。
 
-- **Seamless migration** — imports your VRCX database and settings
-  automatically; VRCX's own database is never modified, so you can switch back
-  at any time
-- **Years of history stay smooth** — data that makes VRCX sluggish runs
-  smoothly in VRCX-0, even on low-end PCs and home servers
-- **About 50%–70% less memory than VRCX** — just tens of MB in background
-  mode, with all core features still running
-- **Smaller than a single avatar bundle** — just over 10 MB to download, just
-  over 30 MB installed; less than a tenth the size of VRCX
+## Sakura 增加了什么
 
-### Compared with VRCX
+| 能力                      | 具体用途                                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **PostgreSQL 多设备同步** | 同步好友动态、房间日志、玩家进出记录等本地业务数据。应用继续写入本机，断线期间的改动会在恢复连接后补传。 |
+| **PostgreSQL 备份与恢复** | 将本地数据备份到 PostgreSQL，或从另一台设备预览并恢复云端备份。                                          |
+| **语音转写、翻译与朗读**  | 用麦克风实时转写，可把原文或译文发送到 VRChat Chatbox，也可以用系统语音朗读文字。                        |
+| **表情与缩略图缓存**      | 已加载的默认表情、头像、世界封面等可从本机读取。发现新版缩略图时先显示旧图，新图加载成功再替换。         |
+| **截图模型记录**          | 拍摄时若能识别到当前使用的模型，截图详情会记录对应的模型 ID。                                            |
 
-| Feature               | VRCX                                                                   | VRCX-0 (+ = added)                                                                                                                          |
-| --------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Social automation** | Switch status when alone or with others; auto-reply to invite requests | + Schedules, multiple context rules with priorities, previous status restored                                                               |
-| **Notifications**     | Desktop, TTS, XSOverlay, OVR Toolkit, wrist overlay                    | + Desktop Overlay, Discord webhooks, Do Not Disturb; per-event filtering on every channel                                                   |
-| **VR overlay**        | Browser-rendered (100 MB+); OpenVR                                     | + Native rendering (tens of MB); OpenXR (**tested with WiVRn**)                                                                             |
-| Screenshots           | View and search metadata                                               | + Grid view, favorites, batch management, ZIP export, frames, send to Discord                                                               |
-| Avatar details        | Performance rank and file size                                         | + Full performance stats against each platform's limits                                                                                     |
-| Backup                | VRChat registry settings                                               | + Scheduled database backups, one-click restore                                                                                             |
-| Friend locations      | Group friends by instance                                              | + Worlds view                                                                                                                               |
-| Group management      | Set visibility one group at a time                                     | + Batch leave and batch visibility; group roles in the player list                                                                          |
-| Themes                | Built-in themes, preset theme colors, custom CSS file                  | + Community themes, background image, in-app CSS editor, custom accent color                                                                |
-| Multiple accounts     | Game logs from all accounts mixed together                             | Game log kept per account; play VRChat on another account without affecting this one; run separate VRChat profiles, each with its own login |
+## 下载与更新
 
-Nearly everything else VRCX does, VRCX-0 does too.
+当前 [Sakura Releases](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) 提供 Windows x64 安装版。
 
-### Only in VRCX-0
+| 文件                                 | 使用方式                   |
+| ------------------------------------ | -------------------------- |
+| `VRCX-Sakura_<版本>_x64-setup.exe`   | 双击安装。                 |
+| `VRCX-Sakura_<版本>_x64-Windows.zip` | 解压后运行里面的安装程序。 |
 
-#### Social
+版本号采用 `上游版本-sakura.修订号`。例如 `2.37.0-sakura.1` 表示基于 VRCX-0 2.37.0 的第 1 次 Sakura 发布。应用内检查更新使用本仓库的发布渠道。
 
-- **Social AI** — insights into your VRChat social life: who you play with
-  most, who you're drifting away from, when friends are most likely online;
-  just connect the AI service you already use
-- **Activity** — look back on each visit on a timeline, with the world, who was
-  there, and your screenshots; see the non-friends you keep running into
-- **Year in review** — look back on your year in VRChat: how much you played and
-  when, the worlds you visited, the friends you spent the most time with, the
-  new friends you made, and your photos
-- **Sharing** — share links for world collections, worlds, avatars, and
-  instances
+## 使用增强功能
 
-#### While you play
+### PostgreSQL 同步与备份
 
-- **Chatbox** — built-in chatbox features like those in [VRCOSC](https://github.com/VolcanicArts/VRCOSC), with no extra
-  app to run: rotate your status and the song that's playing, show your heart
-  rate straight from a band or chest strap over your PC's Bluetooth, and
-  translate the messages you send automatically
-- **Pinned worlds** — pin a world to the sidebar to see its public instances
-  and which friends are there, and join from right there
+1. 打开 **设置 → 集成 → PostgreSQL 数据同步**。
+2. 用连接串或主机、端口、数据库名和账号密码连接自己的 PostgreSQL。首次初始化时，数据库角色需要有创建同步架构和表的权限。
+3. 选择 **测试并预览**，核对参与同步的数据，再点 **确认并启用同步**。其他设备连接同一个数据库即可同步。应用运行时会自动同步，也可以点 **立即同步**。
+4. 要迁移或保留完整快照，可选择 **备份到云端**。恢复时，先从云端备份列表选择 **预览恢复**。
 
-#### On your desktop
+PostgreSQL 是可选的，应用默认使用本地 SQLite。多端改动发生冲突时，可在同步页比较并选择保留哪个版本。日常同步范围以应用预览为准，登录凭据、图片缓存和设备内部状态留在本机。
 
-- **Sidebar Mode** — keep an eye on friends from a narrow sidebar; docks to the
-  screen edge and auto-hides on Windows and macOS
-- **Desktop Overlay** — a small desktop window of recent notifications for
-  desktop-mode players, in place of system notifications; Windows only
-- **Keyboard shortcuts** — common actions without the mouse; global hotkey on
-  Windows
+### 语音与翻译
 
-#### Data and privacy
+打开 **工具 → 语音与翻译**，选择 **语音转写**、**翻译** 或 **文字朗读**。开始监听后，识别结果会显示在页面上。开启自动发送时，一句话结束后会将原文或译文发送到 VRChat Chatbox。
 
-- **Game Log import** — fill in the Game Log from VRChat's own logs for times
-  VRCX-0 wasn't running
-- **Lock** — lock the interface with a code to protect your privacy
+开启监听时，麦克风音频会发送给 Bing 语音识别。使用翻译模式时，识别原文会发送给 Google 翻译。使用 Chatbox 发送前，请在 VRChat 中启用 OSC。
 
-### For advanced users
+## 从源码构建
 
-- **MCP server** — ask Claude, ChatGPT, Cursor and other AI tools about your
-  VRChat history: who you play with most, where you met someone, when friends
-  are usually online; see [guides/mcp.md](guides/mcp.md)
-- **Integration API** — real-time in-game data for third-party apps; see
-  [guides/integration-api.md](guides/integration-api.md)
-- **Self-hosted Recorder (experimental)** — runs on your own server and keeps
-  your Feed recording while VRCX-0 is closed; the gap fills in the next time
-  you open it; see [guides/recorder.md](guides/recorder.md)
-- **Headless mode** — run without a UI; see
-  [guides/headless.md](guides/headless.md)
+Windows 构建需要 Node.js 24.10 或更新版本、npm 11.5 或更新版本、稳定版 Rust、PowerShell 7，以及装有 C++ 桌面开发组件的 Visual Studio Build Tools。将 LLVM 的 `bin` 目录加入 PATH，供 Rust 链接使用。
 
-## Install
-
-Grab the file for your platform from the [latest release](https://github.com/Map1en/VRCX-0/releases/latest):
-
-| Platform                               | File                                                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows                                | `VRCX-0_<version>_windows_x86_64_setup.exe`                                                                                                 |
-| macOS (Apple Silicon)                  | `VRCX-0_<version>_macos_aarch64.dmg`                                                                                                        |
-| macOS (Intel)                          | `VRCX-0_<version>_macos_x86_64.dmg`                                                                                                         |
-| Linux                                  | `.AppImage`, `.deb`, or `.rpm`                                                                                                              |
-| Arch Linux (AUR, community-maintained) | [`vrcx-0-bin`](https://aur.archlinux.org/packages/vrcx-0-bin) or [`vrcx-0`](https://aur.archlinux.org/packages/vrcx-0) (builds from source) |
-
-On macOS, if the first launch is blocked, open **System Settings → Privacy &
-Security** and click **Open Anyway**.
-
-### Linux
-
-Hardware acceleration for the app interface is off by default. Turn it on under
-**Settings → System → Hardware acceleration (experimental)**; if the interface
-doesn't display properly, VRCX-0 turns it back off automatically. NVIDIA GPUs
-on X11 or Hyprland usually can't use it. Setting
-`WEBKIT_DISABLE_DMABUF_RENDERER` yourself hides this option.
-
-## Privacy
-
-To help improve the app, VRCX-0 collects anonymous usage information: a random
-install ID and only the information it needs. Sensitive data is removed before
-anything is sent. It's on by default; turn it off under **Settings → Advanced →
-Collect Anonymous Usage Information**. Even when it's off, VRCX-0 still sends
-one basic record after each update, so active installs can be counted. If
-you're not comfortable with that, this software may not be the right fit for
-you.
-
-## FAQ
-
-<details>
-<summary>Is there a VRCX alternative for macOS and Linux?</summary>
-
-VRCX-0 runs on Windows, macOS (Apple Silicon and Intel) and Linux. Most
-features work on all three; a few, such as the Desktop Overlay, are Windows
-only.
-
-</details>
-
-<details>
-<summary>How do I move from VRCX? Can I go back?</summary>
-
-Install VRCX-0 and it imports your VRCX database and settings automatically.
-VRCX's own database is never modified, so you can switch back at any time.
-
-</details>
-
-<details>
-<summary>Can I use ChatGPT, Claude or other AI with my VRChat data?</summary>
-
-Yes. Social AI in VRCX-0 works with the AI service you already use, and the
-MCP server lets AI tools such as Claude, ChatGPT/Codex and Cursor query your
-local history. See [guides/mcp.md](guides/mcp.md).
-
-</details>
-
-<details>
-<summary>Does it work in VR?</summary>
-
-Yes. The VR overlay adds a wrist panel and notifications in your headset. It
-renders natively and supports both OpenVR (SteamVR) and OpenXR.
-
-</details>
-
-## Feedback
-
-- Questions and chat: [Discord](https://discord.gg/fehKP3SVPN)
-- Bug reports and feature requests: [GitHub Issues](https://github.com/Map1en/VRCX-0/issues)
-- Dev blog: [blog.vrcx-0.dev](https://blog.vrcx-0.dev/en/)
-
-## How it's built
-
-- A Rust workspace of about 30 crates owns all business logic, the VRChat protocol, storage and background work; the React 19 interface only renders
-- One runtime powers the desktop app, headless mode, the MCP server and the AI assistant
-- IPC between Rust and the interface is fully typed, with TypeScript bindings generated from Rust
-- Layer boundaries are enforced by architecture tests in CI
-- The VR overlay renders natively and supports both OpenVR and OpenXR
-- Two parsers are also published on their own for other Rust projects: [vrchat-output-log](https://crates.io/crates/vrchat-output-log) for VRChat logs and [vrchat-location](https://crates.io/crates/vrchat-location) for instance locations
-  [![vrchat-output-log on crates.io](https://img.shields.io/crates/v/vrchat-output-log?style=flat&label=vrchat-output-log&color=4c566a&labelColor=1f2328)](https://crates.io/crates/vrchat-output-log) [![vrchat-location on crates.io](https://img.shields.io/crates/v/vrchat-location?style=flat&label=vrchat-location&color=4c566a&labelColor=1f2328)](https://crates.io/crates/vrchat-location)
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full picture.
-
-## Building from source
-
-Use these steps to contribute or build VRCX-0 locally. Before contributing, see [CONTRIBUTING.md](CONTRIBUTING.md). If you're using an AI assistant, have it read that file first too.
-
-Requirements: Node.js ≥ 24.10, npm ≥ 11.5, and a stable Rust toolchain via rustup.
-On Windows, also install **Visual Studio Build Tools** with the **Desktop development with C++** workload.
-On Linux, also install the system packages listed in Tauri's [prerequisites](https://v2.tauri.app/start/prerequisites/#linux).
-
-```bash
-git clone https://github.com/Map1en/VRCX-0
-cd VRCX-0
-
-npm install
+```powershell
+git clone https://github.com/SakuraChiyo0v0/VRCX-Sakura.git
+cd VRCX-Sakura
+npm ci
+npm run tauri:build:sakura
 ```
 
-Start the dev server:
+本地安装包位于 `target/release/bundle/nsis/`。
 
-```bash
-npm run tauri:dev
-```
+## 参与改进
 
-Build for release (skip code signing and installer):
+提交代码或文档改进请使用 [Sakura 的 Pull Requests](https://github.com/SakuraChiyo0v0/VRCX-Sakura/pulls)。描述问题时可附完整 Sakura 版本、复现步骤和相关日志，分享前请移除凭据和私有服务器地址。
 
-```bash
-npm run tauri:build -- --no-sign --no-bundle
-```
+## 开源许可
 
-## License
+项目使用 [GNU GPL v3](LICENSE)。上游的 [vrchat-output-log](crates/vrchat-output-log) 和 [vrchat-location](crates/vrchat-location) 分别按 MIT 或 Apache-2.0 授权。
 
-VRCX-0 is licensed under the GNU General Public License v3.0 (GPLv3).
+语音工具保留 Kikitan Translator 的 [MIT 许可](LICENSES/Kikitan-MIT.txt)。
 
-The `vrchat-output-log` and `vrchat-location` crates in [crates/vrchat-output-log](crates/vrchat-output-log) and [crates/vrchat-location](crates/vrchat-location) are licensed separately under MIT or Apache-2.0.
-
-[![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FMap1en%2FVRCX-0.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2FMap1en%2FVRCX-0?ref=badge_large)
-
-VRCX-0 is not endorsed by VRChat Inc. VRChat and all associated properties are
-trademarks or registered trademarks of VRChat Inc.
+Sakura 是面向 VRChat 社区的第三方桌面工具，使用条款见 [安装说明](src-tauri/DISCLAIMER.sakura.txt)。
