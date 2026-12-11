@@ -18,7 +18,7 @@ Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its
 
 ### Why a separate repository
 
-Features such as PostgreSQL sync still need testing across more setups and devices. Some additions serve a smaller group of users and are best released experimentally. Bringing together core features from other applications also calls for clear attribution and scope, and overlapping features can raise questions in the community. A separate repository lets Sakura test, release, and maintain these additions and handle the feedback they receive.
+Sakura grew out of the maintainer's own needs, such as keeping VRChat history in sync across several computers. The maintainer develops and releases Sakura features such as PostgreSQL sync and the speech tools in this repository, and handles feedback here. When Sakura incorporates features from other open-source tools, it credits the source and identifies the applicable license.
 
 Sakura has had limited testing and may have stability or compatibility issues in everyday use. If stability is your priority, we recommend the official VRCX-0 release. [Download VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
 
