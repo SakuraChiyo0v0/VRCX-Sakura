@@ -10,6 +10,7 @@ use super::render::{render_afk, render_page, ChatboxFacts, ChatboxLabels};
 pub const CHATBOX_MIN_SEND_INTERVAL: Duration = Duration::from_millis(900);
 pub const CHATBOX_REFRESH_INTERVAL: Duration = Duration::from_secs(20);
 pub const CHATBOX_MANUAL_HOLD: Duration = Duration::from_secs(8);
+const CHATBOX_VOICE_HOLD: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +98,7 @@ pub struct ChatboxTickInput<'a> {
     pub now: Instant,
     pub config: &'a ChatboxConfig,
     pub gate: ChatboxGate,
+    pub isolated: bool,
     pub headset: ChatboxHeadset,
     pub facts: &'a ChatboxFacts,
     pub labels: &'a ChatboxLabels,
@@ -130,6 +132,7 @@ pub struct ChatboxScheduler {
     rotation_index: usize,
     page_started_at: Option<Instant>,
     manual: Option<ManualHold>,
+    voice_until: Option<Instant>,
     manual_afk_since: Option<Instant>,
     auto_afk_since: Option<Instant>,
     last_sent: Option<SentText>,
@@ -141,6 +144,12 @@ impl ChatboxScheduler {
         if self.manual.as_ref().is_some_and(|hold| now >= hold.until) {
             self.manual = None;
         }
+        let voice_isolated = input.isolated && self.voice_until.take().is_some();
+        if self.voice_until.is_some_and(|until| now >= until) {
+            self.voice_until = None;
+            // Hand the display back to the background scheduler without sending a clear.
+            self.last_sent = None;
+        }
         self.auto_afk_since = (input.config.afk.auto_when_headset_removed
             && input.headset.user_absent)
             .then(|| self.auto_afk_since.unwrap_or(now));
@@ -149,7 +158,10 @@ impl ChatboxScheduler {
             (Some(manual), Some(auto)) => Some(manual.min(auto)),
             (manual, auto) => manual.or(auto),
         };
-        let (activity, display) = if let Some(hold) = &self.manual {
+        let voice = self.voice_until.and(self.last_sent.as_ref());
+        let (activity, display) = if let Some(voice) = voice {
+            (ChatboxActivity::Manual, Some(voice.text.clone()))
+        } else if let Some(hold) = &self.manual {
             (ChatboxActivity::Manual, Some(hold.text.clone()))
         } else if let Some(since) = afk_since {
             (
@@ -172,9 +184,15 @@ impl ChatboxScheduler {
             .clone()
             .or_else(|| rotation.as_ref().map(|frame| frame.text.clone()))
             .unwrap_or_default();
-        let (outgoing, pause_reason) = match input.gate {
-            ChatboxGate::Ready => (self.outgoing(now, display), None),
-            ChatboxGate::Paused(reason) => (self.clear_on_pause(now), Some(reason)),
+        let (outgoing, pause_reason) = if voice_isolated {
+            (self.clear_on_pause(now), Some(ChatboxPauseReason::Isolated))
+        } else if voice.is_some() {
+            (None, None)
+        } else {
+            match input.gate {
+                ChatboxGate::Ready => (self.outgoing(now, display), None),
+                ChatboxGate::Paused(reason) => (self.clear_on_pause(now), Some(reason)),
+            }
         };
         ChatboxTickOutput {
             outgoing,
@@ -214,10 +232,17 @@ impl ChatboxScheduler {
     }
 
     pub fn commit_manual(&mut self, now: Instant, text: String) {
+        self.voice_until = None;
         self.manual = Some(ManualHold {
             text: text.clone(),
             until: now + CHATBOX_MANUAL_HOLD,
         });
+        self.last_sent = Some(SentText { text, at: now });
+    }
+
+    pub fn commit_voice(&mut self, now: Instant, text: String) {
+        self.manual = None;
+        self.voice_until = Some(now + CHATBOX_VOICE_HOLD);
         self.last_sent = Some(SentText { text, at: now });
     }
 

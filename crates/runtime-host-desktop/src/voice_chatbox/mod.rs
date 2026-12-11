@@ -518,6 +518,18 @@ impl VoiceChatbox {
         Some(preview)
     }
 
+    fn note_caption_skipped(&self, id: u32, preview_id: u32) {
+        let mut state = self.lock();
+        if state.id == id
+            && state
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.id == preview_id)
+        {
+            state.issue = Some(VoiceIssue::ProcessingOverload);
+        }
+    }
+
     fn send_queued(&self, id: u32, mut preview: VoicePreview, context: &VoiceContext) -> usize {
         let mut state = self.lock();
         if state.id != id {

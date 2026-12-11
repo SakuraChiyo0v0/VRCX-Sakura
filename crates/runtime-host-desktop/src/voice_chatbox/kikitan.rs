@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc as async_mpsc;
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http, Message};
 use tokio_tungstenite::{client_async_tls, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
@@ -22,6 +23,9 @@ use super::{
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(12);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
+const CAPTION_QUEUE_CAPACITY: usize = 4;
+const CAPTION_MAX_AGE: Duration = Duration::from_secs(12);
+const CAPTION_MIN_INTERVAL: Duration = Duration::from_secs(3);
 const STREAMS_PER_CONNECTION: u8 = 19;
 const SAMPLE_RATE: u32 = 16_000;
 const BYTES_PER_SECOND: u32 = SAMPLE_RATE * 2;
@@ -291,6 +295,7 @@ struct FinalSpeech {
     text: String,
     context: VoiceContext,
     target_language: String,
+    recognized_at: Instant,
 }
 
 pub(super) async fn listen(
@@ -301,7 +306,8 @@ pub(super) async fn listen(
     end: mpsc::Receiver<()>,
 ) -> Result<(), VoiceIssue> {
     let (finished, mut utterances) = async_mpsc::channel::<FinalSpeech>(8);
-    let (output, mut outgoing) = async_mpsc::channel::<(VoicePreview, VoiceContext)>(8);
+    let (output, mut outgoing) =
+        async_mpsc::channel::<(VoicePreview, VoiceContext, Instant)>(CAPTION_QUEUE_CAPACITY);
     let client = match mode {
         VoiceListeningMode::Translation => Some(runtime.google_client()?),
         VoiceListeningMode::Transcription => None,
@@ -325,18 +331,26 @@ pub(super) async fn listen(
                 return Ok(());
             };
             if preview.send_text.is_some() {
-                output
-                    .try_send((preview, utterance.context))
-                    .map_err(|_| VoiceIssue::ProcessingOverload)?;
+                let preview_id = preview.id;
+                if output
+                    .try_send((preview, utterance.context, utterance.recognized_at))
+                    .is_err()
+                {
+                    runtime.note_caption_skipped(id, preview_id);
+                }
             }
         }
         Ok(())
     };
     let send_to_game = async {
-        while let Some((preview, context)) = outgoing.recv().await {
+        while let Some((preview, context, recognized_at)) = outgoing.recv().await {
+            if recognized_at.elapsed() >= CAPTION_MAX_AGE {
+                runtime.note_caption_skipped(id, preview.id);
+                continue;
+            }
             let chars = runtime.send_queued(id, preview, &context);
             if chars > 0 {
-                tokio::time::sleep(Duration::from_millis(chars as u64 * 30)).await;
+                tokio::time::sleep(caption_interval(chars)).await;
             }
         }
         Ok(())
@@ -346,6 +360,10 @@ pub(super) async fn listen(
         result = process => result,
         result = send_to_game => result,
     }
+}
+
+fn caption_interval(chars: usize) -> Duration {
+    Duration::from_millis(chars as u64 * 30).max(CAPTION_MIN_INTERVAL)
 }
 
 async fn stream(
@@ -429,7 +447,7 @@ async fn stream(
                                 let Some(target_language) = runtime.target_language(id) else {
                                     return Ok(());
                                 };
-                                finished.try_send(FinalSpeech { text, context, target_language })
+                                finished.try_send(FinalSpeech { text, context, target_language, recognized_at: Instant::now() })
                                     .map_err(|_| VoiceIssue::ProcessingOverload)?;
                             }
                         }
@@ -516,6 +534,12 @@ pub(super) async fn google_translate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_captions_keep_the_minimum_interval_and_long_ones_get_more_time() {
+        assert_eq!(caption_interval(2), Duration::from_secs(3));
+        assert_eq!(caption_interval(144), Duration::from_millis(4320));
+    }
 
     #[test]
     fn speech_messages_keep_partial_and_final_results_distinct() {

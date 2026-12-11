@@ -164,7 +164,13 @@ impl ChatboxRuntime {
         let mut state = self.lock_state();
         let config = self.settings(&mut state).config;
         let gate = self.gate(&config, is_game_running);
-        Self::send_chatbox(&mut state, &config, gate, text)
+        Self::send_chatbox(
+            &mut state,
+            &config,
+            gate,
+            text,
+            ChatboxScheduler::commit_manual,
+        )
     }
 
     pub(crate) fn send_voice(
@@ -173,13 +179,19 @@ impl ChatboxRuntime {
     ) -> vrcx_0_application_core::Result<ChatboxSendOutcome> {
         let mut state = self.lock_state();
         let config = self.settings(&mut state).config;
-        // The voice tool owns its output switch. Game isolation still disables outbound OSC.
+        // Voice output is independent of the background Chatbox setting.
         let gate = if self.game_isolation.is_enabled() {
             ChatboxGate::Paused(ChatboxPauseReason::Isolated)
         } else {
             ChatboxGate::Ready
         };
-        Self::send_chatbox(&mut state, &config, gate, text)
+        Self::send_chatbox(
+            &mut state,
+            &config,
+            gate,
+            text,
+            ChatboxScheduler::commit_voice,
+        )
     }
 
     fn send_chatbox(
@@ -187,6 +199,7 @@ impl ChatboxRuntime {
         config: &ChatboxConfig,
         gate: ChatboxGate,
         text: &str,
+        commit: fn(&mut ChatboxScheduler, Instant, String),
     ) -> vrcx_0_application_core::Result<ChatboxSendOutcome> {
         let text = match ChatboxScheduler::prepare_manual(gate, text) {
             Ok(text) => text,
@@ -198,7 +211,7 @@ impl ChatboxRuntime {
             &chatbox_input_message(&text, config.messages.notify_sound),
         )
         .map_err(|error| vrcx_0_application_core::Error::Custom(error.to_string()))?;
-        state.scheduler.commit_manual(Instant::now(), text.clone());
+        commit(&mut state.scheduler, Instant::now(), text.clone());
         Ok(ChatboxSendOutcome::Sent { text })
     }
 
@@ -279,7 +292,8 @@ impl ChatboxRuntime {
         let session = self.session.snapshot();
         let mut state = self.lock_state();
         let settings = self.settings(&mut state);
-        let gate = self.gate(&settings.config, session.is_game_running);
+        let osc_gate = osc_output_gate(&self.game_isolation, session.is_game_running);
+        let gate = settings.config.output_gate(osc_gate);
         let needs = settings
             .config
             .fact_needs(self.previewing.load(Ordering::Acquire));
@@ -294,6 +308,7 @@ impl ChatboxRuntime {
             now: Instant::now(),
             config: &settings.config,
             gate,
+            isolated: osc_gate == ChatboxGate::Paused(ChatboxPauseReason::Isolated),
             headset: ChatboxHeadset::new(
                 session.is_steamvr_running,
                 settings.is_game_no_vr,

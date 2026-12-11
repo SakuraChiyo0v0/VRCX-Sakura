@@ -75,6 +75,7 @@ struct Harness {
     config: ChatboxConfig,
     facts: ChatboxFacts,
     gate: ChatboxGate,
+    isolated: bool,
     vr_mode: bool,
     hmd_user_absent: bool,
 }
@@ -87,6 +88,7 @@ impl Harness {
             config,
             facts: facts(),
             gate: ChatboxGate::Ready,
+            isolated: false,
             vr_mode: false,
             hmd_user_absent: false,
         }
@@ -103,6 +105,7 @@ impl Harness {
             now,
             config: &self.config,
             gate: self.gate,
+            isolated: self.isolated,
             headset: ChatboxHeadset::new(self.vr_mode, false, self.hmd_user_absent),
             facts: &self.facts,
             labels: &labels,
@@ -441,6 +444,58 @@ fn changes_inside_the_minimum_interval_wait_for_the_next_tick() {
     harness.facts.local_time = NaiveTime::from_hms_opt(21, 6, 0).unwrap();
     assert_eq!(harness.tick(0.5).outgoing, None);
     assert_eq!(harness.tick(1.0).outgoing.as_deref(), Some("21:06"));
+}
+
+#[test]
+fn background_switch_off_does_not_clear_a_voice_caption() {
+    let mut harness = Harness::new(ChatboxConfig::default());
+    harness.gate = ChatboxGate::Paused(ChatboxPauseReason::Disabled);
+    harness
+        .scheduler
+        .commit_voice(harness.at(0.0), "hello".into());
+
+    let held = harness.tick(1.0);
+    assert_eq!(held.outgoing, None);
+    assert_eq!(held.status.preview, "hello");
+    assert_eq!(harness.tick(7.9).outgoing, None);
+    assert_eq!(harness.tick(8.0).outgoing, None);
+    assert_eq!(harness.tick(9.0).outgoing, None);
+}
+
+#[test]
+fn newest_voice_caption_holds_the_display_before_status_resumes() {
+    let mut harness = Harness::new(config(vec![page("a", 300, vec![module(&["status"])])]));
+    assert_eq!(harness.tick(0.0).outgoing.as_deref(), Some("status"));
+    harness
+        .scheduler
+        .commit_voice(harness.at(1.0), "first".into());
+    assert_eq!(harness.tick(3.0).outgoing, None);
+    harness
+        .scheduler
+        .commit_voice(harness.at(4.0), "second".into());
+
+    let held = harness.tick(9.0);
+    assert_eq!(held.outgoing, None);
+    assert_eq!(held.status.preview, "second");
+    assert_eq!(harness.tick(12.0).outgoing.as_deref(), Some("status"));
+}
+
+#[test]
+fn isolation_can_clear_a_voice_caption_even_with_background_switch_off() {
+    let mut harness = Harness::new(ChatboxConfig::default());
+    harness.gate = ChatboxGate::Paused(ChatboxPauseReason::Disabled);
+    harness
+        .scheduler
+        .commit_voice(harness.at(0.0), "hello".into());
+    harness.isolated = true;
+
+    let isolated = harness.tick(1.0);
+    assert_eq!(isolated.outgoing.as_deref(), Some(""));
+    assert_eq!(
+        isolated.status.pause_reason,
+        Some(ChatboxPauseReason::Isolated)
+    );
+    assert_eq!(harness.tick(2.0).outgoing, None);
 }
 
 #[test]
