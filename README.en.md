@@ -12,11 +12,17 @@
 
 Sakura is a fork of [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0). Friends, instances, worlds, avatars, groups, the Activity timeline, screenshots, and Chatbox come from VRCX-0. Thanks to Map1en and the upstream contributors for maintaining these features. See the [VRCX-0 README](https://github.com/Map1en/VRCX-0/blob/master/README.md) for the shared features.
 
+**VRCX-Sakura is independently maintained by an individual developer with no affiliation with the developers of VRCX or VRCX-0.**
+
 Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its authors and contributors for sharing their implementation. [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
 
-Sakura is maintained independently for cross-device data sync and in-game speech input and translation. It regularly pulls updates from VRCX-0. Sakura changes are reviewed, merged, and released in this repository.
+### Why a separate repository
+
+Features such as PostgreSQL sync still need testing across more setups and devices. Some additions serve a smaller group of users and are best released experimentally. Bringing together core features from other applications also calls for clear attribution and scope, and overlapping features can raise questions in the community. A separate repository lets Sakura test, release, and maintain these additions and handle the feedback they receive.
 
 Sakura has had limited testing and may have stability or compatibility issues in everyday use. If stability is your priority, we recommend the official VRCX-0 release. [Download VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
+
+Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
 
 This page describes the current source. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
 

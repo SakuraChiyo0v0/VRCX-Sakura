@@ -12,11 +12,17 @@
 
 Sakura fork 自 [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0)。好友与房间、世界与模型、群组、活动时间线、截图管理和 Chatbox 等基础能力来自 VRCX-0。感谢 Map1en 和上游贡献者维护这些功能。常规功能与用法见 [VRCX-0 中文文档](https://github.com/Map1en/VRCX-0/blob/master/README.zh-CN.md)。
 
+**VRCX-Sakura 由个人开发者独立维护，维护者与 VRCX 及 VRCX-0 的开发人员均无关联。**
+
 Sakura 的流式语音识别参考了 Kikitan Translator。感谢项目作者和贡献者公开这套实现。 [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
 
-Sakura 是独立维护的增强版，主要解决多台设备之间的数据互通，以及在 VRChat 里用语音输入和翻译。项目定期从上游主线拉取更新。Sakura 自己的改动在本仓库评审、合并和发布。
+### 为什么另建仓库
+
+PostgreSQL 多设备同步等功能仍需在更多部署环境和多端使用场景中验证。部分增强面向较小的使用群体，适合先作为实验功能发布。整合其他应用的核心能力时，也需要说明功能来源和使用边界，并处理功能重叠可能引发的社区讨论。独立仓库让 Sakura 能自行测试、发布和处理反馈，并承担这些增强功能的维护工作。
 
 **稳定性说明**。Sakura 目前尚未经过广泛测试，日常使用中可能遇到稳定性或兼容性问题。如果你优先考虑稳定性，建议使用 VRCX-0 的正式发布版。 [下载 VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
+
+Sakura 会继续跟随 VRCX-0 主线。遇到对上游用户也有价值的功能，或能独立复现和验证的通用修复，我们会视情况按上游流程反馈。可以先提交 Issue 说明场景和复现步骤，适合独立合入的修复也可以整理成 PR。是否纳入由上游维护者决定。 [上游贡献指南](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
 
 本页介绍当前源码。已安装版本所包含的功能以对应的 [Release 说明](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) 为准。
 
