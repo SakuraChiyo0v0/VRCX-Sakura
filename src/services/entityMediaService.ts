@@ -1,8 +1,10 @@
+import { convertFileSrc, isTauri } from '@/platform/tauri/assets';
 import { copyTextToClipboard } from '@/services/clipboardService';
 import { directAccessParse } from '@/services/directAccessService';
 import i18n from '@/services/i18nService';
 import { openExternalLink as openShellExternalLink } from '@/services/shellIntegrationService';
 import { toast } from '@/services/toastService';
+import { defaultEmojiPreviewFile } from '@/shared/constants/vrchatDefaultEmojis';
 import {
     convertFileUrlToImageUrl as convertFileUrlToImageUrlWithEndpoint,
     getNameColour,
@@ -21,6 +23,17 @@ export function convertFileUrlToImageUrl(
         resolution,
         endpointDomain || useRuntimeStore.getState().auth.currentUserEndpoint
     );
+}
+
+export function defaultBoopPreviewSrc(
+    emojiId: string,
+    fallbackUrl: string,
+    retry = 0
+): string {
+    const file = defaultEmojiPreviewFile(emojiId);
+    if (!file || !isTauri()) return fallbackUrl;
+    const url = convertFileSrc(file, 'vrcx-0-boop-img');
+    return retry ? `${url}?retry=${retry}` : url;
 }
 
 export function userImage(

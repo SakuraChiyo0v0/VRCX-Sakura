@@ -3,7 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { resolveInventoryImageUrl } from '@/domain/entities/inventory';
 import { entityQueryPolicies, queryKeys } from '@/lib/entityQueryCache';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
-import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
+import {
+    convertFileUrlToImageUrl,
+    defaultBoopPreviewSrc
+} from '@/services/entityMediaService';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
 import type { NotificationViewModelEmoji } from './notificationViewModel';
@@ -23,7 +26,10 @@ export function useNotificationEmojiImage(
         ...entityQueryPolicies.boopEmojiLookup
     });
 
-    if (emoji.kind !== 'inventory') {
+    if (emoji.kind === 'default') {
+        return defaultBoopPreviewSrc(emoji.id, emoji.imageUrl);
+    }
+    if (emoji.kind === 'custom') {
         return emoji.imageUrl;
     }
     return itemQuery.data

@@ -278,6 +278,24 @@ describe('notification view model', () => {
         });
     });
 
+    it.each([
+        { details: { emojiId: 'mistletoe' }, message: 'Pine Booped You!' },
+        { message: 'Pine Booped You! mistletoe' }
+    ])('resolves the mistletoe boop from both stored formats', (fields) => {
+        const view = viewModel(
+            row({
+                type: 'boop',
+                senderUserId: 'usr_3',
+                ...fields
+            })
+        );
+        expect(view.body).toBe('Pine Booped You!');
+        expect(view.emoji).toMatchObject({
+            id: 'default_mistletoe',
+            imageUrl: 'https://wiki-files.vrchat.com/Winter_Mistletoe.webp'
+        });
+    });
+
     it('maps custom boop files to media without using them as the actor avatar', () => {
         const view = viewModel(
             row({

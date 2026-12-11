@@ -252,15 +252,24 @@ function boopEmoji(
         notification.details?.imageUrl,
         notification.imageUrl
     );
+    const explicitId = text(notification.details?.emojiId);
+    const defaultId = (value: string) => {
+        const candidate = `default_${value.toLowerCase().replace(/^default_/, '')}`;
+        return defaultEmojiPreviewUrl(candidate) ? candidate : '';
+    };
+    const inventoryItemId = text(notification.details?.inventoryItemId);
+    const legacyName =
+        text(notification.message).match(
+            /\bbooped you!\s+([a-z0-9_]+)$/i
+        )?.[1] ?? '';
     const id = firstText(
-        notification.details?.emojiId,
-        rawImage.startsWith('default_') ? rawImage : ''
+        defaultId(explicitId),
+        explicitId,
+        defaultId(rawImage),
+        rawImage.startsWith('default_') ? rawImage : '',
+        !inventoryItemId ? defaultId(legacyName) : ''
     );
-    if (!id) {
-        const inventoryItemId = text(notification.details?.inventoryItemId);
-        if (!inventoryItemId) {
-            return null;
-        }
+    if (inventoryItemId && (!id || (!rawImage && !id.startsWith('default_')))) {
         return {
             id: inventoryItemId,
             imageUrl: '',
@@ -269,6 +278,7 @@ function boopEmoji(
             senderUserId: text(notification.senderUserId)
         };
     }
+    if (!id) return null;
     if (id.startsWith('default_')) {
         return {
             id,
@@ -297,7 +307,7 @@ function boopBody(
         return body;
     }
     const legacySuffix = ` ${emoji.id.replace(/^default_/, '')}`;
-    return body.endsWith(legacySuffix)
+    return body.toLowerCase().endsWith(legacySuffix)
         ? body.slice(0, -legacySuffix.length).trimEnd()
         : body;
 }

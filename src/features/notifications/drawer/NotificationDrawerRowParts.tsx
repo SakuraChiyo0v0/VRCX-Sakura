@@ -9,11 +9,15 @@ import { Separator } from '@/ui/shadcn/separator';
 
 import { NotificationMessage } from '../components/NotificationMessage';
 import {
+    NotificationEmojiPreview,
     NotificationIconDisc,
     NotificationPersonAvatar
 } from '../components/NotificationRowParts';
 import { NotificationText } from '../components/NotificationText';
-import { getNotificationBodyText } from '../notificationViewModel';
+import {
+    getNotificationBodyText,
+    type NotificationViewModelEmoji
+} from '../notificationViewModel';
 import {
     getFriendMessage,
     getHoverTitle,
@@ -92,12 +96,14 @@ export function NotificationHoverContent({
     senderName,
     typeLabel,
     message,
+    emoji,
     absoluteTime,
     actorImageUrl
 }: {
     absoluteTime: string;
     actorImageUrl: string;
     message: string;
+    emoji: NotificationViewModelEmoji | null;
     notification: NotificationRow;
     translatable: boolean;
     senderName: string;
@@ -107,7 +113,8 @@ export function NotificationHoverContent({
     const groupNotification = isGroupNotification(notification);
     const friendNotification = isFriendNotification(notification);
     const hoverTitle = getHoverTitle(notification);
-    const friendMessage = getFriendMessage(notification);
+    const friendMessage =
+        notification.type === 'boop' ? message : getFriendMessage(notification);
 
     return (
         <HoverCardContent
@@ -167,10 +174,20 @@ export function NotificationHoverContent({
                     <div className="mb-1 text-xs">
                         <NotificationLocationLine notification={notification} />
                     </div>
-                    {friendMessage ? (
-                        <p className="text-muted-foreground text-xs leading-relaxed break-words">
-                            {friendMessage}
-                        </p>
+                    {friendMessage || emoji ? (
+                        <div className="flex items-center gap-3">
+                            {emoji ? (
+                                <NotificationEmojiPreview
+                                    emoji={emoji}
+                                    className="size-16"
+                                />
+                            ) : null}
+                            {friendMessage ? (
+                                <p className="text-muted-foreground min-w-0 text-xs leading-relaxed break-words">
+                                    {friendMessage}
+                                </p>
+                            ) : null}
+                        </div>
                     ) : null}
                 </>
             ) : (

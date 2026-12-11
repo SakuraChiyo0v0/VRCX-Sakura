@@ -550,6 +550,7 @@ export const NotificationDrawerRow = memo(function NotificationDrawerRow({
                 senderName={senderName || typeLabel}
                 typeLabel={typeLabel}
                 message={message}
+                emoji={view.emoji}
                 absoluteTime={absoluteTime}
                 actorImageUrl={actorImageUrl}
             />

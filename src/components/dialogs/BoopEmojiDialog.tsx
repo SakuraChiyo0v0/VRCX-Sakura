@@ -22,21 +22,21 @@ import {
 } from '@/domain/entities/inventory';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { cn } from '@/lib/utils';
-import { convertFileSrc, isTauri } from '@/platform/tauri/assets';
+import { isTauri } from '@/platform/tauri/assets';
 import vrchatMediaRepository, {
     type InventoryItemRecord
 } from '@/repositories/vrchatMediaRepository';
 import { getRecentBoopEmojis } from '@/services/boopRecentService';
-import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
+import {
+    convertFileUrlToImageUrl,
+    defaultBoopPreviewSrc
+} from '@/services/entityMediaService';
 import {
     TILE_CHECK,
     TILE_CHECK_ANCHOR,
     TILE_MOTION_STANDALONE
 } from '@/shared/constants/selectableTile';
-import {
-    defaultEmojiPreviewFile,
-    vrchatDefaultEmojis
-} from '@/shared/constants/vrchatDefaultEmojis';
+import { vrchatDefaultEmojis } from '@/shared/constants/vrchatDefaultEmojis';
 import { isRecord } from '@/shared/utils/record';
 import { HintTooltip } from '@/ui/hint-tooltip';
 import { Button } from '@/ui/shadcn/button';
@@ -74,15 +74,9 @@ const defaultEmojiChoices: readonly BoopEmojiChoice[] = vrchatDefaultEmojis.map(
 );
 
 function emojiPreviewSrc(choice: BoopEmojiChoice, retry: number): string {
-    const file =
-        choice.kind === 'default'
-            ? defaultEmojiPreviewFile(choice.id)
-            : undefined;
-    if (!file || !isTauri()) {
-        return choice.imageUrl;
-    }
-    const url = convertFileSrc(file, 'vrcx-0-boop-img');
-    return retry ? `${url}?retry=${retry}` : url;
+    return choice.kind === 'default'
+        ? defaultBoopPreviewSrc(choice.id, choice.imageUrl, retry)
+        : choice.imageUrl;
 }
 
 function isEmojiSource(value: string): value is EmojiSource {

@@ -148,6 +148,8 @@ export function shouldShowDeleteLog(
 }
 
 const RESPONSE_TEXT_KEYS: Record<string, string> = {
+    'reply to this boop!': 'view.notification.responses.reply_to_boop',
+    'reply to this boop': 'view.notification.responses.reply_to_boop',
     'acknowledge and dismiss this notification':
         'view.notification.responses.acknowledge_and_dismiss',
     "unsubscribe from this group's announcements":
@@ -161,6 +163,13 @@ export function getResponseLabel(
     t: TFunction
 ) {
     const text = String(response?.text || '').trim();
+    if (response?.type === 'link') {
+        const name = text.match(/^view (.+?)[’']s profile[.!]?$/i)?.[1];
+        if (name)
+            return t('view.notification.responses.view_named_profile', {
+                name
+            });
+    }
     const localizedKey =
         RESPONSE_TEXT_KEYS[text.replaceAll('\u2019', "'").toLowerCase()];
     if (localizedKey) {

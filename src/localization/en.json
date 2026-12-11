@@ -2355,6 +2355,8 @@
                 }
             },
             "responses": {
+                "view_named_profile": "View {name}'s profile",
+                "reply_to_boop": "Reply to this boop",
                 "acknowledge_and_dismiss": "Dismiss",
                 "unsubscribe_announcements": "Unsubscribe"
             }

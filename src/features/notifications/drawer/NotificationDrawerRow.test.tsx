@@ -13,6 +13,10 @@ vi.mock('../useNotificationActorImage', () => ({
     useNotificationActorImage: () => ''
 }));
 
+vi.mock('../useNotificationEmojiImage', () => ({
+    useNotificationEmojiImage: (emoji: { imageUrl: string }) => emoji.imageUrl
+}));
+
 vi.mock('../notificationCenterUtils', async (importOriginal) => {
     const actual =
         await importOriginal<typeof import('../notificationCenterUtils')>();
@@ -48,6 +52,21 @@ function renderNotification(notification: NotificationRow, isUnseen = true) {
 }
 
 describe('NotificationDrawerRow', () => {
+    it('shows the received boop image alongside the message', () => {
+        renderNotification({
+            id: 'not_boop',
+            type: 'boop',
+            senderUserId: 'usr_pine',
+            senderDisplayName: 'Pine',
+            message: 'Pine Booped You! mistletoe'
+        });
+        const emoji = screen.getByRole('img', { name: 'Mistletoe' });
+        expect(emoji.getAttribute('src')).toBe(
+            'https://wiki-files.vrchat.com/Winter_Mistletoe.webp'
+        );
+        expect(screen.getByText('Pine Booped You!')).toBeTruthy();
+    });
+
     it('separates the announcement source, headline and body while preserving source navigation', () => {
         const notification: NotificationRow = {
             id: 'not_announcement',

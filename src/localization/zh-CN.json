@@ -2349,6 +2349,8 @@
                 }
             },
             "responses": {
+                "view_named_profile": "查看 {name} 的资料",
+                "reply_to_boop": "回戳",
                 "acknowledge_and_dismiss": "忽略",
                 "unsubscribe_announcements": "取消订阅"
             }

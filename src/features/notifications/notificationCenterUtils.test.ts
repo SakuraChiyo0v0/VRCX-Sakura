@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import type { TFunction } from 'i18next';
+import { describe, expect, it, vi } from 'vitest';
 
-import { shouldShowDeleteLog } from './notificationCenterUtils';
+import {
+    getResponseLabel,
+    shouldShowDeleteLog
+} from './notificationCenterUtils';
 
 describe('shouldShowDeleteLog', () => {
     it.each(['friendRequest', 'ignoredFriendRequest'])(
@@ -18,5 +22,20 @@ describe('shouldShowDeleteLog', () => {
 
     it('allows deleting other notification types', () => {
         expect(shouldShowDeleteLog({ id: 'not_1', type: 'invite' })).toBe(true);
+    });
+});
+
+describe('getResponseLabel', () => {
+    it('localizes profile and boop reply actions supplied by VRChat', () => {
+        const translate = vi.fn((key: string) => key);
+        const t = translate as unknown as TFunction;
+        getResponseLabel({ type: 'link', text: 'View Pine’s profile' }, t);
+        expect(translate).toHaveBeenLastCalledWith(
+            'view.notification.responses.view_named_profile',
+            { name: 'Pine' }
+        );
+        expect(
+            getResponseLabel({ type: 'reply', text: 'Reply to this boop!' }, t)
+        ).toBe('view.notification.responses.reply_to_boop');
     });
 });
