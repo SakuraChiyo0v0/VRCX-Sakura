@@ -476,6 +476,13 @@ defineCard('social', 'interaction', 'view.settings.social.interaction.header', [
         descriptionKey:
             'view.settings.social.interaction.auto_decline_friend_requests_description',
         prefKey: 'autoDeclineFriendRequests'
+    },
+    {
+        key: 'auto-decline-group-invites',
+        labelKey: 'view.settings.social.interaction.auto_decline_group_invites',
+        descriptionKey:
+            'view.settings.social.interaction.auto_decline_group_invites_description',
+        prefKey: 'autoDeclineGroupInvites'
     }
 ]);
 
@@ -631,6 +638,12 @@ defineCard(
             labelKey:
                 'view.settings.notifications.notifications.desktop_notifications.notification_sound',
             prefKey: 'desktopNotificationSound'
+        },
+        {
+            key: 'queue-ready-sound',
+            labelKey:
+                'view.settings.notifications.notifications.desktop_notifications.queue_ready_sound_follows_notification_sound',
+            prefKey: 'queueReadySoundFollowsNotificationSound'
         },
         {
             key: 'friend-icons',
