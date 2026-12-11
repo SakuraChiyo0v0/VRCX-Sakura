@@ -214,6 +214,7 @@ function ScreenshotDetailStage({
 export function ScreenshotDetailViewer({
     metadata,
     metadataError,
+    capturedAvatarName,
     imageUrl,
     placeholderUrl,
     isMetadataLoading,
@@ -244,6 +245,7 @@ export function ScreenshotDetailViewer({
 }: {
     metadata: NormalizedScreenshotMetadata | null;
     metadataError: string;
+    capturedAvatarName?: string;
     imageUrl: string;
     placeholderUrl: string;
     isMetadataLoading: boolean;
@@ -442,6 +444,7 @@ export function ScreenshotDetailViewer({
                         <ScreenshotMetadataDetailsCard
                             metadata={metadata}
                             metadataError={metadataError}
+                            capturedAvatarName={capturedAvatarName}
                         />
                     </aside>
                 ) : null}

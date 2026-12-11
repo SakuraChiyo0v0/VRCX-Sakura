@@ -79,11 +79,13 @@ function getFacetKey(facet: ScreenshotFacet) {
 export function ScreenshotAlbumGrid({
     sections,
     resetKey,
-    onOpen
+    onOpen,
+    emptyDescription
 }: {
     sections: readonly TileGridSection<ScreenshotFacet>[];
     resetKey: string;
     onOpen: (facet: ScreenshotFacet) => void;
+    emptyDescription?: string;
 }) {
     const { t } = useTranslation();
     const { viewportRef: tileGridViewportRef, ...tileGrid } =
@@ -100,9 +102,10 @@ export function ScreenshotAlbumGrid({
         return (
             <EmptyState
                 title={t('dialog.screenshot_metadata.empty_albums')}
-                description={t(
-                    'dialog.screenshot_metadata.empty_albums_description'
-                )}
+                description={
+                    emptyDescription ??
+                    t('dialog.screenshot_metadata.empty_albums_description')
+                }
             />
         );
     }

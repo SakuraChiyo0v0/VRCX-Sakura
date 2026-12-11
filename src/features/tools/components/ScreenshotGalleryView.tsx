@@ -8,6 +8,7 @@ import {
     RefreshCwIcon,
     StarIcon,
     Trash2Icon,
+    UserRoundIcon,
     UsersIcon,
     type LucideIcon
 } from 'lucide-react';
@@ -62,6 +63,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/shadcn/tooltip';
 import { ScreenshotPrintButton } from '../screenshot-share/ScreenshotPrintButton';
 import { ScreenshotShareMenu } from '../screenshot-share/ScreenshotShareMenu';
 import {
+    SCREENSHOT_AVATARS_FOLDER,
     SCREENSHOT_FAVORITES_FOLDER,
     SCREENSHOT_PEOPLE_FOLDER,
     SCREENSHOT_TIMELINE_FOLDER,
@@ -87,11 +89,14 @@ export type ScreenshotGalleryFavorites = {
     onForgetMissing: () => void;
 };
 
-export type ScreenshotAlbumKind = 'world' | 'person';
+export type ScreenshotAlbumKind = 'world' | 'person' | 'avatar';
 
 export type ScreenshotGalleryAlbums = {
     worlds: readonly ScreenshotFacet[];
     people: readonly TileGridSection<ScreenshotFacet>[];
+    avatars: readonly ScreenshotFacet[];
+    avatarsLoading: boolean;
+    avatarsError: boolean;
     onOpen: (kind: ScreenshotAlbumKind, facet: ScreenshotFacet) => void;
 };
 
@@ -653,12 +658,12 @@ export function ScreenshotGalleryView({
     });
     const isFavoritesFolder = selectedFolder === SCREENSHOT_FAVORITES_FOLDER;
     const isTimelineFolder = selectedFolder === SCREENSHOT_TIMELINE_FOLDER;
-    const albumKind: ScreenshotAlbumKind | null =
-        selectedFolder === SCREENSHOT_WORLDS_FOLDER
-            ? 'world'
-            : selectedFolder === SCREENSHOT_PEOPLE_FOLDER
-              ? 'person'
-              : null;
+    const albumKinds: Partial<Record<string, ScreenshotAlbumKind>> = {
+        [SCREENSHOT_WORLDS_FOLDER]: 'world',
+        [SCREENSHOT_PEOPLE_FOLDER]: 'person',
+        [SCREENSHOT_AVATARS_FOLDER]: 'avatar'
+    };
+    const albumKind = albumKinds[selectedFolder];
     const isLoadedImageList = isFavoritesFolder || isTimelineFolder;
     const timelineSectionOf = useTimelineSectionOf(
         i18n.resolvedLanguage || i18n.language
@@ -676,12 +681,21 @@ export function ScreenshotGalleryView({
         () => [{ key: 'worlds', label: '', items: albums.worlds }],
         [albums.worlds]
     );
-    const albumSections =
-        albumKind === 'world'
-            ? worldSections
-            : albumKind === 'person'
-              ? albums.people
-              : [];
+    const avatarSections = useMemo(
+        () => [{ key: 'avatars', label: '', items: albums.avatars }],
+        [albums.avatars]
+    );
+    const sectionsByKind = {
+        world: worldSections,
+        person: albums.people,
+        avatar: avatarSections
+    };
+    const albumSections = albumKind ? sectionsByKind[albumKind] : [];
+    const albumCountKeys = {
+        world: 'dialog.screenshot_metadata.world_album_count',
+        person: 'dialog.screenshot_metadata.people_album_count',
+        avatar: 'dialog.screenshot_metadata.avatar_album_count'
+    } as const;
     const albumCount = albumSections.reduce(
         (total, section) => total + section.items.length,
         0
@@ -718,6 +732,11 @@ export function ScreenshotGalleryView({
         activeFolderTitle = t('dialog.screenshot_metadata.people');
         activeFolderSubtitle = t(
             'dialog.screenshot_metadata.people_description'
+        );
+    } else if (albumKind === 'avatar') {
+        activeFolderTitle = t('dialog.screenshot_metadata.avatars');
+        activeFolderSubtitle = t(
+            'dialog.screenshot_metadata.avatars_description'
         );
     }
     useClearSelectionOnEscape(selection.hasSelection, selection.clearSelection);
@@ -818,6 +837,15 @@ export function ScreenshotGalleryView({
                                     onSelectFolder(SCREENSHOT_PEOPLE_FOLDER)
                                 }
                             />
+                            <VirtualFolderButton
+                                icon={UserRoundIcon}
+                                label={t('dialog.screenshot_metadata.avatars')}
+                                count={albums.avatars.length}
+                                selected={albumKind === 'avatar'}
+                                onSelect={() =>
+                                    onSelectFolder(SCREENSHOT_AVATARS_FOLDER)
+                                }
+                            />
                             <FolderTreeNode
                                 node={root}
                                 selectedFolder={selectedFolder}
@@ -857,12 +885,9 @@ export function ScreenshotGalleryView({
                     <div className="flex items-center gap-2">
                         <span className="text-muted-foreground text-xs tabular-nums">
                             {albumKind
-                                ? t(
-                                      albumKind === 'world'
-                                          ? 'dialog.screenshot_metadata.world_album_count'
-                                          : 'dialog.screenshot_metadata.people_album_count',
-                                      { count: albumCount }
-                                  )
+                                ? t(albumCountKeys[albumKind], {
+                                      count: albumCount
+                                  })
                                 : t('dialog.screenshot_metadata.image_count', {
                                       count: images.length
                                   })}
@@ -942,11 +967,22 @@ export function ScreenshotGalleryView({
                         )}
                     </div>
                 </div>
-                {albumKind ? (
+                {albumKind === 'avatar' && albums.avatarsLoading ? (
+                    <EmptyState title={t('common.loading')} loading />
+                ) : albumKind === 'avatar' && albums.avatarsError ? (
+                    <EmptyState title={t('common.error.failed_to_load_data')} />
+                ) : albumKind ? (
                     <ScreenshotAlbumGrid
                         sections={albumSections}
                         resetKey={albumKind}
                         onOpen={(facet) => albums.onOpen(albumKind, facet)}
+                        emptyDescription={
+                            albumKind === 'avatar'
+                                ? t(
+                                      'dialog.screenshot_metadata.empty_avatar_albums_description'
+                                  )
+                                : undefined
+                        }
                     />
                 ) : (
                     <>

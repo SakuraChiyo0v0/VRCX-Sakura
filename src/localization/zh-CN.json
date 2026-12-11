@@ -6642,6 +6642,11 @@
             "people_section_others": "路人",
             "world_album_count": "{count} 个世界",
             "people_album_count": "{count} 人",
+            "avatars": "模型",
+            "avatars_description": "按拍照时使用的模型归类",
+            "avatar_album_count": "{count} 个模型",
+            "capture_avatar": "拍照时使用的模型",
+            "empty_avatar_albums_description": "记录了拍照模型的截图会显示在这里。",
             "empty_albums": "还没有可归类的截图",
             "empty_albums_description": "VRCX-0 运行时拍下的截图会记下所在世界和同框的人。"
         },

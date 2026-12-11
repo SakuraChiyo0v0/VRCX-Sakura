@@ -222,6 +222,27 @@ pub async fn app__get_screenshot_worlds(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__get_screenshot_avatars(
+    state: State<'_, AppState>,
+    limit: i64,
+) -> Result<Vec<ScreenshotFacet>, AppError> {
+    require_host_capability(HostCapability::ScreenshotCache)?;
+    let screenshots = state.runtime_host().screenshots().clone();
+    let local_data = state.runtime_host().local_data().clone();
+    run_blocking("screenshot avatars", move || {
+        let mut avatars = screenshots.avatars(limit)?;
+        let mut names =
+            local_data.cached_avatar_names(avatars.iter().map(|avatar| avatar.id.as_str()));
+        for avatar in &mut avatars {
+            avatar.name = names.remove(&avatar.id).unwrap_or_default();
+        }
+        Ok::<_, AppError>(avatars)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__get_screenshots_by_file_names(
     state: State<'_, AppState>,
     file_names: Vec<String>,

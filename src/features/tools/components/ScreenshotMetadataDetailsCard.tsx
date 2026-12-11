@@ -1,9 +1,10 @@
-import { UserIcon } from 'lucide-react';
+import { UserIcon, UserRoundIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Location } from '@/components/Location';
 import { formatScreenshotDateTime } from '@/lib/dateTime';
-import { openUserDialog } from '@/services/dialogService';
+import { openAvatarDialog, openUserDialog } from '@/services/dialogService';
+import { isAvatarId } from '@/shared/constants/vrchatIds';
 import { Badge } from '@/ui/shadcn/badge';
 import { Button } from '@/ui/shadcn/button';
 
@@ -13,13 +14,17 @@ import { EmptyState, MetadataAuthorLink } from './ScreenshotMetadataParts';
 
 export function ScreenshotMetadataDetailsCard({
     metadata,
-    metadataError
+    metadataError,
+    capturedAvatarName
 }: {
     metadata: NormalizedScreenshotMetadata | null;
     metadataError: string;
+    capturedAvatarName?: string;
 }) {
     const { i18n, t } = useTranslation();
     const dateLocale = i18n.resolvedLanguage || i18n.language;
+    const avatarId = metadata?.author.avatarId?.trim().toLowerCase() ?? '';
+    const canOpenAvatar = isAvatarId(avatarId);
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
@@ -49,12 +54,28 @@ export function ScreenshotMetadataDetailsCard({
                             </div>
                         )}
                         <MetadataAuthorLink author={metadata.author} />
-                        {metadata.author.avatarId ? (
-                            <div className="text-muted-foreground text-xs">
-                                {t('dialog.avatar.info.id')}{' '}
-                                <code className="break-all select-all">
-                                    {metadata.author.avatarId}
-                                </code>
+                        {canOpenAvatar ? (
+                            <div className="flex flex-col items-start gap-1">
+                                <div className="text-muted-foreground text-xs">
+                                    {t(
+                                        'dialog.screenshot_metadata.capture_avatar'
+                                    )}
+                                </div>
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="xs"
+                                    title={avatarId}
+                                    className="max-w-full justify-start"
+                                    onClick={() =>
+                                        openAvatarDialog({ avatarId })
+                                    }
+                                >
+                                    <UserRoundIcon data-icon="inline-start" />
+                                    <span className="truncate">
+                                        {capturedAvatarName || avatarId}
+                                    </span>
+                                </Button>
                             </div>
                         ) : null}
                     </section>

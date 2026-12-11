@@ -6423,6 +6423,11 @@
             "people_section_others": "그 외",
             "world_album_count": "월드 {count}개",
             "people_album_count": "{count}명",
+            "avatars": "아바타",
+            "avatars_description": "촬영할 때 사용한 아바타별로 스크린샷을 분류합니다",
+            "avatar_album_count": "아바타 {count}개",
+            "capture_avatar": "촬영 당시 아바타",
+            "empty_avatar_albums_description": "촬영 당시 아바타가 기록된 스크린샷이 여기에 표시됩니다.",
             "empty_albums": "아직 분류할 스크린샷이 없습니다",
             "empty_albums_description": "VRCX-0 실행 중에 찍은 스크린샷에는 월드와 함께 있던 사람이 기록됩니다."
         },

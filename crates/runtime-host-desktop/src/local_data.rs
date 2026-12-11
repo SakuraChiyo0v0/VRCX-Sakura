@@ -137,6 +137,28 @@ impl LocalDataRuntime {
             .map(|avatar| avatar.map(|value| RawJson::from(value.as_ref().clone())))
     }
 
+    pub fn cached_avatar_names<'a>(
+        &self,
+        avatar_ids: impl IntoIterator<Item = &'a str>,
+    ) -> HashMap<String, String> {
+        let auth_scope = self.auth_scope.snapshot();
+        let endpoint = if auth_scope.endpoint.is_empty() {
+            VRCHAT_API_DEFAULT_ENDPOINT
+        } else {
+            auth_scope.endpoint.as_str()
+        };
+        avatar_ids
+            .into_iter()
+            .filter_map(|id| {
+                let summary = self
+                    .avatar_cache
+                    .get_summary(&auth_scope.current_user_id, endpoint, id)
+                    .ok()??;
+                Some((id.to_owned(), summary.name))
+            })
+            .collect()
+    }
+
     pub async fn avatar_resolve_summaries(
         &self,
         avatar_ids: Vec<String>,

@@ -6481,6 +6481,11 @@
             "people_section_others": "その他の人",
             "world_album_count": "{count} ワールド",
             "people_album_count": "{count} 人",
+            "avatars": "アバター",
+            "avatars_description": "撮影時に使用したアバターごとのスクリーンショット",
+            "avatar_album_count": "{count} 件のアバター",
+            "capture_avatar": "撮影時のアバター",
+            "empty_avatar_albums_description": "撮影時のアバターが記録されたスクリーンショットがここに表示されます。",
             "empty_albums": "まとめられるスクリーンショットはまだありません",
             "empty_albums_description": "VRCX-0 の起動中に撮ったスクリーンショットには、ワールドと一緒にいた人が記録されます。"
         },

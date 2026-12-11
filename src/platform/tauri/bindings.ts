@@ -2555,6 +2555,10 @@ export const commands = {
             filter,
             limit
         }),
+    appGetScreenshotAvatars: (limit: number) =>
+        __TAURI_INVOKE<ScreenshotFacet[]>('app__get_screenshot_avatars', {
+            limit
+        }),
     appGetScreenshotsByFileNames: (fileNames: string[]) =>
         __TAURI_INVOKE<ScreenshotLibraryImage[]>(
             'app__get_screenshots_by_file_names',

@@ -890,6 +890,58 @@ fn screenshot_avatar_search_matches_only_the_photographers_model() {
 }
 
 #[test]
+fn screenshot_avatar_albums_use_the_photographer_and_latest_cover() {
+    let (_dir, cache, root) = filter_fixture("avatar-albums");
+    let avatar = "avtr_12345678-1234-1234-1234-1234567890ab";
+    let other_root = format!("{root}-other");
+    let world = ("wrld_pier", "Night Pier");
+    let entry = |root: &str, name: &str, time, author_avatar: Option<&str>| {
+        let mut entry = shot(root, name, time, world, &[]);
+        entry.metadata_json = Some(
+            serde_json::json!({
+                "author": {"id": "usr_me", "avatarId": author_avatar},
+                "players": [{"id": "usr_other", "avatarId": avatar}]
+            })
+            .to_string(),
+        );
+        entry
+    };
+    let earlier = entry(&root, "early.png", 5_000, Some(avatar));
+    let latest = entry(&root, "latest.png", 6_000, Some(&avatar.to_uppercase()));
+    let unknown = entry(&root, "old.png", 7_000, None);
+    let invalid = entry(&root, "invalid.png", 8_000, Some("avtr_invalid"));
+    let cover_path = latest.path.clone();
+    store_entries(&cache, &root, &[earlier, latest, unknown, invalid]).unwrap();
+    store_entries(
+        &cache,
+        &other_root,
+        &[entry(
+            &other_root,
+            "different-root.png",
+            9_000,
+            Some(avatar),
+        )],
+    )
+    .unwrap();
+
+    let models = cache.screenshot_avatars_for_root(&root, 10).unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, avatar);
+    assert_eq!(models[0].count, 2);
+    assert_eq!(models[0].last_captured_at_ms, 6_000);
+    assert_eq!(models[0].cover_path, cover_path);
+
+    let filter = ScreenshotFilter {
+        text: models[0].id.clone(),
+        ..ScreenshotFilter::default()
+    };
+    let result = cache
+        .query_screenshots_for_root(&root, &filter, None)
+        .unwrap();
+    assert_eq!(names(&result), ["latest.png", "early.png"]);
+}
+
+#[test]
 fn facets_rank_people_without_the_photographer_and_worlds_by_count() {
     let (_dir, cache, root) = filter_fixture("filter-facets");
     let people = cache

@@ -333,6 +333,12 @@ impl DesktopScreenshotRuntime {
             .screenshot_worlds_for_root(&self.photos_root, filter, limit)?)
     }
 
+    pub fn avatars(&self, limit: i64) -> Result<Vec<ScreenshotFacet>> {
+        Ok(self
+            .cache
+            .screenshot_avatars_for_root(&self.photos_root, limit)?)
+    }
+
     pub fn months(
         &self,
         filter: &ScreenshotFilter,

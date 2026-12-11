@@ -36,13 +36,13 @@ This page describes the current source. See the [release notes](https://github.c
 
 ## What Sakura adds
 
-| Feature                                                   | What it does                                                                                                                                                                      |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **PostgreSQL sync**                                       | Sync friend activity, instance logs, and player join and leave records between devices. The app continues writing locally and uploads queued changes when the connection returns. |
-| **PostgreSQL backup and restore**                         | Back up local data to PostgreSQL, or preview and restore a cloud backup on another device.                                                                                        |
-| **Speech transcription, translation, and text-to-speech** | Transcribe a microphone in real time, send the original text or translation to VRChat Chatbox, and read text aloud with system voices.                                            |
-| **Emoji and thumbnail cache**                             | Reuse downloaded default emoji, avatars, and world covers from disk. The cached thumbnail stays visible until the updated image loads.                                            |
-| **Avatar IDs in screenshots**                             | When Sakura can identify your current avatar at capture time, its ID appears in the screenshot details.                                                                           |
+| Feature                                                   | What it does                                                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **PostgreSQL sync**                                       | Sync friend activity, instance logs, and player join and leave records between devices. The app continues writing locally and uploads queued changes when the connection returns.                 |
+| **PostgreSQL backup and restore**                         | Back up local data to PostgreSQL, or preview and restore a cloud backup on another device.                                                                                                        |
+| **Speech transcription, translation, and text-to-speech** | Transcribe a microphone in real time, send the original text or translation to VRChat Chatbox, and read text aloud with system voices.                                                            |
+| **Emoji and thumbnail cache**                             | Reuse downloaded default emoji, avatars, and world covers from disk. The cached thumbnail stays visible until the updated image loads.                                                            |
+| **Avatar IDs in screenshots**                             | With Screenshot Helper enabled, Sakura records the avatar when it can identify it at capture time. Open the avatar from screenshot details, or browse photos under Tools → Screenshots → Avatars. |
 
 ## Download and updates
 

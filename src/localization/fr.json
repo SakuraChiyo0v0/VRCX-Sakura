@@ -5723,6 +5723,11 @@
             "upload": "Téléverser l'image"
         },
         "screenshot_metadata": {
+            "avatars": "Avatars",
+            "avatars_description": "Captures regroupées par avatar porté lors de la prise",
+            "avatar_album_count": "{count} avatars",
+            "capture_avatar": "Avatar lors de la capture",
+            "empty_avatar_albums_description": "Les captures dont l’avatar a été enregistré apparaissent ici.",
             "header": "Métadonnées de la capture d'écran",
             "drag": "Glissez-déposez une capture d'écran ici",
             "browse": "Parcourir",

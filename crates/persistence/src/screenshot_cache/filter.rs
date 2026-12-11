@@ -13,6 +13,9 @@ const IMAGE_COLUMNS: &str = "f.path, f.folder_path, f.file_name, f.size_bytes, f
     f.created_at, f.width, f.height, f.world_id, f.world_name, f.captured_at, f.error,
     f.metadata_json, f.captured_at_ms";
 const PLAYER_ID: &str = "json_extract(p.value, '$.id')";
+const PHOTO_AVATAR_ID: &str = "lower(CASE WHEN json_valid(f.metadata_json)
+    THEN json_extract(f.metadata_json, '$.author.avatarId') END)";
+const IS_AVATAR_ID: &str = "vrcx_is_avatar_id";
 const UNICODE_LOWER: &str = "vrcx_lower";
 
 pub(super) fn register_functions(conn: &Connection) -> Result<()> {
@@ -26,7 +29,19 @@ pub(super) fn register_functions(conn: &Connection) -> Result<()> {
                 .map(|value| value.to_lowercase()))
         },
     )
-    .map_err(|error| Error::sqlite_with_context("register screenshot search functions", error))
+    .map_err(|error| Error::sqlite_with_context("register screenshot search functions", error))?;
+    conn.create_scalar_function(
+        IS_AVATAR_ID,
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            Ok(ctx
+                .get_raw(0)
+                .as_str()
+                .is_ok_and(vrcx_0_core::vrchat_ids::is_avatar_id))
+        },
+    )
+    .map_err(|error| Error::sqlite_with_context("register screenshot avatar validator", error))
 }
 
 struct Clause {
@@ -80,12 +95,9 @@ fn filter_clause(root_path: &str, filter: &ScreenshotFilter, include_people: boo
         clause.push(&condition, people.into_iter().map(Value::Text));
     }
     let text = filter.text.trim();
-    if vrcx_0_core::vrchat_ids::is_avatar_id(text) {
-        clause.push(
-            "lower(CASE WHEN json_valid(f.metadata_json)
-                THEN json_extract(f.metadata_json, '$.author.avatarId') END) = ?",
-            [Value::Text(text.to_ascii_lowercase())],
-        );
+    let avatar_id = text.to_ascii_lowercase();
+    if vrcx_0_core::vrchat_ids::is_avatar_id(&avatar_id) {
+        clause.push(&format!("{PHOTO_AVATAR_ID} = ?"), [Value::Text(avatar_id)]);
     } else if !text.is_empty() {
         let needle = Value::Text(text.to_lowercase());
         let exact = Value::Text(text.into());
@@ -226,6 +238,33 @@ impl MetadataCacheDb {
                 clause.sql
             ),
             clause.params,
+            limit,
+        )
+    }
+
+    pub fn screenshot_avatars_for_root(
+        &self,
+        root_path: &str,
+        limit: i64,
+    ) -> Result<Vec<ScreenshotFacet>> {
+        self.facets(
+            &format!(
+                "WITH shots AS (
+                     SELECT {PHOTO_AVATAR_ID} AS avatar_id, f.captured_at_ms, f.path
+                     FROM screenshot_files f WHERE f.scan_root = ?
+                 ), ranked AS (
+                     SELECT avatar_id, captured_at_ms, path,
+                         COUNT(*) OVER (PARTITION BY avatar_id) AS count,
+                         ROW_NUMBER() OVER (
+                             PARTITION BY avatar_id ORDER BY captured_at_ms DESC, path DESC
+                         ) AS rank
+                     FROM shots WHERE {IS_AVATAR_ID}(avatar_id)
+                 )
+                 SELECT avatar_id, '', count, captured_at_ms, path
+                 FROM ranked WHERE rank = 1
+                 ORDER BY count DESC, captured_at_ms DESC, avatar_id LIMIT ?"
+            ),
+            vec![Value::Text(root_path.into())],
             limit,
         )
     }

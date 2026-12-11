@@ -6501,6 +6501,11 @@
             "people_section_others": "Ostatní",
             "world_album_count": "Světů: {count}",
             "people_album_count": "Lidí: {count}",
+            "avatars": "Avataři",
+            "avatars_description": "Snímky seskupené podle avatara použitého při pořízení",
+            "avatar_album_count": "{count} av.",
+            "capture_avatar": "Avatar při pořízení",
+            "empty_avatar_albums_description": "Zde se zobrazí snímky se zaznamenaným avatarem.",
             "empty_albums": "Zatím není co seskupit",
             "empty_albums_description": "Snímky pořízené se spuštěným VRCX-0 zaznamenávají svět a lidi kolem."
         },

@@ -6466,6 +6466,11 @@
             "people_section_others": "Outros",
             "world_album_count": "{count} mundos",
             "people_album_count": "{count} pessoas",
+            "avatars": "Avatares",
+            "avatars_description": "Capturas agrupadas pelo avatar usado na hora da foto",
+            "avatar_album_count": "{count} avatares",
+            "capture_avatar": "Avatar no momento da captura",
+            "empty_avatar_albums_description": "Capturas com um avatar registrado aparecem aqui.",
             "empty_albums": "Ainda não há nada para agrupar",
             "empty_albums_description": "Capturas tiradas com o VRCX-0 aberto registram o mundo e quem estava junto."
         },

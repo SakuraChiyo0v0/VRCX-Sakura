@@ -284,12 +284,14 @@ export const SCREENSHOT_FAVORITES_FOLDER = '::favorites';
 export const SCREENSHOT_TIMELINE_FOLDER = '::timeline';
 export const SCREENSHOT_WORLDS_FOLDER = '::worlds';
 export const SCREENSHOT_PEOPLE_FOLDER = '::people';
+export const SCREENSHOT_AVATARS_FOLDER = '::avatars';
 
 const SCREENSHOT_VIRTUAL_FOLDERS: ReadonlySet<string> = new Set([
     SCREENSHOT_FAVORITES_FOLDER,
     SCREENSHOT_TIMELINE_FOLDER,
     SCREENSHOT_WORLDS_FOLDER,
-    SCREENSHOT_PEOPLE_FOLDER
+    SCREENSHOT_PEOPLE_FOLDER,
+    SCREENSHOT_AVATARS_FOLDER
 ]);
 
 export function isScreenshotVirtualFolder(folder: string) {

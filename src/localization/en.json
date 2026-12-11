@@ -6657,6 +6657,11 @@
             "people_section_others": "Others",
             "world_album_count": "{count} worlds",
             "people_album_count": "{count} people",
+            "avatars": "Avatars",
+            "avatars_description": "Screenshots grouped by the avatar worn by the photographer",
+            "avatar_album_count": "{count} avatars",
+            "capture_avatar": "Avatar at capture",
+            "empty_avatar_albums_description": "Screenshots with a recorded avatar will appear here.",
             "empty_albums": "Nothing to group yet",
             "empty_albums_description": "Screenshots taken while VRCX-0 is running record the world and who was there."
         },

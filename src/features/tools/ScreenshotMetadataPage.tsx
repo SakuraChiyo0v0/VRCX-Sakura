@@ -188,10 +188,14 @@ export function ScreenshotMetadataPage() {
         setFavorite
     } = useScreenshotFavorites(Boolean(screenshotCacheStatus?.available));
     const lastScanAt = scanStatus?.lastScanAt;
-    const { peopleFacets, worldFacets } = useScreenshotSearchFacets(
+    const { peopleFacets, worldFacets, avatars } = useScreenshotSearchFacets(
         Boolean(screenshotCacheStatus?.available),
         lastScanAt
     );
+    const capturedAvatarId = metadata?.author.avatarId?.trim().toLowerCase();
+    const capturedAvatarName = avatars.data?.find(
+        (facet) => facet.id === capturedAvatarId
+    )?.name;
     const peopleSections = useScreenshotPeopleSections(
         peopleFacets,
         selectedGalleryFolder === SCREENSHOT_PEOPLE_FOLDER
@@ -801,10 +805,11 @@ export function ScreenshotMetadataPage() {
         const scope: ScreenshotSearchScope = {
             ...EMPTY_SCREENSHOT_SEARCH,
             people: kind === 'person' ? [facet.id] : [],
-            worlds: kind === 'world' ? [facet.id] : []
+            worlds: kind === 'world' ? [facet.id] : [],
+            text: kind === 'avatar' ? facet.id : ''
         };
         setSearchScope(scope);
-        setSearchDraft('');
+        setSearchDraft(scope.text);
         void runSearch(scope);
     }
 
@@ -1010,6 +1015,9 @@ export function ScreenshotMetadataPage() {
                     albums={{
                         worlds: worldFacets,
                         people: peopleSections,
+                        avatars: avatars.data ?? [],
+                        avatarsLoading: avatars.isLoading,
+                        avatarsError: avatars.isError,
                         onOpen: openScreenshotAlbum
                     }}
                 />
@@ -1017,6 +1025,7 @@ export function ScreenshotMetadataPage() {
                 <ScreenshotDetailViewer
                     metadata={metadata}
                     metadataError={metadataError}
+                    capturedAvatarName={capturedAvatarName}
                     imageUrl={imageUrl}
                     placeholderUrl={
                         imageUrl

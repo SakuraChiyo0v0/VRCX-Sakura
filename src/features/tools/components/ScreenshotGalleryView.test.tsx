@@ -97,6 +97,7 @@ import type {
 } from '@/platform/tauri/bindings';
 
 import {
+    SCREENSHOT_AVATARS_FOLDER,
     SCREENSHOT_FAVORITES_FOLDER,
     SCREENSHOT_PEOPLE_FOLDER,
     SCREENSHOT_TIMELINE_FOLDER,
@@ -120,6 +121,9 @@ const noFavorites: ScreenshotGalleryFavorites = {
 const noAlbums: ScreenshotGalleryAlbums = {
     worlds: [],
     people: [],
+    avatars: [],
+    avatarsLoading: false,
+    avatarsError: false,
     onOpen: () => undefined
 };
 
@@ -173,7 +177,7 @@ describe('ScreenshotGalleryView folder tree', () => {
         );
 
         await waitFor(() => {
-            expect(container.querySelectorAll('nav button')).toHaveLength(7);
+            expect(container.querySelectorAll('nav button')).toHaveLength(8);
         });
         const selectedFolder = screen.getByRole('button', {
             name: '2026-07'
@@ -611,7 +615,7 @@ describe('ScreenshotGalleryView timeline and albums', () => {
             />
         );
 
-        for (const name of ['timeline', 'worlds', 'people']) {
+        for (const name of ['timeline', 'worlds', 'people', 'avatars']) {
             fireEvent.click(
                 screen.getByRole('button', {
                     name: new RegExp(`dialog\\.screenshot_metadata\\.${name}`)
@@ -622,7 +626,8 @@ describe('ScreenshotGalleryView timeline and albums', () => {
         expect(onSelectFolder.mock.calls).toEqual([
             [SCREENSHOT_TIMELINE_FOLDER],
             [SCREENSHOT_WORLDS_FOLDER],
-            [SCREENSHOT_PEOPLE_FOLDER]
+            [SCREENSHOT_PEOPLE_FOLDER],
+            [SCREENSHOT_AVATARS_FOLDER]
         ]);
     });
 
@@ -672,6 +677,31 @@ describe('ScreenshotGalleryView timeline and albums', () => {
         fireEvent.click(screen.getByRole('button', { name: /Night Pier/ }));
 
         expect(onOpen).toHaveBeenCalledWith('world', world);
+    });
+
+    it('opens the photos taken with an avatar from its album', () => {
+        const avatar: ScreenshotFacet = {
+            id: 'avtr_12345678-1234-1234-1234-1234567890ab',
+            name: 'Sakura Avatar',
+            count: 2,
+            lastCapturedAtMs: 1,
+            coverPath: 'C:/VRChat/a.png'
+        };
+        const onOpen = vi.fn();
+        render(
+            <GalleryHarness
+                images={[]}
+                selectedFolder={SCREENSHOT_AVATARS_FOLDER}
+                onDeleteSelection={() => undefined}
+                albums={{ ...noAlbums, avatars: [avatar], onOpen }}
+            />
+        );
+
+        expect(
+            screen.getByText('dialog.screenshot_metadata.avatar_album_count:1')
+        ).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: /Sakura Avatar/ }));
+        expect(onOpen).toHaveBeenCalledWith('avatar', avatar);
     });
 
     it('explains an empty people view', () => {

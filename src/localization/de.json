@@ -6461,6 +6461,11 @@
             "people_section_others": "Andere",
             "world_album_count": "{count} Welten",
             "people_album_count": "{count} Personen",
+            "avatars": "Avatare",
+            "avatars_description": "Screenshots nach dem bei der Aufnahme getragenen Avatar gruppiert",
+            "avatar_album_count": "{count} Avatare",
+            "capture_avatar": "Avatar bei der Aufnahme",
+            "empty_avatar_albums_description": "Screenshots mit aufgezeichnetem Avatar werden hier angezeigt.",
             "empty_albums": "Noch nichts zum Sortieren",
             "empty_albums_description": "Screenshots, die bei laufendem VRCX-0 entstehen, speichern die Welt und wer dabei war."
         },

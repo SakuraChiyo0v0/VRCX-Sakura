@@ -6496,6 +6496,11 @@
             "people_section_others": "Остальные",
             "world_album_count": "Миров: {count}",
             "people_album_count": "Людей: {count}",
+            "avatars": "Аватары",
+            "avatars_description": "Снимки сгруппированы по аватару, использованному при съёмке",
+            "avatar_album_count": "{count} ават.",
+            "capture_avatar": "Аватар в момент съёмки",
+            "empty_avatar_albums_description": "Здесь появятся снимки с записанным аватаром.",
             "empty_albums": "Пока нечего группировать",
             "empty_albums_description": "Скриншоты, сделанные при запущенном VRCX-0, сохраняют мир и тех, кто был рядом."
         },

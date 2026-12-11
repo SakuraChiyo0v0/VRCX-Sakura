@@ -1,6 +1,8 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { commands, type ScreenshotFacet } from '@/platform/tauri/bindings';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 import {
     EMPTY_SCREENSHOT_SEARCH,
@@ -38,5 +40,15 @@ export function useScreenshotSearchFacets(
         };
     }, [enabled, refreshKey]);
 
-    return { peopleFacets, worldFacets };
+    const currentUserId = useRuntimeStore((state) => state.auth.currentUserId);
+    const avatars = useQuery({
+        queryKey: ['screenshot-avatars', currentUserId, refreshKey],
+        queryFn: () => commands.appGetScreenshotAvatars(FACET_LIMIT),
+        enabled,
+        staleTime: 60_000,
+        retry: false,
+        refetchOnWindowFocus: false
+    });
+
+    return { peopleFacets, worldFacets, avatars };
 }
