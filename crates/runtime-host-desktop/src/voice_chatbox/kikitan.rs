@@ -17,8 +17,8 @@ use tokio_tungstenite::{client_async_tls, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
 use super::{
-    audio, VoiceChatbox, VoiceContext, VoiceIssue, VoiceLanguage, VoiceListeningMode, VoicePhase,
-    VoicePreview, VoiceSettings, TARGET_LANGUAGES,
+    audio, translation, VoiceChatbox, VoiceContext, VoiceIssue, VoiceLanguage, VoiceListeningMode,
+    VoicePhase, VoicePreview, VoiceSettings, VoiceTranslationProvider, TARGET_LANGUAGES,
 };
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(12);
@@ -309,7 +309,7 @@ pub(super) async fn listen(
     let (output, mut outgoing) =
         async_mpsc::channel::<(VoicePreview, VoiceContext, Instant)>(CAPTION_QUEUE_CAPACITY);
     let client = match mode {
-        VoiceListeningMode::Translation => Some(runtime.google_client()?),
+        VoiceListeningMode::Translation => Some(runtime.translation_client()?),
         VoiceListeningMode::Transcription => None,
     };
     let process = async {
@@ -318,12 +318,28 @@ pub(super) async fn listen(
                 return Ok(());
             };
             let translation = if let Some(ref client) = client {
+                let Some((provider, credentials)) = runtime.translation_provider(id) else {
+                    return Ok(());
+                };
                 if !runtime.set_phase(id, VoicePhase::Translating) {
                     return Ok(());
                 }
-                google_translate(client, &preview.transcript, &utterance.target_language)
-                    .await
-                    .map(Some)
+                match provider {
+                    VoiceTranslationProvider::Google => {
+                        google_translate(client, &preview.transcript, &utterance.target_language)
+                            .await
+                    }
+                    VoiceTranslationProvider::Baidu => {
+                        translation::baidu_translate(
+                            client,
+                            &preview.transcript,
+                            &utterance.target_language,
+                            credentials.as_deref(),
+                        )
+                        .await
+                    }
+                }
+                .map(Some)
             } else {
                 Ok(None)
             };

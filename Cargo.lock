@@ -10337,6 +10337,7 @@ dependencies = [
  "cpal",
  "fs4",
  "futures-util",
+ "md-5",
  "reqwest",
  "rusqlite",
  "serde",

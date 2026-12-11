@@ -76,9 +76,9 @@ PostgreSQL is optional. Sakura uses local SQLite by default. Sync combines refre
 
 ### Speech and translation
 
-Open **Tools → Voice & translation** and choose transcription, translation, or text-to-speech. Start listening to see the transcript. With automatic sending enabled, Sakura sends the original text or translation to VRChat Chatbox at the end of each phrase.
+Open **Tools → Voice & translation** and choose transcription, translation, or text-to-speech. After you select **Start listening**, speech recognition and Chatbox delivery continue when you switch pages. Return to the voice tool and select **Pause listening** to stop. Enable OSC in VRChat to use Chatbox delivery.
 
-While listening, Sakura sends microphone audio to Bing for recognition. Translation mode sends the resulting text to Google Translate. Enable OSC in VRChat before sending to Chatbox.
+In translation mode, choose **Google Translate** or **Baidu Translate** beside the listening button. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition, and the resulting text goes to the selected translation provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
 
 ## Build from source
 

@@ -149,8 +149,14 @@ export const commands = {
         __TAURI_INVOKE<VoiceSnapshot>('app__voice_chatbox_snapshot'),
     appVoiceChatboxDevices: () =>
         __TAURI_INVOKE<VoiceDevice[]>('app__voice_chatbox_devices'),
-    appVoiceChatboxSave: (settings: VoiceSettings) =>
-        __TAURI_INVOKE<null>('app__voice_chatbox_save', { settings }),
+    appVoiceChatboxSave: (
+        settings: VoiceSettings,
+        baiduCredentials: VoiceBaiduCredentials | null
+    ) =>
+        __TAURI_INVOKE<null>('app__voice_chatbox_save', {
+            settings,
+            baiduCredentials
+        }),
     appVoiceChatboxStart: (mode: VoiceListeningMode) =>
         __TAURI_INVOKE<null>('app__voice_chatbox_start', { mode }),
     appVoiceChatboxStop: () => __TAURI_INVOKE<void>('app__voice_chatbox_stop'),
@@ -8573,6 +8579,11 @@ export type UserTableContextOutput = {
 
 export type JsonValue = unknown;
 
+export type VoiceBaiduCredentials = {
+    appId: string;
+    secret: string;
+};
+
 export type VoiceDevice = {
     id: string;
     name: string;
@@ -8597,7 +8608,9 @@ export type VoiceIssue =
     | 'context_changed'
     | 'chatbox_isolated'
     | 'chatbox_unavailable'
-    | 'translation_failed';
+    | 'translation_failed'
+    | 'baidu_credentials_required'
+    | 'invalid_baidu_credentials';
 
 export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
 
@@ -8617,17 +8630,22 @@ export type VoiceSettings = {
     deviceId?: string | null;
     sourceLanguage?: VoiceLanguage;
     targetLanguage?: string;
+    translationProvider?: VoiceTranslationProvider;
 };
 
 export type VoiceSnapshot = {
     supported: boolean;
     listening: boolean;
+    mode: VoiceListeningMode | null;
     phase: VoicePhase;
     settings: VoiceSettings;
+    baiduConfigured: boolean;
     issue: VoiceIssue | null;
     preview: VoicePreview | null;
     partial: string | null;
 };
+
+export type VoiceTranslationProvider = 'google' | 'baidu';
 
 export type VrOverlayRuntimeSnapshot = {
     enabled: boolean;

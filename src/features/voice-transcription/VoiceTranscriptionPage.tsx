@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MicIcon, PauseIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PageBody, PageScaffold } from '@/components/layout/PageScaffold';
@@ -8,6 +8,7 @@ import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
 import { getLanguageName, languageCodes } from '@/localization/index';
 import {
     commands,
+    type VoiceBaiduCredentials,
     type VoiceLanguage,
     type VoiceSettings
 } from '@/platform/tauri/bindings';
@@ -18,12 +19,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 import { VoiceDeviceField } from './VoiceDeviceField';
 import { VoiceSelect } from './VoiceSelect';
+import { VoiceTranslationField } from './VoiceTranslationField';
 import { VoiceTtsPanel } from './VoiceTtsPanel';
 
 const scope = 'view.tools.chatbox.voice';
 const modes = ['translate', 'transcribe', 'tts'] as const;
 const sourceLanguages = ['chinese', 'japanese', 'english'] as const;
 type Mode = (typeof modes)[number];
+type ListeningTab = Exclude<Mode, 'tts'>;
+
+function listeningMode(tab: ListeningTab) {
+    return tab === 'translate' ? 'translation' : 'transcription';
+}
 
 const issueLabels: Record<string, string> = {
     unsupported: scope + '.issue.unsupported',
@@ -39,6 +46,8 @@ const issueLabels: Record<string, string> = {
     chatbox_isolated: 'voice_tool.chatbox_isolated',
     chatbox_unavailable: 'voice_tool.chatbox_send_failed',
     translation_failed: 'voice_tool.translation_failed',
+    baidu_credentials_required: 'voice_tool.baidu_credentials_required',
+    invalid_baidu_credentials: 'voice_tool.invalid_baidu_credentials',
     rate_limited: 'voice_tool.streaming_failed',
     timeout: 'voice_tool.streaming_failed',
     network_unavailable: 'voice_tool.streaming_failed',
@@ -48,7 +57,9 @@ const issueLabels: Record<string, string> = {
 };
 
 function voiceErrorLabel(error: unknown) {
-    const code = typeof error === 'string' ? error : null;
+    const message = error instanceof Error ? error.message : error;
+    const code =
+        typeof message === 'string' ? message.split(': ').at(-1) : null;
     return (code && issueLabels[code]) || scope + '.issue.request_failed';
 }
 
@@ -56,9 +67,10 @@ export function VoiceTranscriptionPage() {
     const { t } = useTranslation();
     const id = useId();
     const label = (key: string) => t('voice_tool.' + key);
-    const [mode, setMode] = useState<Mode>('translate');
+    const [selectedMode, setSelectedMode] = useState<Mode | null>(null);
     const [showResult, setShowResult] = useState(true);
-    const ownsListener = useRef(false);
+    const [savingBaidu, setSavingBaidu] = useState(false);
+    const [baiduError, setBaiduError] = useState<unknown>(null);
 
     const state = useQuery({
         queryKey: ['voice-chatbox', 'snapshot'],
@@ -68,28 +80,22 @@ export function VoiceTranscriptionPage() {
         refetchInterval: (query) => (query.state.data?.listening ? 250 : false)
     });
     const snapshot = state.data;
+    const mode =
+        selectedMode ??
+        (snapshot?.mode === 'transcription' ? 'transcribe' : 'translate');
     const listening = snapshot?.listening ?? false;
     const translating = mode === 'translate';
+    const provider = snapshot?.settings.translationProvider ?? 'google';
     const preview = showResult ? snapshot?.preview : null;
     const partial = showResult ? snapshot?.partial : null;
 
     const listeningAction = useMutation({
-        mutationFn: async (next: Mode | null) => {
-            if (next === null || next === 'tts') {
+        mutationFn: async (next: ListeningTab | null) => {
+            if (next === null) {
                 await commands.appVoiceChatboxStop();
-                ownsListener.current = false;
             } else {
-                const wasListening = ownsListener.current;
-                ownsListener.current = true;
-                try {
-                    await commands.appVoiceChatboxStart(
-                        next === 'translate' ? 'translation' : 'transcription'
-                    );
-                    setShowResult(true);
-                } catch (error) {
-                    ownsListener.current = wasListening;
-                    throw error;
-                }
+                await commands.appVoiceChatboxStart(listeningMode(next));
+                setShowResult(true);
             }
             await state.refetch();
         }
@@ -97,33 +103,51 @@ export function VoiceTranscriptionPage() {
 
     const saveAction = useMutation({
         mutationFn: async (settings: VoiceSettings) => {
-            await commands.appVoiceChatboxSave(settings);
+            await commands.appVoiceChatboxSave(settings, null);
             await state.refetch();
         }
     });
 
-    useEffect(
-        () => () => {
-            if (ownsListener.current) {
-                ownsListener.current = false;
-                void commands.appVoiceChatboxStop().catch(() => {});
-            }
-        },
-        []
-    );
-
     function updateSettings(update: Partial<VoiceSettings>) {
         if (!snapshot) return;
+        setBaiduError(null);
         saveAction.mutate({ ...snapshot.settings, ...update });
     }
 
-    const controlsBusy = listeningAction.isPending || saveAction.isPending;
+    async function saveBaidu(credentials: VoiceBaiduCredentials) {
+        if (!snapshot) return false;
+        setSavingBaidu(true);
+        setBaiduError(null);
+        saveAction.reset();
+        try {
+            await commands.appVoiceChatboxSave(
+                { ...snapshot.settings, translationProvider: 'baidu' },
+                credentials
+            );
+            await state.refetch();
+            return true;
+        } catch (error) {
+            setBaiduError(error);
+            return false;
+        } finally {
+            setSavingBaidu(false);
+        }
+    }
+
+    const controlsBusy =
+        listeningAction.isPending || saveAction.isPending || savingBaidu;
     const phase = snapshot?.phase ?? 'idle';
-    const issue = listeningAction.error ?? saveAction.error ?? snapshot?.issue;
+    const issue =
+        listeningAction.error ??
+        baiduError ??
+        saveAction.error ??
+        snapshot?.issue;
 
     function changeMode(next: Mode) {
-        setMode(next);
+        setSelectedMode(next);
         listeningAction.reset();
+        setBaiduError(null);
+        if (next === 'tts' || snapshot?.mode === listeningMode(next)) return;
         setShowResult(false);
         if (listening) listeningAction.mutate(next);
     }
@@ -301,12 +325,23 @@ export function VoiceTranscriptionPage() {
                                                     : 'start_listening'
                                             )}
                                         </Button>
-                                        <span
-                                            role="status"
-                                            className="text-muted-foreground self-center text-sm"
-                                        >
-                                            {label('phase.' + phase)}
-                                        </span>
+                                        {translating && (
+                                            <VoiceTranslationField
+                                                provider={provider}
+                                                baiduConfigured={
+                                                    snapshot.baiduConfigured
+                                                }
+                                                disabled={controlsBusy}
+                                                onChange={(
+                                                    translationProvider
+                                                ) =>
+                                                    updateSettings({
+                                                        translationProvider
+                                                    })
+                                                }
+                                                onSaveBaidu={saveBaidu}
+                                            />
+                                        )}
                                     </div>
                                     <p
                                         role="status"
@@ -318,6 +353,20 @@ export function VoiceTranscriptionPage() {
                                     </p>
                                     <p className="text-muted-foreground text-xs">
                                         {label('kikitan_notice')}
+                                        {translating && (
+                                            <>
+                                                {' '}
+                                                {t(
+                                                    'voice_tool.translation_notice',
+                                                    {
+                                                        provider: label(
+                                                            'provider_' +
+                                                                provider
+                                                        )
+                                                    }
+                                                )}
+                                            </>
+                                        )}
                                     </p>
                                 </>
                             )}

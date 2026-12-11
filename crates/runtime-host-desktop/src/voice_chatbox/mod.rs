@@ -2,6 +2,8 @@
 mod audio;
 #[cfg(all(windows, feature = "voice-chatbox"))]
 mod kikitan;
+#[cfg(all(windows, feature = "voice-chatbox"))]
+mod translation;
 
 use std::{
     io::Write,
@@ -19,6 +21,7 @@ use vrcx_0_application_game::chatbox::ChatboxPauseReason;
 use vrcx_0_application_game::chatbox::ChatboxSendOutcome;
 #[cfg(all(windows, feature = "voice-chatbox"))]
 use vrcx_0_osc::fit_chatbox_text;
+use vrcx_0_outbound_adapters::{open_device_secret, seal_device_secret};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -46,12 +49,46 @@ const TARGET_LANGUAGES: &[&str] = &[
     "cs", "de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh-CN", "zh-TW",
 ];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceTranslationProvider {
+    #[default]
+    Google,
+    Baidu,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceBaiduCredentials {
+    app_id: String,
+    secret: String,
+}
+
+impl VoiceBaiduCredentials {
+    fn seal(mut self) -> Result<String, VoiceIssue> {
+        self.app_id = self.app_id.trim().to_owned();
+        self.secret = self.secret.trim().to_owned();
+        if self.app_id.is_empty()
+            || self.app_id.len() > 64
+            || !self.app_id.bytes().all(|byte| byte.is_ascii_digit())
+            || self.secret.is_empty()
+            || self.secret.len() > 256
+            || self.secret.chars().any(char::is_whitespace)
+        {
+            return Err(VoiceIssue::InvalidBaiduCredentials);
+        }
+        let json = serde_json::to_string(&self).map_err(|_| VoiceIssue::Storage)?;
+        seal_device_secret(&json).ok_or(VoiceIssue::Storage)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct VoiceSettings {
     pub device_id: Option<String>,
     pub source_language: VoiceLanguage,
     pub target_language: String,
+    pub translation_provider: VoiceTranslationProvider,
 }
 
 impl Default for VoiceSettings {
@@ -60,6 +97,7 @@ impl Default for VoiceSettings {
             device_id: None,
             source_language: VoiceLanguage::system_default(),
             target_language: "en".into(),
+            translation_provider: VoiceTranslationProvider::Google,
         }
     }
 }
@@ -67,6 +105,8 @@ impl Default for VoiceSettings {
 #[derive(Default, Deserialize, Serialize)]
 struct StoredSettings {
     settings: VoiceSettings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baidu_credentials: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type, thiserror::Error)]
@@ -110,6 +150,10 @@ pub enum VoiceIssue {
     ChatboxUnavailable,
     #[error("translation failed")]
     TranslationFailed,
+    #[error("Baidu Translate credentials are missing or inaccessible on this device")]
+    BaiduCredentialsRequired,
+    #[error("Baidu Translate credentials are invalid or the account cannot use the API")]
+    InvalidBaiduCredentials,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Type)]
@@ -122,7 +166,7 @@ pub enum VoicePhase {
     Translating,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceListeningMode {
     Transcription,
@@ -150,8 +194,10 @@ pub struct VoicePreview {
 pub struct VoiceSnapshot {
     pub supported: bool,
     pub listening: bool,
+    pub mode: Option<VoiceListeningMode>,
     pub phase: VoicePhase,
     pub settings: VoiceSettings,
+    pub baidu_configured: bool,
     pub issue: Option<VoiceIssue>,
     pub preview: Option<VoicePreview>,
     pub partial: Option<String>,
@@ -184,6 +230,7 @@ pub struct VoiceChatbox {
 #[derive(Default)]
 struct State {
     settings: VoiceSettings,
+    baidu_credentials: Option<String>,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     closed: bool,
     issue: Option<VoiceIssue>,
@@ -192,7 +239,6 @@ struct State {
     listening: bool,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     preview_id: u32,
-    #[cfg(all(windows, feature = "voice-chatbox"))]
     mode: Option<VoiceListeningMode>,
     stop_recording: Option<mpsc::Sender<()>>,
     job: Option<tokio::task::AbortHandle>,
@@ -228,17 +274,20 @@ impl VoiceChatbox {
     ) -> Self {
         #[cfg(not(all(windows, feature = "voice-chatbox")))]
         let _ = (context, network_proxy, send_to_chatbox);
-        let (settings, load_failed) = match std::fs::read(&path) {
+        let (stored, load_failed) = match std::fs::read(&path) {
             Ok(data) => match serde_json::from_slice::<StoredSettings>(&data) {
-                Ok(stored) => (stored.settings, false),
-                Err(_) => (VoiceSettings::default(), true),
+                Ok(stored) => (stored, false),
+                Err(_) => (StoredSettings::default(), true),
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                (VoiceSettings::default(), false)
+                (StoredSettings::default(), false)
             }
-            Err(_) => (VoiceSettings::default(), true),
+            Err(_) => (StoredSettings::default(), true),
         };
-        let mut settings = settings;
+        let StoredSettings {
+            mut settings,
+            baidu_credentials,
+        } = stored;
         if settings.source_language == VoiceLanguage::Auto {
             settings.source_language = VoiceLanguage::system_default();
         }
@@ -256,6 +305,7 @@ impl VoiceChatbox {
             send_to_chatbox: Box::new(send_to_chatbox),
             inner: Mutex::new(State {
                 settings,
+                baidu_credentials,
                 issue: load_failed.then_some(VoiceIssue::Storage),
                 ..State::default()
             }),
@@ -271,15 +321,25 @@ impl VoiceChatbox {
         VoiceSnapshot {
             supported: Self::supported(),
             listening: state.listening,
+            mode: state.mode,
             phase: state.phase,
             settings: state.settings.clone(),
+            baidu_configured: state
+                .baidu_credentials
+                .as_deref()
+                .and_then(open_device_secret)
+                .is_some(),
             issue: state.issue,
             preview: state.preview.clone(),
             partial: state.partial.clone(),
         }
     }
 
-    pub fn save(self: &std::sync::Arc<Self>, settings: VoiceSettings) -> Result<(), VoiceIssue> {
+    pub fn save(
+        self: &std::sync::Arc<Self>,
+        settings: VoiceSettings,
+        baidu_credentials: Option<VoiceBaiduCredentials>,
+    ) -> Result<(), VoiceIssue> {
         if !Self::supported() {
             return Err(VoiceIssue::Unsupported);
         }
@@ -296,9 +356,14 @@ impl VoiceChatbox {
             return Err(VoiceIssue::InvalidSettings);
         }
 
+        let updated_credentials = baidu_credentials
+            .map(VoiceBaiduCredentials::seal)
+            .transpose()?;
         let mut state = self.lock();
+        let baidu_credentials = updated_credentials.or_else(|| state.baidu_credentials.clone());
         let data = serde_json::to_vec(&StoredSettings {
             settings: settings.clone(),
+            baidu_credentials: baidu_credentials.clone(),
         })
         .map_err(|_| VoiceIssue::Storage)?;
         let folder = self.path.parent().ok_or(VoiceIssue::Storage)?;
@@ -312,6 +377,7 @@ impl VoiceChatbox {
             && (settings.device_id != state.settings.device_id
                 || settings.source_language != state.settings.source_language);
         state.settings = settings;
+        state.baidu_credentials = baidu_credentials;
         state.issue = None;
         #[cfg(all(windows, feature = "voice-chatbox"))]
         if restart {
@@ -431,7 +497,7 @@ impl VoiceChatbox {
         );
     }
 
-    fn google_client(&self) -> Result<reqwest::Client, VoiceIssue> {
+    fn translation_client(&self) -> Result<reqwest::Client, VoiceIssue> {
         let mut client = reqwest::Client::builder()
             .https_only(true)
             .connect_timeout(Duration::from_secs(5))
@@ -484,6 +550,16 @@ impl VoiceChatbox {
         (state.id == id).then(|| state.settings.target_language.clone())
     }
 
+    fn translation_provider(&self, id: u32) -> Option<(VoiceTranslationProvider, Option<String>)> {
+        let state = self.lock();
+        (state.id == id).then(|| {
+            (
+                state.settings.translation_provider,
+                state.baidu_credentials.clone(),
+            )
+        })
+    }
+
     fn finish_preview(
         &self,
         id: u32,
@@ -508,7 +584,12 @@ impl VoiceChatbox {
             }
             Err(issue) => {
                 tracing::warn!(?issue, "voice translation failed");
-                Some(VoiceIssue::TranslationFailed)
+                Some(match issue {
+                    VoiceIssue::BaiduCredentialsRequired | VoiceIssue::InvalidBaiduCredentials => {
+                        issue
+                    }
+                    _ => VoiceIssue::TranslationFailed,
+                })
             }
         };
         if state.phase == VoicePhase::Translating {
@@ -567,6 +648,56 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
+    fn stores_baidu_credentials_encrypted_without_exposing_them_in_the_snapshot() {
+        use vrcx_0_persistence::secrets;
+
+        if !secrets::is_initialized() {
+            secrets::init_secrets(Some([31; 32]), false);
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("voice.json");
+        let new_runtime = || {
+            Arc::new(VoiceChatbox::new(
+                path.clone(),
+                VoiceContext::default,
+                |_| unreachable!(),
+                || None,
+            ))
+        };
+        let runtime = new_runtime();
+        let mut settings = runtime.snapshot().settings;
+        assert_eq!(
+            settings.translation_provider,
+            VoiceTranslationProvider::Google
+        );
+        settings.translation_provider = VoiceTranslationProvider::Baidu;
+        let credentials = VoiceBaiduCredentials {
+            app_id: "100200300".into(),
+            secret: "synthetic-test-secret".into(),
+        };
+        runtime.save(settings, Some(credentials)).unwrap();
+        let persisted = std::fs::read_to_string(&path).unwrap();
+        assert!(persisted.contains("enc1:"));
+        assert!(!persisted.contains("synthetic-test-secret"));
+        assert!(!persisted.contains("100200300"));
+
+        let reopened = new_runtime();
+        let snapshot = reopened.snapshot();
+        assert!(snapshot.baidu_configured);
+        assert_eq!(
+            snapshot.settings.translation_provider,
+            VoiceTranslationProvider::Baidu
+        );
+        assert!(!serde_json::to_string(&snapshot)
+            .unwrap()
+            .contains("100200300"));
+        let mut settings = snapshot.settings;
+        settings.translation_provider = VoiceTranslationProvider::Google;
+        reopened.save(settings, None).unwrap();
+        assert!(new_runtime().snapshot().baidu_configured);
+    }
+
+    #[test]
     fn confirmed_phrases_send_automatically_and_pause_cancels_waiting_messages() {
         // Enter without polling so no real audio or network tasks start.
         let executor = tokio::runtime::Builder::new_current_thread()
@@ -594,7 +725,7 @@ mod tests {
         let session = runtime.lock().id;
         let mut settings = runtime.snapshot().settings;
         settings.target_language = "ja".into();
-        runtime.save(settings.clone()).unwrap();
+        runtime.save(settings.clone(), None).unwrap();
         assert_eq!(runtime.target_language(session).as_deref(), Some("ja"));
         runtime.set_partial(session, Some("Hel".into()));
         assert!(runtime.snapshot().preview.is_none());
@@ -610,7 +741,7 @@ mod tests {
         assert!(runtime.snapshot().preview.unwrap().sent);
 
         settings.device_id = Some("mock-device".into());
-        runtime.save(settings).unwrap();
+        runtime.save(settings, None).unwrap();
         assert!(runtime.snapshot().listening);
         assert_ne!(runtime.lock().id, session);
         assert_eq!(runtime.lock().mode, Some(VoiceListeningMode::Translation));

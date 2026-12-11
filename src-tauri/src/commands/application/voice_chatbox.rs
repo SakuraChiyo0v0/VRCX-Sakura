@@ -2,7 +2,8 @@
 
 use tauri::State;
 use vrcx_0_runtime_host_desktop::voice_chatbox::{
-    VoiceDevice, VoiceIssue, VoiceListeningMode, VoiceSettings, VoiceSnapshot,
+    VoiceBaiduCredentials, VoiceDevice, VoiceIssue, VoiceListeningMode, VoiceSettings,
+    VoiceSnapshot,
 };
 
 use crate::state::AppState;
@@ -29,9 +30,10 @@ pub async fn app__voice_chatbox_devices(
 pub async fn app__voice_chatbox_save(
     state: State<'_, AppState>,
     settings: VoiceSettings,
+    baidu_credentials: Option<VoiceBaiduCredentials>,
 ) -> Result<(), VoiceIssue> {
     let voice = state.runtime_host().voice_chatbox();
-    tauri::async_runtime::spawn_blocking(move || voice.save(settings))
+    tauri::async_runtime::spawn_blocking(move || voice.save(settings, baidu_credentials))
         .await
         .map_err(|_| VoiceIssue::Storage)?
 }

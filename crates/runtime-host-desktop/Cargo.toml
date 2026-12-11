@@ -7,7 +7,7 @@ description = "Desktop runtime composition"
 
 [features]
 default = []
-voice-chatbox = ["dep:cpal", "dep:reqwest", "dep:futures-util", "dep:tokio-tungstenite"]
+voice-chatbox = ["dep:cpal", "dep:reqwest", "dep:futures-util", "dep:md-5", "dep:tokio-tungstenite"]
 steamvr-overlay = ["vrcx-0-overlay-runtime/steamvr-overlay"]
 openxr-overlay = ["vrcx-0-overlay-runtime/openxr-overlay"]
 test-utils = [
@@ -67,6 +67,7 @@ vrcx-0-overlay-runtime = { path = "../overlay-runtime" }
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.18.2", optional = true }
 futures-util = { version = "0.3", optional = true, features = ["sink"] }
+md-5 = { version = "0.11", optional = true }
 tokio-tungstenite = { version = "0.30", optional = true, features = ["rustls-tls-native-roots"] }
 reqwest = { workspace = true, optional = true, features = ["json", "multipart"] }
 

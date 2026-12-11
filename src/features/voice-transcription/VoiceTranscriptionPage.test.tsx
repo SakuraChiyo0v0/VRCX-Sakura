@@ -28,12 +28,15 @@ vi.mock('react-i18next', () => ({
 const idle: VoiceSnapshot = {
     supported: true,
     listening: false,
+    mode: null,
     phase: 'idle',
     settings: {
         deviceId: null,
         sourceLanguage: 'chinese',
-        targetLanguage: 'en'
+        targetLanguage: 'en',
+        translationProvider: 'google'
     },
+    baiduConfigured: false,
     issue: null,
     preview: null,
     partial: null
@@ -84,15 +87,16 @@ describe('VoiceTranscriptionPage', () => {
         ).toBeTruthy();
         expect(screen.queryByRole('textbox')).toBeNull();
         expect(
-            screen.queryByRole('combobox', {
-                name: 'view.tools.chatbox.voice.provider'
+            screen.getByRole('combobox', {
+                name: 'voice_tool.translation_provider'
             })
-        ).toBeNull();
+        ).toBeTruthy();
 
         bridge.appVoiceChatboxStart.mockImplementation(async () => {
             bridge.appVoiceChatboxSnapshot.mockResolvedValue({
                 ...idle,
                 listening: true,
+                mode: 'translation',
                 phase: 'listening',
                 partial: '正在说话'
             });
@@ -100,6 +104,7 @@ describe('VoiceTranscriptionPage', () => {
         await user.click(start);
         expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith('translation');
         await screen.findByText('正在说话');
+        expect(screen.queryByText('voice_tool.phase.listening')).toBeNull();
         expect(screen.getByText('voice_tool.send_on_phrase_end')).toBeTruthy();
         expect(screen.queryByRole('switch')).toBeNull();
         expect(
@@ -108,7 +113,7 @@ describe('VoiceTranscriptionPage', () => {
             })
         ).toBeNull();
         view.unmount();
-        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
     });
 
     it('shows automatic delivery and OSC errors without any send control', async () => {
@@ -122,6 +127,7 @@ describe('VoiceTranscriptionPage', () => {
         bridge.appVoiceChatboxSnapshot.mockResolvedValue({
             ...idle,
             listening: true,
+            mode: 'translation',
             phase: 'listening',
             preview,
             issue: 'chatbox_isolated'
@@ -133,6 +139,7 @@ describe('VoiceTranscriptionPage', () => {
         bridge.appVoiceChatboxSnapshot.mockResolvedValue({
             ...idle,
             listening: true,
+            mode: 'translation',
             phase: 'listening',
             preview: { ...preview, sent: true }
         });
@@ -141,12 +148,13 @@ describe('VoiceTranscriptionPage', () => {
         expect(screen.queryByRole('switch')).toBeNull();
     });
 
-    it('uses the same controls in transcription and reports automatic delivery', async () => {
+    it('restores an active transcription session on return and pauses only on request', async () => {
         const user = userEvent.setup();
         bridge.appVoiceChatboxStart.mockImplementation(async () => {
             bridge.appVoiceChatboxSnapshot.mockResolvedValue({
                 ...idle,
                 listening: true,
+                mode: 'transcription',
                 phase: 'listening',
                 preview: {
                     id: 12,
@@ -157,7 +165,7 @@ describe('VoiceTranscriptionPage', () => {
                 }
             });
         });
-        renderPage();
+        const view = renderPage();
         await user.click(
             screen.getByRole('tab', { name: 'voice_tool.transcribe' })
         );
@@ -182,14 +190,43 @@ describe('VoiceTranscriptionPage', () => {
         );
         await screen.findByText('你好');
         await screen.findByText('voice_tool.chatbox_sent');
+
+        view.unmount();
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+        renderPage();
+        await screen.findByText('你好');
+        expect(
+            screen
+                .getByRole('tab', { name: 'voice_tool.transcribe' })
+                .getAttribute('aria-selected')
+        ).toBe('true');
+        bridge.appVoiceChatboxStop.mockImplementationOnce(async () => {
+            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+                ...idle,
+                mode: 'transcription'
+            });
+        });
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.stop_listening' })
+        );
+        await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        expect(bridge.appVoiceChatboxStart).toHaveBeenCalledTimes(1);
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
     });
 
     it('keeps settings and mode changes available while listening', async () => {
         const user = userEvent.setup();
         let snapshot = idle;
         bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
-        bridge.appVoiceChatboxStart.mockImplementation(async () => {
-            snapshot = { ...snapshot, listening: true, phase: 'listening' };
+        bridge.appVoiceChatboxStart.mockImplementation(async (mode) => {
+            snapshot = {
+                ...snapshot,
+                listening: true,
+                mode,
+                phase: 'listening'
+            };
         });
         bridge.appVoiceChatboxStop.mockImplementation(async () => {
             snapshot = { ...snapshot, listening: false, phase: 'idle' };
@@ -229,8 +266,73 @@ describe('VoiceTranscriptionPage', () => {
                 'transcription'
             )
         );
+        await screen.findByRole('button', {
+            name: 'voice_tool.stop_listening'
+        });
         await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
-        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+    });
+
+    it('switches to Baidu after saving credentials and keeps the listener running', async () => {
+        const user = userEvent.setup();
+        let snapshot: VoiceSnapshot = {
+            ...idle,
+            listening: true,
+            mode: 'translation',
+            phase: 'listening'
+        };
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
+        bridge.appVoiceChatboxSave.mockImplementation(
+            async (settings, credentials) => {
+                snapshot = {
+                    ...snapshot,
+                    settings,
+                    baiduConfigured: Boolean(credentials)
+                };
+            }
+        );
+        renderPage();
+        const provider = await screen.findByRole('combobox', {
+            name: 'voice_tool.translation_provider'
+        });
+        await user.click(provider);
+        await user.click(
+            await screen.findByRole('option', {
+                name: 'voice_tool.provider_baidu'
+            })
+        );
+        expect(bridge.appVoiceChatboxSave).not.toHaveBeenCalled();
+        await user.type(screen.getByLabelText('App ID'), '123456789');
+        await user.type(
+            screen.getByLabelText('voice_tool.baidu_secret'),
+            'example-secret'
+        );
+        bridge.appVoiceChatboxSave.mockRejectedValueOnce(
+            new Error(
+                'Tauri command failed: app__voice_chatbox_save: invalid_baidu_credentials'
+            )
+        );
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.save_baidu' })
+        );
+        expect((await screen.findByRole('alert')).textContent).toBe(
+            'voice_tool.invalid_baidu_credentials'
+        );
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.save_baidu' })
+        );
+        await screen.findByRole('button', {
+            name: 'voice_tool.configure_baidu'
+        });
+
+        expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith(
+            { ...idle.settings, translationProvider: 'baidu' },
+            { appId: '123456789', secret: 'example-secret' }
+        );
+        expect(screen.queryByLabelText('voice_tool.baidu_secret')).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
     });
 
     it('uses native speech only for explicit TTS play and stop actions', async () => {
