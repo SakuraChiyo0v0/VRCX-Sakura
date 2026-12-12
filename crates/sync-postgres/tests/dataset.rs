@@ -91,7 +91,10 @@ async fn typed_dataset_can_replay_multiple_tables_and_verify_streamed_backups() 
             .row,
         other.row
     );
-    let rejected = store.push(&workspace, &[losing.clone()]).await.unwrap();
+    let rejected = store
+        .push(&workspace, std::slice::from_ref(losing))
+        .await
+        .unwrap();
     assert_eq!(
         rejected,
         vec![DatasetPushResult::Conflict(Some(accepted.clone()))]
