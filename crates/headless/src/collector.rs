@@ -20,7 +20,7 @@ use vrcx_0_composition::{Error, RuntimeHostOptions, RuntimeHostProfile, RuntimeH
 
 use super::{product_app_version, shutdown_runtime, StdinLoginPrompt, TokioRuntimeTaskExecutor};
 use config::Settings;
-use health::{Health, Login, SyncError};
+use health::{Health, LoginState, SyncError};
 
 const HEARTBEAT: Duration = Duration::from_secs(30);
 
@@ -93,9 +93,9 @@ async fn run_inner(args: &[String]) -> Result<ExitCode, &'static str> {
             .await;
         shutdown_runtime(&state, "interactive-collector-login");
         health.login = if result.is_ok() {
-            Login::Stopped
+            LoginState::Stopped
         } else {
-            Login::LoginRequired
+            LoginState::LoginRequired
         };
         health.publish(&settings.dir);
         result.map_err(|_| {
@@ -112,7 +112,7 @@ async fn run_inner(args: &[String]) -> Result<ExitCode, &'static str> {
         _ = serve(&state, &settings, &mut sync, &mut health, observer) => (),
     }
     shutdown_runtime(&state, "collector-stop");
-    health.login = Login::Stopped;
+    health.login = LoginState::Stopped;
     health.realtime_connected = false;
     health.update_gap();
     health.publish(&settings.dir);
@@ -152,7 +152,7 @@ impl RuntimeEventSink for ConnectionObserver {
 }
 
 async fn wait_for_login(settings: &Settings, health: &mut Health) {
-    health.login = Login::LoginRequired;
+    health.login = LoginState::LoginRequired;
     health.realtime_connected = false;
     health.update_gap();
     eprintln!(
@@ -202,7 +202,7 @@ async fn serve(
             _ => return wait_for_login(settings, health).await,
         }
     }
-    health.login = Login::Authenticated;
+    health.login = LoginState::Authenticated;
     let mut next_sync = Instant::now();
     let mut next_probe = Instant::now();
     retry = HEARTBEAT;

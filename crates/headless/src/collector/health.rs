@@ -10,7 +10,7 @@ const STATUS: &str = "collector-health.json";
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Login {
+pub(super) enum LoginState {
     #[default]
     Starting,
     Authenticated,
@@ -61,7 +61,7 @@ impl SyncError {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Health {
-    pub login: Login,
+    pub login: LoginState,
     pub realtime_connected: bool,
     pub local_writable: bool,
     pub database_connected: bool,
@@ -85,7 +85,7 @@ impl Health {
             // Include abrupt container exits in the possible gap.
             health.begin_gap();
         }
-        health.login = Login::Starting;
+        health.login = LoginState::Starting;
         health.realtime_connected = false;
         health.database_connected = false;
         health.sync_error = None;
@@ -168,7 +168,7 @@ impl Health {
     }
 
     fn healthy(&self, now: DateTime<Utc>) -> bool {
-        self.login == Login::Authenticated
+        self.login == LoginState::Authenticated
             && self.local_writable
             && self.realtime_connected
             && self.database_connected
@@ -230,7 +230,7 @@ mod tests {
     fn quiet_connection_is_healthy_and_stale_heartbeat_is_not() {
         let now = Utc::now();
         let health = Health {
-            login: Login::Authenticated,
+            login: LoginState::Authenticated,
             realtime_connected: true,
             local_writable: true,
             database_connected: true,

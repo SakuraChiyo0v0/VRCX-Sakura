@@ -44,7 +44,7 @@ fn no_session_waits_and_bad_configs_fail_closed() {
     fs::create_dir(&path).unwrap();
     fs::write(
         path.join("postgres-url"),
-        format!("postgresql://************************************"),
+        format!("postgresql://127.0.0.1:1/collector_test?password={TOKEN}"),
     )
     .unwrap();
     assert!(!command(&path).arg("--health").status().unwrap().success());
