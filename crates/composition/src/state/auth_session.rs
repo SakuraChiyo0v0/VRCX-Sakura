@@ -17,6 +17,14 @@ impl RuntimeHostState {
                 self.begin_frontend_authentication();
                 Ok(())
             }
+            LoginRuntimeTransition::Authenticated(session)
+                if self.runtime_context.collector_owner.is_some() =>
+            {
+                // Interactive collector login only provisions the session. The long-running
+                // process starts the realtime connection after checking the saved cookie.
+                self.save_collector_session(&session)
+                    .map_err(|error| error.to_string())
+            }
             LoginRuntimeTransition::Authenticated(session) => self
                 .start_authenticated_runtime_session(session)
                 .map(|_| ())

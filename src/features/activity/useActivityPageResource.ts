@@ -5,6 +5,7 @@ import {
     type ActivityCompanionOrder,
     type ActivityPageView
 } from '@/platform/tauri/bindings';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 
 import { utcOffsetMinutes } from './activityPageModel';
 
@@ -25,15 +26,18 @@ export function useActivityPageResource(
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const requestIdRef = useRef(0);
+    const backfillRevision = useOfflineRecordStore(
+        (state) => state.backfillRevision
+    );
 
     const load = useCallback(
         async (forceRefresh: boolean) => {
+            const requestId = ++requestIdRef.current;
             if (!ownerUserId) {
                 setView(null);
+                setLoading(false);
                 return;
             }
-            const requestId = requestIdRef.current + 1;
-            requestIdRef.current = requestId;
             setLoading(true);
             setError('');
             try {
@@ -64,7 +68,7 @@ export function useActivityPageResource(
 
     useEffect(() => {
         void load(false);
-    }, [load]);
+    }, [load, backfillRevision]);
 
     const refresh = useCallback(() => {
         void load(true);

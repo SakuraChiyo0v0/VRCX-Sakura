@@ -89,6 +89,7 @@ export function useFeedRows({
     const cursorRef = useRef<FeedCursor | null>(null);
     const requestIdRef = useRef(0);
     const lastLiveFeedSequenceRef = useRef(0);
+    const managedRef = useRef(false);
     const rowsRef = useRef(rows);
     const liveMergeRequestIdRef = useRef(0);
     const unresolvedUserIdsRef = useRef<Set<string>>(new Set());
@@ -170,7 +171,7 @@ export function useFeedRows({
                 if (edge === 'latest') {
                     cursorRef.current = resolveLastFeedCursor(retainedRows);
                     if (
-                        !feedPersistenceDisabled &&
+                        (!feedPersistenceDisabled || managedRef.current) &&
                         cursorRef.current !== null
                     ) {
                         setHasMore(true);
@@ -390,6 +391,7 @@ export function useFeedRows({
         }
         const requestId = requestIdRef.current + 1;
         requestIdRef.current = requestId;
+        liveMergeRequestIdRef.current += 1;
         cursorRef.current = null;
         setHasMore(false);
         setLoadingOlder(false);
@@ -453,11 +455,18 @@ export function useFeedRows({
                     favoriteUserIds
                 });
                 cursorRef.current = result.persistedCursor ?? null;
+                managedRef.current = result.managed === true;
                 setHasMore(
-                    !feedPersistenceDisabled &&
+                    (!feedPersistenceDisabled || managedRef.current) &&
                         result.persistedHasMore === true &&
                         cursorRef.current !== null
                 );
+                if (managedRef.current) {
+                    liveMergeRequestIdRef.current += 1;
+                    commitRowsToWindow(result.rows, 'latest');
+                    setLoadStatus('ready');
+                    return;
+                }
                 const mergedResult = await mergeFeedRowsWithLiveEntries({
                     buildMergeOptions,
                     minLiveSequence: result.maxSequence,
@@ -522,6 +531,7 @@ export function useFeedRows({
             return undefined;
         }
         return subscribeFeedLiveMerge(() => {
+            if (managedRef.current) return;
             const mergeRequestId = liveMergeRequestIdRef.current + 1;
             liveMergeRequestIdRef.current = mergeRequestId;
             const minLiveSequence = lastLiveFeedSequenceRef.current;
@@ -588,7 +598,7 @@ export function useFeedRows({
             loadingOlder ||
             loadStatus !== 'ready' ||
             !hasMore ||
-            feedPersistenceDisabled ||
+            (feedPersistenceDisabled && !managedRef.current) ||
             !cursor ||
             !currentUserId
         ) {

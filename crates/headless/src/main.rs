@@ -25,6 +25,8 @@ use vrcx_0_platform::error_log::{
     append_headless_error_log, default_app_data_dir, ErrorLogWriter, HEADLESS_ERROR_LOG_FILE,
 };
 
+mod collector;
+
 fn main() -> ExitCode {
     build_adaptive_tokio_runtime().block_on(async_main())
 }
@@ -45,6 +47,9 @@ async fn async_main() -> ExitCode {
     init_tls_crypto_provider();
 
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--collector") {
+        return collector::run(&args[1..]).await;
+    }
     let force_login = args.iter().any(|arg| arg == "--login" || arg == "-l");
     let cli_login_prompt: Option<Arc<dyn CliLoginPrompt>> =
         force_login.then(|| Arc::new(StdinLoginPrompt) as Arc<dyn CliLoginPrompt>);

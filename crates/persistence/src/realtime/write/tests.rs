@@ -129,6 +129,105 @@ fn rejects_empty_or_injection_user_table_prefix() {
 }
 
 #[test]
+fn managed_history_survives_reopen_and_filters_only_automatic_friend_writes() -> crate::Result<()> {
+    let dir = TestDir::new("managed-history");
+    let path = dir.path.join("VRCX-0.sqlite3");
+    let owner = OwnerId::new("usr_self");
+    let other = OwnerId::new("usr_other");
+    {
+        let db = DatabaseService::new(&path)?;
+        assert!(!crate::collection_mode::is_managed(&db, owner.as_str())?);
+        crate::collection_mode::set_managed(&db, owner.as_str(), true)?;
+    }
+    let db = DatabaseService::new(&path)?;
+    assert!(crate::collection_mode::is_managed(&db, owner.as_str())?);
+    assert!(!crate::collection_mode::is_managed(&db, other.as_str())?);
+    let now = "2026-12-12T09:10:00Z";
+    let batch = RealtimePersistenceBatch {
+        friend_log_upserts: vec![FriendLogUpsert {
+            target_user_id: "usr_friend".into(),
+            display_name: "Friend".into(),
+            trust_level: "Known".into(),
+            friend_number: 1,
+            created_at: now.into(),
+            force_history: false,
+        }],
+        feed_entries: vec![online_entry(now, "wrld_test:42", "Test")],
+        notification_v1_upserts: vec![json!({
+            "id": "notif_request", "type": "friendRequest",
+            "createdAt": now, "senderUserId": "usr_sender",
+        })],
+        game_log_locations: vec![GameLogLocationEntry {
+            created_at: now.into(),
+            location: "wrld_test:42".into(),
+            world_id: "wrld_test".into(),
+            world_name: "Test".into(),
+            time: 0,
+            group_name: String::new(),
+        }],
+        ..Default::default()
+    };
+    let written = write_realtime_batch(&db, &owner, &batch)?;
+    assert_eq!(written.game_log_affected_count, 1);
+    write_realtime_batch(&db, &other, &batch)?;
+    let count = |table: &str| -> crate::Result<_> {
+        Ok(db.execute(
+            &format!("SELECT COUNT(*) FROM {table}"),
+            &Default::default(),
+        )?[0][0]
+            .clone())
+    };
+    assert_eq!(count("usrself_friend_log_current")?, json!(1));
+    assert_eq!(count("usrself_notifications")?, json!(1));
+    assert_eq!(count("usrself_friend_log_history")?, json!(0));
+    assert_eq!(count("usrself_feed_online_offline")?, json!(0));
+    assert_eq!(count("usrother_friend_log_history")?, json!(1));
+    assert_eq!(count("usrother_feed_online_offline")?, json!(1));
+    assert_eq!(
+        crate::profile_bio::profile_bio_next_stale_friend(&db, &owner, now)?,
+        None
+    );
+    assert!(insert_backfilled_feed(
+        &db,
+        &owner,
+        &batch.feed_entries,
+        &[],
+        &mut BackfillWrites::default()
+    )
+    .is_err());
+    write_realtime_batch(
+        &db,
+        &owner,
+        &RealtimePersistenceBatch {
+            friend_log_deletes: vec![FriendLogDelete {
+                target_user_id: "usr_friend".into(),
+                created_at: now.into(),
+            }],
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(count("usrself_friend_log_current")?, json!(0));
+    assert_eq!(count("usrself_friend_log_history")?, json!(0));
+    crate::collection_mode::set_managed(&db, owner.as_str(), false)?;
+    write_realtime_batch(
+        &db,
+        &owner,
+        &RealtimePersistenceBatch {
+            friend_log_upserts: batch.friend_log_upserts,
+            feed_entries: batch.feed_entries,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(count("usrself_friend_log_history")?, json!(1));
+    assert_eq!(count("usrself_feed_online_offline")?, json!(1));
+    assert_eq!(
+        crate::profile_bio::profile_bio_next_stale_friend(&db, &owner, now)?.as_deref(),
+        Some("usr_friend")
+    );
+    Ok(())
+}
+
+#[test]
 fn writes_friend_log_and_feed_rows() -> Result<(), crate::Error> {
     let dir = TestDir::new("realtime-persistence");
     let db = DatabaseService::new(&dir.path.join("VRCX-0.sqlite3"))?;

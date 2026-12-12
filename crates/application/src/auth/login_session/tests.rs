@@ -968,6 +968,50 @@ async fn auto_login_challenge_completion_records_login_success() {
 }
 
 #[tokio::test]
+async fn session_only_login_verifies_two_factor_without_saving_a_desktop_account() {
+    let (_dir, config, web, _db) = test_env("collector-login-challenge");
+    let runtime = LoginSessionRuntime::session_only();
+    let api = Arc::new(FakeLoginApi::new(vec![
+        (200, json!({})),
+        (200, json!({"requiresTwoFactorAuth":["totp"]})),
+        (200, json!({})),
+        (200, user_json()),
+    ]));
+    let challenge = start_runtime_basic(
+        &runtime,
+        api,
+        &web,
+        &config,
+        "collector@example.test",
+        false,
+    )
+    .await;
+    let result = runtime
+        .respond_and_transition(
+            LoginSessionRespondInput {
+                attempt_id: challenge_attempt_id(&challenge),
+                method: "totp".into(),
+                code: "123456".into(),
+            },
+            &web,
+            &config,
+            &|transition| {
+                if let LoginRuntimeTransition::Authenticated(session) = transition {
+                    assert_eq!(session.user_id, "usr_123");
+                }
+                Ok(())
+            },
+        )
+        .await;
+    assert!(matches!(
+        result,
+        LoginSessionState::Authenticated { snapshot: None, .. }
+    ));
+    assert!(config.get_raw("savedCredentials").unwrap().is_none());
+    assert!(config.get_raw("lastUserLoggedIn").unwrap().is_none());
+}
+
+#[tokio::test]
 async fn authenticated_state_is_committed_before_it_is_exposed() {
     let (_dir, config, web, _db) = test_env("login-commit-success");
     let runtime = LoginSessionRuntime::new();

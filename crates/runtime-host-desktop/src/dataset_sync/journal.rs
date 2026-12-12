@@ -9,7 +9,7 @@ use super::{DatasetError, DatasetUploads, Result};
 
 use serde::{Deserialize, Serialize};
 
-pub(super) struct Journal(Connection);
+pub(super) struct Journal(pub(super) Connection);
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct PendingMerge {
@@ -98,6 +98,14 @@ impl Journal {
              CREATE TABLE IF NOT EXISTS outbox (
                  id INTEGER PRIMARY KEY, payload TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS collection_owners(
+                 workspace TEXT, profile_id TEXT, owner TEXT, generation INTEGER NOT NULL DEFAULT 0,
+                 status TEXT NOT NULL, PRIMARY KEY(workspace,profile_id,owner)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS collection_hold(
+                 workspace TEXT, profile_id TEXT, owner TEXT, table_name TEXT, identity TEXT,
+                 payload TEXT NOT NULL, PRIMARY KEY(workspace,profile_id,table_name,identity)
+             ) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS pending_merge (
                  singleton INTEGER PRIMARY KEY CHECK(singleton = 1), payload TEXT NOT NULL
              );

@@ -26,6 +26,10 @@ import { Button } from '@/ui/shadcn/button';
 
 import { Field } from '../SettingsField';
 import {
+    DatasetCollector,
+    datasetCollectorKey
+} from './dataset-sync/DatasetCollector';
+import {
     DatasetSyncConflicts,
     datasetSyncConflictsKey
 } from './dataset-sync/DatasetSyncConflicts';
@@ -111,6 +115,9 @@ export function DatasetSyncSettingsGroup() {
                 active.current = false;
                 setBusy(false);
                 void client.invalidateQueries({ queryKey: statusKey });
+                void client.invalidateQueries({
+                    queryKey: datasetCollectorKey
+                });
                 void client.invalidateQueries({
                     queryKey: datasetSyncConflictsKey
                 });
@@ -281,6 +288,14 @@ export function DatasetSyncSettingsGroup() {
                     ) : null}
                 </div>
             </Field>
+            {status && connected && (
+                <DatasetCollector
+                    key={status.target}
+                    status={status}
+                    busy={busy}
+                    run={run}
+                />
+            )}
             {status && <DatasetSyncDedup busy={busy || !connected} run={run} />}
             {status && connected && (
                 <Field

@@ -25,6 +25,13 @@ impl PersistenceRealtimeStore {
 }
 
 impl RealtimeStore for PersistenceRealtimeStore {
+    fn is_history_managed(&self, owner: &OwnerId) -> crate::Result<bool> {
+        Ok(vrcx_0_persistence::collection_mode::is_managed(
+            &self.db,
+            owner.as_str(),
+        )?)
+    }
+
     fn game_log_join_count(
         &self,
         owner: &OwnerId,

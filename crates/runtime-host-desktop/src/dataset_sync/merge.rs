@@ -86,7 +86,21 @@ impl DatasetSyncRuntime {
         conflicts: &BTreeMap<DatasetKey, DatasetRecord>,
     ) -> Result<(u32, Vec<MergeEdit>)> {
         let mut edits = Vec::new();
+        let controls = journal.cached_controls()?;
         for (key, record) in conflicts {
+            // A desktop must not synthesize a new automatic history item
+            // (including a longer duration) while the NAS owns this account.
+            if controls.iter().any(|c| {
+                c.managed
+                    && vrcx_0_sync_protocol::dataset::collection::history(
+                        &c.owner,
+                        &key.table,
+                        record.row.row.as_deref(),
+                    )
+                    .is_some()
+            }) {
+                continue;
+            }
             let Some(kind) = MergeKind::for_table(&key.table) else {
                 continue;
             };

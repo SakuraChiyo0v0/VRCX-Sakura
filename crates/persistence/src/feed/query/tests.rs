@@ -71,6 +71,160 @@ fn live(sequence: i64, entry: FeedLiveEntry) -> FeedLiveEntryInput {
     FeedLiveEntryInput { sequence, entry }
 }
 
+#[test]
+fn managed_history_ignores_live_cache_but_reads_local_pages_and_searches() -> crate::Result<()> {
+    let dir = TestDir::new("managed-history-query");
+    let db = DatabaseService::new(&dir.path.join("profile.sqlite3"))?;
+    let owner = OwnerId::new("usr_self");
+    write_realtime_batch(
+        &db,
+        &owner,
+        &RealtimePersistenceBatch {
+            feed_entries: vec![gps_entry(
+                "2026-12-11T10:00:00.000Z",
+                "usr_friend",
+                "Alice",
+                "wrld_one:1",
+            )],
+            ..Default::default()
+        },
+    )?;
+    crate::collection_mode::set_managed(&db, owner.as_str(), true)?;
+    let cached = vec![live(
+        8,
+        gps_entry(
+            "2026-12-11T10:00:20.000Z",
+            "usr_friend",
+            "Alice",
+            "wrld_other:2",
+        ),
+    )];
+    let latest = feed_latest_query(
+        &db,
+        serde_json::from_value(serde_json::json!({
+            "userId":owner.as_str(),"maxRows":1
+        }))?,
+        cached.clone(),
+        8,
+        false,
+    )?;
+    assert!(latest.managed && latest.persisted_has_more && latest.persisted_cursor.is_some());
+    assert_eq!(latest.rows.len(), 1);
+    assert_eq!(latest.rows[0].location.as_deref(), Some("wrld_one:1"));
+    let searched = super::feed_search_query(
+        &db,
+        serde_json::from_value(serde_json::json!({
+            "userId":owner.as_str(),"maxRows":25,"search":"Alice"
+        }))?,
+        cached,
+        8,
+        false,
+    )?;
+    assert!(searched.managed);
+    assert_eq!(searched.rows.len(), 1);
+    assert_eq!(searched.rows[0].location.as_deref(), Some("wrld_one:1"));
+    Ok(())
+}
+
+#[test]
+fn managed_history_imports_once_on_two_desktops_despite_different_clocks() -> crate::Result<()> {
+    use crate::dataset::{apply, scan, ApplyReport};
+    use vrcx_0_sync_protocol::dataset::collection::permits_upload;
+
+    let dir = TestDir::new("managed-two-desktops");
+    let collector = DatabaseService::new(&dir.path.join("collector.sqlite3"))?;
+    let owner = OwnerId::new("usr_self");
+    let movement = |at: &str, location: &str| gps_entry(at, "usr_friend", "Alice", location);
+    let observe = |db: &DatabaseService, entries| {
+        write_realtime_batch(
+            db,
+            &owner,
+            &RealtimePersistenceBatch {
+                feed_entries: entries,
+                ..Default::default()
+            },
+        )
+    };
+    let import = |desktop: &DatabaseService,
+                  desired: &[vrcx_0_sync_protocol::dataset::DatasetRow]|
+     -> crate::Result<()> {
+        let mut missing = desired.to_vec();
+        for row in &mut missing {
+            row.row = None;
+        }
+        assert_eq!(
+            apply(desktop, &missing, desired)?,
+            ApplyReport::Applied {
+                changed: desired.len() as u32
+            }
+        );
+        assert_eq!(
+            apply(desktop, desired, desired)?,
+            ApplyReport::Applied { changed: 0 }
+        );
+        Ok(())
+    };
+    observe(
+        &collector,
+        vec![
+            movement("2026-12-11T10:00:00.000Z", "wrld_one:1"),
+            movement("2026-12-11T10:01:00.000Z", "wrld_two:2"),
+        ],
+    )?;
+    let offline = scan(&collector)?.rows;
+    assert_eq!(offline.len(), 2);
+    let mut desktops = Vec::new();
+    for name in ["first.sqlite3", "second.sqlite3"] {
+        let path = dir.path.join(name);
+        let desktop = DatabaseService::new(&path)?;
+        crate::collection_mode::set_managed(&desktop, owner.as_str(), true)?;
+        import(&desktop, &offline)?;
+        desktops.push((desktop, path));
+    }
+    observe(
+        &collector,
+        vec![movement("2026-12-11T10:02:00.000Z", "wrld_one:1")],
+    )?;
+    let all = scan(&collector)?.rows;
+    assert_eq!(all.len(), 3);
+    assert!(all
+        .iter()
+        .all(|row| permits_upload(owner.as_str(), row, false)));
+    let delta: Vec<_> = all
+        .iter()
+        .filter(|row| !offline.contains(row))
+        .cloned()
+        .collect();
+    for ((desktop, path), clock) in desktops.into_iter().zip(["10:01:40", "10:02:20"]) {
+        observe(
+            &desktop,
+            vec![movement(&format!("2026-12-11T{clock}.000Z"), "wrld_one:1")],
+        )?;
+        assert_eq!(scan(&desktop)?.rows, offline);
+        import(&desktop, &delta)?;
+        drop(desktop);
+        let reopened = DatabaseService::new(&path)?;
+        assert_eq!(scan(&reopened)?.rows, all);
+        let latest = feed_latest_query(
+            &reopened,
+            serde_json::from_value(serde_json::json!({"userId":owner.as_str(),"maxRows":10}))?,
+            Vec::new(),
+            0,
+            false,
+        )?;
+        assert!(latest.managed);
+        assert_eq!(
+            latest
+                .rows
+                .iter()
+                .filter_map(|row| row.location.as_deref())
+                .collect::<Vec<_>>(),
+            ["wrld_one:1", "wrld_two:2", "wrld_one:1"]
+        );
+    }
+    Ok(())
+}
+
 fn persisted_row(row_id: i64, source_rank: i64, entry: FeedLiveEntry) -> FeedRowOutput {
     FeedRowOutput {
         row_id: Some(row_id),

@@ -14,6 +14,7 @@ use vrcx_0_contracts::{FavoriteRow, LocalFavoriteGroup};
 use vrcx_0_core::{FavoriteEntityKind, OwnerId};
 
 pub trait RealtimeStore: Send + Sync {
+    fn is_history_managed(&self, owner: &OwnerId) -> Result<bool>;
     fn write_realtime_batch(
         &self,
         owner: &OwnerId,

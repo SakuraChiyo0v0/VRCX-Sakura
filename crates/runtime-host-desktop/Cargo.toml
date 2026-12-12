@@ -72,5 +72,6 @@ tokio-tungstenite = { version = "0.30", optional = true, features = ["rustls-tls
 reqwest = { workspace = true, optional = true, features = ["json", "multipart"] }
 
 [dev-dependencies]
+vrcx-0-collector-sync = { path = "../collector-sync" }
 vrcx-0-application = { path = "../application", features = ["test-utils"] }
 vrcx-0-application-core = { path = "../application-core", features = ["test-utils"] }

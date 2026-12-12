@@ -9,6 +9,15 @@ it.each(languageCodes)(
             `../localization/${locale}.json`
         );
         const memo = messages.view.settings.integrations.memo_sync;
+        const collector =
+            messages.view.settings.integrations.dataset_sync.collector;
+        expect(collector.title).toMatch(/\S/);
+        expect(collector.identity).toContain('{owner}');
+        expect(collector.identity).toContain('{device}');
+        expect(collector.times).toContain('{heartbeat}');
+        expect(collector.times).toContain('{upload}');
+        expect(collector.clear_pending).toMatch(/\S/);
+        expect(collector.enable).not.toBe(collector.disable);
         for (const name of [
             'latest_memo',
             'deleted',

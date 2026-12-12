@@ -70,6 +70,45 @@ pub struct RuntimeHostOptions {
     pub task_executor: Option<Arc<dyn RuntimeTaskExecutor>>,
 }
 
+struct CollectorSettings {
+    owner: String,
+    key: [u8; 32],
+    refresh_profiles: bool,
+}
+
+fn prepare_collector(paths: &AppPaths, settings: &CollectorSettings) -> Result<()> {
+    use vrcx_0_persistence::secrets;
+
+    secrets::init_collector_secrets(settings.key)?;
+    let marker = paths.app_data.join("collector.identity");
+    let expected = format!("sakura-collector-v1:{}", settings.owner);
+    match std::fs::read_to_string(&marker) {
+        Ok(sealed)
+            if secrets::is_sealed_secret(&sealed)
+                && secrets::open_secret(&sealed).as_deref() == Some(expected.as_str()) =>
+        {
+            Ok(())
+        }
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && !paths.db_file.try_exists()?
+                && !paths.config_file.try_exists()? =>
+        {
+            let sealed = secrets::seal_machine_secret(&expected).ok_or_else(|| {
+                vrcx_0_application_core::Error::Custom("Collector key unavailable".into())
+            })?;
+            let mut file = std::fs::File::create_new(marker)?;
+            std::io::Write::write_all(&mut file, sealed.as_bytes())?;
+            file.sync_all()?;
+            Ok(())
+        }
+        _ => Err(vrcx_0_application_core::Error::Custom(
+            "Collector directory, owner or encryption key mismatch".into(),
+        )
+        .into()),
+    }
+}
+
 pub(super) fn web_ua_app_version(app_version: &str, profile: RuntimeHostProfile) -> String {
     match profile {
         RuntimeHostProfile::Desktop => app_version.to_string(),
@@ -270,6 +309,13 @@ fn rollback_failed_data_dir_migration_startup(
 
 impl RuntimeHostStateBuilder {
     pub fn new(options: RuntimeHostOptions) -> Result<Self> {
+        Self::new_inner(options, None)
+    }
+
+    fn new_inner(
+        options: RuntimeHostOptions,
+        collector: Option<CollectorSettings>,
+    ) -> Result<Self> {
         let RuntimeHostOptions {
             realtime_origin,
             launched_from_autostart,
@@ -282,18 +328,36 @@ impl RuntimeHostStateBuilder {
         let prepared_migration = prepare_data_dir_migration_startup(&mut app_data_dir)?;
         let mut paths = AppPaths::from_app_data(app_data_dir.current_dir.clone());
         let mut profile_lock = ProfileLock::acquire(&paths.app_data)?;
-        let opened = match open_profile(&paths) {
-            Ok(opened) => opened,
-            Err(error) => {
-                let Some(prepared) = prepared_migration.as_ref() else {
-                    return Err(error);
-                };
-                tracing::warn!(error = %error, "migrated database failed to open; rolling back data directory pointer");
-                drop(profile_lock);
-                rollback_failed_data_dir_migration_startup(&mut app_data_dir, prepared)?;
-                paths = AppPaths::from_app_data(app_data_dir.current_dir.clone());
-                profile_lock = ProfileLock::acquire(&paths.app_data)?;
-                open_profile(&paths)?
+        if let Some(settings) = collector.as_ref() {
+            prepare_collector(&paths, settings)?;
+        } else if paths.app_data.join("collector.identity").try_exists()? {
+            return Err(vrcx_0_application_core::Error::Custom(
+                "Collector data requires the collector runtime".into(),
+            )
+            .into());
+        }
+        let opened = if collector.is_some() {
+            // A collector must never import legacy desktop profiles or scheduled restores.
+            OpenedProfile {
+                storage: Arc::new(StorageService::new(&paths.config_file)?),
+                db: Arc::new(DatabaseService::new(&paths.db_file)?),
+                legacy_vrcx_source: None,
+                legacy_vrcx_migration_status: LegacyVrcxMigrationStatus::unavailable(),
+            }
+        } else {
+            match open_profile(&paths) {
+                Ok(opened) => opened,
+                Err(error) => {
+                    let Some(prepared) = prepared_migration.as_ref() else {
+                        return Err(error);
+                    };
+                    tracing::warn!(error = %error, "migrated database failed to open; rolling back data directory pointer");
+                    drop(profile_lock);
+                    rollback_failed_data_dir_migration_startup(&mut app_data_dir, prepared)?;
+                    paths = AppPaths::from_app_data(app_data_dir.current_dir.clone());
+                    profile_lock = ProfileLock::acquire(&paths.app_data)?;
+                    open_profile(&paths)?
+                }
             }
         };
         if let Some(prepared) = prepared_migration.as_ref() {
@@ -317,15 +381,24 @@ impl RuntimeHostStateBuilder {
             Arc::clone(&db),
             Arc::clone(&storage),
         ));
-        prepare_secrets_at_rest(&db, local_config.clone(), profile);
-        let web = Arc::new(WebClient::new(
-            vrcx_0_outbound_adapters::LocalWebClientAdapter::new(
-                &storage,
-                Arc::clone(&db),
-                realtime_origin,
-                &web_ua_app_version(&app_version, profile),
-            )?,
-        ));
+        if let Some(settings) = collector.as_ref() {
+            vrcx_0_persistence::config::set_bool(
+                &db,
+                vrcx_0_application::social::PROFILE_BIO_SCAN_CONFIG_KEY,
+                settings.refresh_profiles,
+            )?;
+        } else {
+            prepare_secrets_at_rest(&db, local_config.clone(), profile);
+        }
+        let mut adapter = vrcx_0_outbound_adapters::LocalWebClientAdapter::new(
+            &storage,
+            Arc::clone(&db),
+            realtime_origin,
+            &web_ua_app_version(&app_version, profile),
+        )?;
+        let collector_session =
+            collector.map(|settings| (settings.owner, adapter.defer_cookie_writes()));
+        let web = Arc::new(WebClient::new(adapter));
         let image_cache = Arc::new(ImageCache::new(Arc::new(
             vrcx_0_outbound_adapters::LocalImageCacheAdapter::new(
                 paths.image_cache.clone(),
@@ -341,6 +414,7 @@ impl RuntimeHostStateBuilder {
             Arc::clone(&image_cache),
             tasks,
             local_config,
+            collector_session,
         ));
         let desktop_assembly =
             RuntimeHostDesktopAssemblyDeps::from_context(Arc::clone(&runtime_context));
@@ -485,6 +559,7 @@ impl RuntimeHostStateBuilder {
                 Arc::clone(&self.runtime_context.web),
                 backend_status.clone(),
             ));
+        let collector = self.runtime_context.collector_owner.is_some();
         let realtime_runtime = Arc::new(RealtimeHostRuntime::new(
             RealtimeHostRuntimeDeps {
                 store: realtime_store.clone(),
@@ -503,7 +578,11 @@ impl RuntimeHostStateBuilder {
                 auth_scope: self.runtime_context.auth_scope.clone(),
                 remote_mutations: Arc::clone(&self.runtime_context.remote_mutations),
                 local_game_context,
-                activity: Some(Arc::new(self.runtime_context.activity_router())),
+                activity: if collector {
+                    None
+                } else {
+                    Some(Arc::new(self.runtime_context.activity_router()))
+                },
                 notification_projection_observer: Some(Arc::new(
                     self.runtime_context
                         .realtime_notification_projection_observer_registry(),
@@ -511,17 +590,21 @@ impl RuntimeHostStateBuilder {
                 world_cache: Arc::clone(&self.runtime_context.world_cache),
                 file_cache: self.runtime_context.file_cache.clone(),
                 instance_dwell: Arc::clone(&self.runtime_context.instance_dwell),
-                print_cleanup: Arc::new(PrintCleanupQueueSink::new(
-                    self.runtime_context.print_cleanup.clone(),
-                    self.runtime_context.tasks.clone(),
-                    PrintCleanupDeps::new(
-                        self.runtime_context.print_adapter.clone(),
-                        self.runtime_context.print_adapter.clone(),
-                        self.runtime_context.event_bus.clone(),
-                        self.runtime_context.auth_scope.clone(),
-                        Arc::clone(&self.runtime_context.remote_mutations),
-                    ),
-                )),
+                print_cleanup: if collector {
+                    Arc::new(vrcx_0_application_core::NoopPrintCleanupInputSink)
+                } else {
+                    Arc::new(PrintCleanupQueueSink::new(
+                        self.runtime_context.print_cleanup.clone(),
+                        self.runtime_context.tasks.clone(),
+                        PrintCleanupDeps::new(
+                            self.runtime_context.print_adapter.clone(),
+                            self.runtime_context.print_adapter.clone(),
+                            self.runtime_context.event_bus.clone(),
+                            self.runtime_context.auth_scope.clone(),
+                            Arc::clone(&self.runtime_context.remote_mutations),
+                        ),
+                    ))
+                },
                 current_user_snapshot_sink,
             },
             Arc::clone(&self.runtime_context.web),
@@ -550,7 +633,8 @@ impl RuntimeHostStateBuilder {
                 auth_probe: Arc::new(
                     vrcx_0_outbound_adapters::VrchatAuthenticatedRuntimeAuthProbe::new(Arc::clone(
                         &self.web,
-                    )),
+                    ))
+                    .with_collector_owner(self.runtime_context.collector_owner.clone()),
                 ),
                 lifecycle_trail: Arc::new(
                     vrcx_0_outbound_adapters::LocalAuthenticatedRuntimeLifecycleTrail::new(
@@ -771,6 +855,36 @@ impl RuntimeHostState {
     }
 
     pub fn new(options: RuntimeHostOptions) -> Result<Self> {
+        Self::new_headless(options, None)
+    }
+
+    /// Open a dedicated collector profile. The key is never serialized with the profile.
+    pub fn new_collector(
+        options: RuntimeHostOptions,
+        owner: String,
+        key: [u8; 32],
+        refresh_profiles: bool,
+    ) -> Result<Self> {
+        if options.app_data_dir.source != AppDataDirSource::Cli || owner.trim().is_empty() {
+            return Err(vrcx_0_application_core::Error::Custom(
+                "Collector requires a dedicated directory and account".into(),
+            )
+            .into());
+        }
+        Self::new_headless(
+            options,
+            Some(CollectorSettings {
+                owner,
+                key,
+                refresh_profiles,
+            }),
+        )
+    }
+
+    fn new_headless(
+        options: RuntimeHostOptions,
+        collector: Option<CollectorSettings>,
+    ) -> Result<Self> {
         match options.profile {
             RuntimeHostProfile::Desktop => {
                 return Err(vrcx_0_application_core::Error::Custom(
@@ -780,7 +894,7 @@ impl RuntimeHostState {
             }
             RuntimeHostProfile::HeadlessData => {}
         }
-        RuntimeHostStateBuilder::new(options)?.finish(RuntimeHostComposition {
+        RuntimeHostStateBuilder::new_inner(options, collector)?.finish(RuntimeHostComposition {
             local_game_context: Arc::new(UnavailableLocalGameContextSource),
             group_order_source: Arc::new(UnavailableGroupOrderSource),
             friend_projection_observer: None,

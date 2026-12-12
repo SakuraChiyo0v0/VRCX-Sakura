@@ -1,0 +1,19 @@
+[package]
+name = "vrcx-0-collector-sync"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Headless Sakura history synchronization"
+
+[dependencies]
+vrcx-0-persistence = { path = "../persistence" }
+vrcx-0-sync-postgres = { path = "../sync-postgres" }
+vrcx-0-sync-protocol = { path = "../sync-protocol" }
+chrono.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

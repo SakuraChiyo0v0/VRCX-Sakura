@@ -25,6 +25,14 @@ impl LocalDatasetReplica {
         Self(db)
     }
 
+    pub fn set_managed(&self, owner: &str, managed: bool) -> DatasetReplicaResult<()> {
+        vrcx_0_persistence::collection_mode::set_managed(&self.0, owner, managed)
+    }
+
+    pub fn is_managed(&self, owner: &str) -> DatasetReplicaResult<bool> {
+        vrcx_0_persistence::collection_mode::is_managed(&self.0, owner)
+    }
+
     pub fn scan(&self) -> DatasetReplicaResult<DatasetSnapshot> {
         dataset::scan(&self.0)
     }

@@ -8,6 +8,7 @@ use crate::common::{row_i64, row_string, ParamsBuilder};
 use crate::realtime::{ensure_realtime_tables, normalize_user_table_prefix};
 use crate::{DatabaseService, Error, Result};
 use vrcx_0_core::OwnerId;
+use vrcx_0_sync_protocol::dataset::collection::automatic_profile_field;
 
 #[cfg(test)]
 mod tests;
@@ -54,6 +55,7 @@ pub fn observe_profile_fields(
         return Ok(());
     }
     let prefix = normalize_user_table_prefix(owner.as_str())?;
+    crate::collection_mode::ensure_table(db)?;
     ensure_history_table(db, &prefix)?;
     let table = format!("{TABLE_PREFIX}{prefix}{STATE_SUFFIX}");
     db.ensure_schema_once(&format!("profile-field-state:{prefix}"), || {
@@ -87,7 +89,12 @@ pub fn observe_profile_fields(
                     continue;
                 }
                 let old = row_string(previous, 0);
-                if old != value {
+                // Keep the comparison point fresh even when NAS owns the history.
+                if old != value
+                    && (observation.user_id == owner.as_str()
+                        || !automatic_profile_field(field.as_str())
+                        || crate::collection_mode::can_compare_profile_in(tx, &prefix, &last_seen)?)
+                {
                     let mut change = params.clone();
                     change.insert("@old".into(), old.into());
                     change.insert("@prior".into(), last_seen.into());

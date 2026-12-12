@@ -7,6 +7,7 @@ export type FeedCursor = {
 export type FeedReadModelResult<TRow = Record<string, unknown>> = {
     rows: TRow[];
     maxSequence: number;
+    managed?: boolean;
     persistedCursor?: FeedCursor | null;
     persistedHasMore?: boolean;
 };

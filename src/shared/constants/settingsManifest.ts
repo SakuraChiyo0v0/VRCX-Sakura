@@ -1362,6 +1362,12 @@ defineCard(
             labelKey: 'view.settings.integrations.dataset_sync.status_label'
         },
         {
+            key: 'collector',
+            labelKey: 'view.settings.integrations.dataset_sync.collector.title',
+            descriptionKey:
+                'view.settings.integrations.dataset_sync.collector.enable'
+        },
+        {
             key: 'dedup',
             labelKey: 'view.settings.integrations.dataset_sync.dedup.scan',
             descriptionKey:

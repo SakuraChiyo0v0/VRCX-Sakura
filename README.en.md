@@ -26,7 +26,7 @@ Sakura has had limited testing and may have stability or compatibility issues in
 
 Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
 
-**The sync, voice, screenshot and speed test improvements described here are available from `2.37.0-sakura.9`.** See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
+**Version `2.37.0-sakura.10` adds NAS friend history collection and linked photos in avatar details.** Sync, voice, high-resolution screenshot previews and speed test improvements are available from `2.37.0-sakura.9`. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
 
 The standalone Sakura build disables anonymous usage reporting, including install, startup and version reports. Checking for updates and loading contributor names still contact GitHub.
 
@@ -88,6 +88,14 @@ Sync combines refresh timestamps for identical profile details and merges matchi
 - **Resolve conflicts.** Expand the list to compare versions by page, refresh or choose which copy to keep. The current window reloads preferences such as language and layout after accepting remote settings. User note conflicts let you keep editing your draft. For world and avatar notes, choosing to overwrite saves your draft immediately.
 - **Switch workspaces or move data.** Pending changes and conflicts stay on this device when you switch workspaces. Reconnect to the old workspace to resume. Moving the app data directory also transfers sync state, duplicate recovery archives and voice settings. Cleanup leaves the originals of these three items in the old folder so you can verify the new copy before removing them.
 
+### NAS friend history collector
+
+Standalone recording remains the default. To keep recording with every PC off, run the [headless collector](guides/nas-collector.md) on your NAS. Upgrade every desktop sharing the workspace, import any outstanding recorder data and disable the offline recorder. Sign in on the NAS with the same VRChat account, a separate data folder and a dedicated key. Connect to your existing PostgreSQL workspace. In **Settings → Integrations → PostgreSQL data sync → Friend activity recording**, enable NAS mode and wait for the collector to become active.
+
+- The NAS records friend presence, visible location, status, avatar and relationship changes. Periodic profile checks and uploads of additional profile history are separate options, both off by default. Live updates, alerts, friend actions, game logs, screenshots and notes remain on the desktop.
+- The NAS saves events locally before uploading them to your PostgreSQL database. Desktops periodically pull changes and can read synced history offline. If only PostgreSQL goes down, an active collector queues events until the connection returns.
+- NAS downtime or a lost VRChat connection can leave gaps. Desktops never take over automatically. Restore connectivity and finish the handoff in the original workspace before returning to standalone recording or switching databases. Keep the key separate from the data directory.
+
 ### Speech and translation
 
 On Windows, open **Tools → Voice & translation**. For **Transcription** or **Translation**, enable VRChat’s OSC interface to send messages to the game. Select **Start listening** and wait for the listening indicator before speaking. Listening continues across pages. Each finished phrase goes to Chatbox as original text or a translation. The preview follows the current phrase and shows the shortened text if it exceeds 144 characters or 9 lines. A successful local submission does not confirm receipt in VRChat.
@@ -99,6 +107,8 @@ On Windows, open **Tools → Voice & translation**. For **Transcription** or **T
 In translation mode, choose **Google Translate** or **Baidu Translate**. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition. Only translation mode sends the recognized text to the selected provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
 
 ### Screenshots and images
+
+**Avatar details → Linked photos** shows local screenshots taken while wearing that avatar, newest first. Open a photo to browse in fullscreen. New screenshots appear as they are indexed. Only the photographer’s avatar ID counts. Photos without that ID and group shots where only someone else wore the avatar are excluded.
 
 **Settings → Media → Screenshot Helper** is on by default. When the game and Sakura accounts match, it can write world, instance and player details and the photographer’s avatar ID into the original PNG. If the game account is unknown or differs, Sakura only indexes the file. It leaves the avatar blank if it detects a swap within three seconds of capture or conflicting records. Longer delays in swap notifications can still cause errors.
 

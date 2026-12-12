@@ -19,7 +19,17 @@ pub fn get_default_cookies(db: &DatabaseService) -> Result<Option<String>, Error
     let Some(stored) = load_default_cookies_raw(db)? else {
         return Ok(None);
     };
+    if secrets::requires_encryption() && !secrets::is_sealed_secret(&stored) {
+        return Err(Error::Custom(
+            "Unencrypted collector session rejected".into(),
+        ));
+    }
     let Some(cookies) = secrets::open_secret(&stored) else {
+        if secrets::requires_encryption() {
+            return Err(Error::Custom(
+                "Collector session cannot be decrypted".into(),
+            ));
+        }
         tracing::info!(
             "stored cookies are not decryptable on this machine; treating as no session"
         );
@@ -62,6 +72,9 @@ fn seal_and_save_default_cookies(
     value: &str,
 ) -> Result<(), Error> {
     let sealed = secrets::seal_secret_with_status(previous, value);
+    if secrets::requires_encryption() && !sealed.encrypted {
+        return Err(Error::Custom("Failed to encrypt collector session".into()));
+    }
     if secrets::is_initialized() && !sealed.encrypted && !value.is_empty() {
         config::remove(db, secrets::CLEANUP_COMPLETED_CONFIG_KEY)?;
     }

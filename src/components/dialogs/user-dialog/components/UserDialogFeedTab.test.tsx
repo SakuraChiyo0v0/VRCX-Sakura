@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+    act,
     cleanup,
     fireEvent,
     render,
@@ -10,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FeedRow } from '@/components/feed/feedTypes';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 
 import {
     USER_DIALOG_FEED_LIMIT,
@@ -101,6 +103,35 @@ describe('UserDialogFeedPanel', () => {
             });
         });
         expect(mocks.queryFeedLatest).toHaveBeenCalledTimes(1);
+    });
+
+    it('only reads synchronized history for a managed account after backfill', async () => {
+        mocks.queryFeedLatest.mockResolvedValueOnce({
+            rows: [],
+            maxSequence: 0,
+            managed: true
+        });
+        render(
+            <UserDialogFeedPanel
+                active
+                currentUserId="usr_owner"
+                onBack={vi.fn()}
+                onOpenFullFeed={vi.fn()}
+                targetUserId="usr_friend"
+            />
+        );
+        await screen.findByText(
+            'view.feed.empty.no_feed_rows_match_the_current_filters'
+        );
+        mocks.queryFeedLatest.mockResolvedValueOnce({
+            rows: [{ rowId: 1, type: 'Offline', userId: 'usr_friend' }],
+            maxSequence: 0,
+            managed: true
+        });
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await screen.findByText('1 view.feed.label.rows');
+        expect(mocks.mergeFeedRowsWithLiveEntries).not.toHaveBeenCalled();
+        expect(mocks.prepareFeedRowsForCommit).not.toHaveBeenCalled();
     });
 
     it('goes back to the info tab from the hidden feed tab', () => {

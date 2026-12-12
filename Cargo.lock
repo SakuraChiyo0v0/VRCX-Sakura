@@ -9959,6 +9959,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vrcx-0-collector-sync"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "vrcx-0-persistence",
+ "vrcx-0-sync-postgres",
+ "vrcx-0-sync-protocol",
+]
+
+[[package]]
 name = "vrcx-0-composition"
 version = "0.1.0"
 dependencies = [
@@ -10014,12 +10029,16 @@ dependencies = [
 name = "vrcx-0-headless"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rpassword",
+ "rusqlite",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
  "tracing-subscriber",
  "vrcx-0-application-core",
+ "vrcx-0-collector-sync",
  "vrcx-0-composition",
  "vrcx-0-platform",
 ]
@@ -10359,6 +10378,7 @@ dependencies = [
  "vrcx-0-application-game",
  "vrcx-0-application-realtime",
  "vrcx-0-assistant",
+ "vrcx-0-collector-sync",
  "vrcx-0-composition",
  "vrcx-0-contracts",
  "vrcx-0-core",
@@ -10391,6 +10411,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "vrcx-0-sync-protocol",
 ]

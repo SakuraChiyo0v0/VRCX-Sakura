@@ -185,6 +185,33 @@ fn first_observation_only_records_a_baseline() -> Result<()> {
 }
 
 #[test]
+fn late_profile_response_does_not_rewind_bio_or_publish_an_event() -> Result<()> {
+    let (_dir, runtime, owner) = runtime_with_friend("profile-bio-late")?;
+    let store = MemoryProfileBioStore::default();
+    let observe = |bio: &str, time: &str| {
+        observe_profile_bio(&store, runtime.runtime(), &owner, &observation(bio), time)
+    };
+    assert_eq!(
+        observe("latest", "2026-09-18T12:00:00.000Z")?,
+        ProfileBioOutcome::Baseline
+    );
+    assert_eq!(
+        observe("stale", "2026-09-18T11:59:59.000Z")?,
+        ProfileBioOutcome::Unchanged
+    );
+    assert_eq!(
+        observe("same time", "2026-09-18T12:00:00Z")?,
+        ProfileBioOutcome::Unchanged
+    );
+    assert!(bio_rows(&runtime, &owner).is_empty());
+    assert_eq!(
+        store.last_seen(&owner, "usr_friend")?.unwrap().bio,
+        "latest"
+    );
+    Ok(())
+}
+
+#[test]
 fn changed_bio_writes_a_feed_row_and_moves_the_baseline() -> Result<()> {
     let (_dir, runtime, owner) = runtime_with_friend("profile-bio-changed")?;
     let store = MemoryProfileBioStore::default();

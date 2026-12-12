@@ -19,6 +19,7 @@ use vrcx_0_contracts::realtime::{FriendLogDelete, FriendLogUpsert};
 use vrcx_0_core::friend_log::{
     plan_friend_log_upsert, FriendLogCurrent, FriendLogUpsertInput, FriendLogUpsertPlan,
 };
+use vrcx_0_sync_protocol::dataset::collection::automatic_relationship;
 
 pub fn friend_log_current_list(
     db: &DatabaseService,
@@ -177,7 +178,8 @@ pub fn friend_log_replace_current(
     ensure_realtime_tables(db, &user_prefix)?;
     let history_count = db.write_transaction(|tx| {
         let mut written_history_count = 0;
-        for entry in &options.history_entries {
+        let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
+        for entry in options.history_entries.iter().filter(|_| !managed) {
             let target_user_id = normalize_text(&entry.user_id);
             if target_user_id.is_empty() {
                 continue;
@@ -191,7 +193,7 @@ pub fn friend_log_replace_current(
                 written_history_count += 1;
             }
         }
-        for entry in &options.added_history_entries {
+        for entry in options.added_history_entries.iter().filter(|_| !managed) {
             let target_user_id = normalize_text(&entry.user_id);
             if target_user_id.is_empty() {
                 continue;
@@ -261,6 +263,7 @@ pub fn friend_log_delete_current_array(
     let result = db.write_transaction(|tx| {
         let mut deleted_count = 0;
         let mut written_history_count = 0;
+        let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
         for target_user_id in &normalized_ids {
             let affected = tx.execute_non_query(
                 &format!("DELETE FROM {user_prefix}_friend_log_current WHERE user_id = @user_id"),
@@ -270,6 +273,9 @@ pub fn friend_log_delete_current_array(
             )?;
             if affected > 0 {
                 deleted_count += affected;
+                if managed {
+                    continue;
+                }
                 if let Some(entry) = options
                     .history_entries
                     .iter()
@@ -326,10 +332,11 @@ pub fn friend_log_upsert_current(
             return Ok::<(bool, i64), crate::Error>((false, 0));
         };
         let mut history_count = 0;
+        let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
         if let Some(history_entry) = options
             .history_entry
             .as_ref()
-            .filter(|_| written.inserted || options.force_history)
+            .filter(|_| !managed && (written.inserted || options.force_history))
         {
             let mut history_entry = history_entry.clone();
             history_entry.user_id = target_user_id.clone();
@@ -362,7 +369,12 @@ pub fn friend_log_history_add(
     ensure_realtime_tables(db, &user_prefix)?;
     let count = db.write_transaction(|tx| {
         let mut written_count = 0;
+        let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
         for entry in &entries {
+            // Outgoing request/cancellation exists only on the initiating desktop.
+            if managed && automatic_relationship(entry.r#type.trim()) {
+                continue;
+            }
             if entry.r#type.trim().is_empty() || entry.user_id.trim().is_empty() {
                 continue;
             }
@@ -521,6 +533,7 @@ pub(crate) fn upsert_friend_log_current(
     tx: &mut DatabaseWriteTransaction<'_>,
     user_prefix: &str,
     entry: &FriendLogUpsert,
+    record_history: bool,
 ) -> Result<u64, Error> {
     let Some(WrittenFriendLogCurrent {
         plan, mut affected, ..
@@ -538,6 +551,9 @@ pub(crate) fn upsert_friend_log_current(
     else {
         return Ok(0);
     };
+    if !record_history {
+        return Ok(affected);
+    }
     for history in &plan.history {
         affected = affected.saturating_add(add_friend_log_history(
             tx,
@@ -561,6 +577,7 @@ pub(crate) fn delete_friend_log_current(
     tx: &mut DatabaseWriteTransaction<'_>,
     user_prefix: &str,
     entry: &FriendLogDelete,
+    record_history: bool,
 ) -> Result<u64, Error> {
     let target_user_id = normalize_text(&entry.target_user_id);
     if target_user_id.is_empty() {
@@ -583,7 +600,7 @@ pub(crate) fn delete_friend_log_current(
         &ParamsBuilder::new().set("user_id", target_user_id).build(),
     )?;
     let mut affected = affected_count(deleted);
-    if deleted > 0 {
+    if deleted > 0 && record_history {
         affected = affected.saturating_add(add_friend_log_history(
             tx,
             user_prefix,

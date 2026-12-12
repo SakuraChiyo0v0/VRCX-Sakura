@@ -94,6 +94,22 @@ impl DatabaseMaintenancePort for RuntimeDatabaseMaintenanceAdapter {
 }
 
 impl RuntimeHostState {
+    /// Only the collector records this local health marker. It is excluded from portable config.
+    pub fn collector_storage_probe(&self) -> crate::Result<()> {
+        if self.runtime_context.collector_owner.is_none() {
+            return Err(vrcx_0_application_core::Error::Custom(
+                "Storage probe requires a collector profile".into(),
+            )
+            .into());
+        }
+        vrcx_0_persistence::config::set_string(
+            &self.db,
+            "collectorLastWritable",
+            &chrono::Utc::now().to_rfc3339(),
+        )?;
+        Ok(())
+    }
+
     pub fn release_profile_lock(&self) {
         self._profile_lock.release();
     }
@@ -146,6 +162,9 @@ impl RuntimeHostState {
                 database_maintenance,
                 self.runtime_context.tasks.clone(),
             );
+        if self.runtime_context.collector_owner.is_some() {
+            return;
+        }
         self.runtime_context
             .vrc_status
             .start_loop(self.runtime_context.tasks.clone());

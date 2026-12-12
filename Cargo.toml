@@ -35,6 +35,7 @@ members = [
     "crates/assistant",
     "crates/sync-protocol",
     "crates/sync-postgres",
+    "crates/collector-sync",
     "crates/sync-server"
 ]
 default-members = [

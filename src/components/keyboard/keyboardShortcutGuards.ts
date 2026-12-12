@@ -52,7 +52,12 @@ const MODAL_DIALOG_SELECTOR =
     ':is([role="dialog"], [role="alertdialog"]):not([aria-modal="false"])';
 
 export function hasOpenDialogOutside(owner: Element | null) {
+    // Base UI renders nested dialogs in separate portals from their parents.
+    const nested = owner
+        ?.closest(MODAL_DIALOG_SELECTOR)
+        ?.hasAttribute('data-nested');
     for (const dialog of document.querySelectorAll(MODAL_DIALOG_SELECTOR)) {
+        if (nested && dialog.hasAttribute('data-nested-dialog-open')) continue;
         if (
             dialog.getClientRects().length &&
             !(owner && dialog.contains(owner))

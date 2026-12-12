@@ -260,8 +260,24 @@ impl RealtimeHostRuntime {
         &self,
         generation: u64,
         owner_user_id: &OwnerId,
-        entries: Vec<FeedLiveEntry>,
+        mut entries: Vec<FeedLiveEntry>,
     ) {
+        // Friend state and activity notifications have already been fanned out.
+        // Do not inject a second observation into a history sourced from NAS.
+        if !entries.is_empty()
+            && self
+                .deps
+                .store
+                .is_history_managed(owner_user_id)
+                .unwrap_or(true)
+        {
+            entries.retain(|entry| {
+                matches!(
+                    entry,
+                    FeedLiveEntry::OnPlayerJoining { .. } | FeedLiveEntry::InstanceClosed { .. }
+                )
+            });
+        }
         self.feed.emit_entries(
             || self.active_feed_scope(),
             generation,
@@ -271,6 +287,12 @@ impl RealtimeHostRuntime {
     }
 
     pub(super) fn emit_feed_patch(&self, id: String, fields: RealtimeEntryCorrectionFields) {
+        if self
+            .active_feed_scope()
+            .is_some_and(|(_, owner)| self.deps.store.is_history_managed(&owner).unwrap_or(true))
+        {
+            return;
+        }
         self.feed
             .emit_patch(|| self.active_feed_scope(), id, fields);
     }

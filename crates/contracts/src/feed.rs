@@ -112,6 +112,8 @@ pub struct FeedLiveEntryInput {
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedReadModelOutput {
+    /// This account reads its history from the synchronized local replica.
+    pub managed: bool,
     pub rows: Vec<FeedRowOutput>,
     pub max_sequence: i64,
     pub persisted_cursor: Option<FeedCursorInput>,

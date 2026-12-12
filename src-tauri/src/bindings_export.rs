@@ -425,6 +425,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::local::memos::app__memo_save_user,
             commands::local::memos::app__memo_save_user_checked,
             commands::application::dataset_sync::app__dataset_sync_status,
+            commands::application::dataset_sync::app__dataset_sync_collector_status,
+            commands::application::dataset_sync::app__dataset_sync_set_collector,
             commands::application::dataset_sync::app__dataset_sync_connect,
             commands::application::dataset_sync::app__dataset_sync_confirm_connect,
             commands::application::dataset_sync::app__dataset_sync_sync_now,

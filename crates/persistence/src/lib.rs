@@ -5,6 +5,7 @@ pub mod assistant;
 pub mod avatars;
 pub mod browse_history;
 pub mod cache_entities;
+pub mod collection_mode;
 pub(crate) mod common;
 pub mod config;
 pub mod cookies;

@@ -1,4 +1,5 @@
 import type {
+    CollectorStatus,
     DatabaseConnectionInput,
     DatasetStatus as DatasetSyncStatus,
     DatasetPreview as DatasetSyncPreview,
@@ -13,6 +14,7 @@ import { normalizePlatformError } from '@/platform/tauri/errors';
 import { invokeTauri } from '@/platform/tauri/invoke';
 
 export type {
+    CollectorStatus,
     DatasetSyncStatus,
     DatasetSyncPreview,
     DatasetSyncConflict,
@@ -31,6 +33,16 @@ async function invoke<T>(
 
 export const datasetSyncService = {
     status: () => invoke<DatasetSyncStatus>('app__dataset_sync_status'),
+    collectorStatus: (owner: string) =>
+        invoke<CollectorStatus>('app__dataset_sync_collector_status', {
+            owner
+        }),
+    setCollector: (
+        binding: Pick<CollectorStatus, 'owner' | 'workspace' | 'generation'> & {
+            device: string;
+            enabled: boolean;
+        }
+    ) => invoke<CollectorStatus>('app__dataset_sync_set_collector', binding),
     connect: (input: DatabaseConnectionInput) =>
         invoke<DatasetSyncPreview>('app__dataset_sync_connect', { input }),
     confirmConnect: (previewToken: string, uploads: DatasetUploads) =>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { userActivityViewService } from '@/services/userActivityViewService';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 
 import {
     normalizeHeatmapBuckets,
@@ -21,6 +22,9 @@ export function useActivityHeatmap(
 ): ActivityHeatmap {
     const [rawBuckets, setRawBuckets] = useState<number[]>(EMPTY_BUCKETS);
     const requestIdRef = useRef(0);
+    const backfillRevision = useOfflineRecordStore(
+        (state) => state.backfillRevision
+    );
 
     useEffect(() => {
         const requestId = requestIdRef.current + 1;
@@ -47,7 +51,7 @@ export function useActivityHeatmap(
                     setRawBuckets(EMPTY_BUCKETS);
                 }
             });
-    }, [ownerUserId, range]);
+    }, [ownerUserId, range, backfillRevision]);
 
     const normalizedBuckets = useMemo(
         () => normalizeHeatmapBuckets(rawBuckets),

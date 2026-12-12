@@ -7,6 +7,7 @@ description = "PostgreSQL storage for VRCX synchronization"
 
 [dependencies]
 chrono = { workspace = true }
+url.workspace = true
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "json", "runtime-tokio", "tls-rustls-ring-webpki"] }

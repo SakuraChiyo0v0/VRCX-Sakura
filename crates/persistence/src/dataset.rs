@@ -7,6 +7,7 @@ use vrcx_0_sync_protocol::dataset::{DatasetKey, DatasetRow};
 use crate::{DatabaseService, Error, Result};
 
 mod codec;
+pub mod collector;
 mod policy;
 mod profile;
 mod schema;
@@ -293,7 +294,18 @@ fn invalidate_location_caches(
 ) -> Result<()> {
     let mut owners = BTreeSet::new();
     let mut shared = false;
+    let mut social = BTreeSet::new();
     for change in changes {
+        if change.before.row != change.after.row {
+            if let Some(prefix) = change.prefix.filter(|_| {
+                let name = &change.after.key.table;
+                name.ends_with("_feed_online_offline")
+                    || name.ends_with("_feed_gps")
+                    || name.ends_with("_friend_log_history")
+            }) {
+                social.insert(prefix);
+            }
+        }
         if change.after.key.table != "gamelog_location" || change.before.row == change.after.row {
             continue;
         }
@@ -302,11 +314,10 @@ fn invalidate_location_caches(
                 owners.insert(prefix);
             } else {
                 shared = true;
-                break;
             }
         }
     }
-    if !shared && owners.is_empty() {
+    if !shared && owners.is_empty() && social.is_empty() {
         return Ok(());
     }
     for table in schema::installed_tables(connection)? {
@@ -321,11 +332,13 @@ fn invalidate_location_caches(
             let Some(prefix) = table.strip_suffix(suffix) else {
                 continue;
             };
-            if shared || owners.contains(prefix) {
-                let filter = if suffix == "_activity_sync_state_v2" {
-                    " WHERE is_self=1"
-                } else {
-                    ""
+            let own_visits = shared || owners.contains(prefix);
+            let friends = social.contains(prefix);
+            if own_visits || friends {
+                let filter = match (suffix, own_visits, friends) {
+                    ("_activity_sync_state_v2", true, false) => " WHERE is_self=1",
+                    ("_activity_sync_state_v2", false, true) => " WHERE is_self=0",
+                    _ => "",
                 };
                 connection
                     .execute(

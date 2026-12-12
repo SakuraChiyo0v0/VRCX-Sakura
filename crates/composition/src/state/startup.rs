@@ -172,6 +172,15 @@ impl RuntimeHostState {
         let interactive_login = cli_login_prompt.is_some();
         let auth_result = if let Some(prompt) = cli_login_prompt {
             self.authenticate_cli_interactive(prompt).await
+        } else if let Some(owner) = &self.runtime_context.collector_owner {
+            // Never fall back to a saved password or a different profile in an unattended process.
+            current_user_from_cookie(
+                self.runtime_context.login_api.as_ref(),
+                owner.clone(),
+                String::new(),
+                String::new(),
+            )
+            .await
         } else if let Some(session) = authenticated_session {
             current_user_from_cookie(
                 self.runtime_context.login_api.as_ref(),
@@ -195,7 +204,9 @@ impl RuntimeHostState {
                 reason,
                 status_code,
             }) => {
-                self.clear_invalid_non_interactive_auth_session(&user_id, &reason);
+                if self.runtime_context.collector_owner.is_none() {
+                    self.clear_invalid_non_interactive_auth_session(&user_id, &reason);
+                }
                 return Err(crate::Error::AuthSessionInvalidated {
                     reason,
                     status_code,
@@ -225,6 +236,25 @@ impl RuntimeHostState {
         result
     }
 
+    pub(super) fn save_collector_session(
+        &self,
+        session: &AuthenticatedRuntimeSession,
+    ) -> Result<()> {
+        if self.runtime_context.collector_owner.as_deref() != Some(session.user_id.as_str()) {
+            return Err(crate::Error::AuthInteractionRequired(
+                "Collector account mismatch".into(),
+            ));
+        }
+        let cookies = self.web.get_cookies();
+        if cookies.is_empty() || self.web.auth_cookie_value().is_none() {
+            return Err(crate::Error::AuthInteractionRequired(
+                "Collector session unavailable".into(),
+            ));
+        }
+        vrcx_0_persistence::cookies::save_default_cookies(&self.db, &cookies)?;
+        Ok(())
+    }
+
     fn start_authenticated_runtime_session_inner(
         &self,
         session: AuthenticatedRuntimeSession,
@@ -234,6 +264,10 @@ impl RuntimeHostState {
                 "Authenticated runtime requires an authenticated user id.".into(),
             )
             .into());
+        }
+        if let Some(writes_allowed) = &self.runtime_context.collector_cookie_writes {
+            self.save_collector_session(&session)?;
+            writes_allowed.store(true, std::sync::atomic::Ordering::Release);
         }
         let auth_scope = self.runtime_context.auth_scope.set_identity(
             &session.user_id,
@@ -254,31 +288,35 @@ impl RuntimeHostState {
             snapshot,
         );
 
-        let print_cleanup_trigger = PrintCleanupTrigger {
-            user_id: session.user_id.clone(),
-            endpoint: session.endpoint.clone(),
-            reason: "baseline".to_string(),
-        };
-        self.runtime_context.print_cleanup.schedule(
-            &self.runtime_context.tasks,
-            PrintCleanupDeps::new(
-                self.runtime_context.print_adapter.clone(),
-                self.runtime_context.print_adapter.clone(),
-                self.runtime_context.event_bus.clone(),
-                self.runtime_context.auth_scope.clone(),
-                Arc::clone(&self.runtime_context.remote_mutations),
-            ),
-            print_cleanup_trigger,
-        );
+        if self.runtime_context.collector_owner.is_none() {
+            let print_cleanup_trigger = PrintCleanupTrigger {
+                user_id: session.user_id.clone(),
+                endpoint: session.endpoint.clone(),
+                reason: "baseline".to_string(),
+            };
+            self.runtime_context.print_cleanup.schedule(
+                &self.runtime_context.tasks,
+                PrintCleanupDeps::new(
+                    self.runtime_context.print_adapter.clone(),
+                    self.runtime_context.print_adapter.clone(),
+                    self.runtime_context.event_bus.clone(),
+                    self.runtime_context.auth_scope.clone(),
+                    Arc::clone(&self.runtime_context.remote_mutations),
+                ),
+                print_cleanup_trigger,
+            );
+        }
         self.backend_runtime.set_phase(BackendRuntimePhase::Running);
         self.establish_authenticated_session_projection(&session, auth_scope.generation);
         self.authenticated_runtime
             .start(session, auth_scope.clone())?;
-        self.activity_warmup
-            .schedule(activity_warmup_user_id, auth_scope.generation);
         self.start_social_maintenance_loops();
-        self.start_profile_maintenance_loops();
-        self.authenticated_session_maintenance.schedule(auth_scope);
+        if self.runtime_context.collector_owner.is_none() {
+            self.activity_warmup
+                .schedule(activity_warmup_user_id, auth_scope.generation);
+            self.start_profile_maintenance_loops();
+            self.authenticated_session_maintenance.schedule(auth_scope);
+        }
         Ok(self.backend_runtime.snapshot())
     }
 }

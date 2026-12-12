@@ -24,7 +24,7 @@ impl LocalProfileBioStore {
 
 impl ProfileBioStore for LocalProfileBioStore {
     fn last_seen(&self, owner: &OwnerId, user_id: &str) -> Result<Option<ProfileBioRecord>> {
-        profile_bio::profile_bio_get(&self.db, owner, user_id).map_err(crate::Error::from)
+        profile_bio::profile_bio_baseline(&self.db, owner, user_id).map_err(crate::Error::from)
     }
 
     fn record(&self, owner: &OwnerId, user_id: &str, record: &ProfileBioRecord) -> Result<()> {

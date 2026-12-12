@@ -47,6 +47,70 @@ fn record(db: &DatabaseService, owner: &OwnerId, second: u8, value: Value) {
 }
 
 #[test]
+fn managed_history_tracks_comparisons_but_keeps_self_and_represented_group_history(
+) -> crate::Result<()> {
+    let root = TempProfile::new();
+    let db = root.db();
+    let owner = OwnerId::new("usr_owner");
+    crate::collection_mode::set_managed(&db, owner.as_str(), true)?;
+    for (time, value) in [("01", "a"), ("02", "b")] {
+        for user in [owner.as_str(), "usr_friend"] {
+            observe_profile_fields(
+                &db,
+                &owner,
+                &ProfileFieldObservation {
+                    user_id: user.into(),
+                    observed_at: format!("2026-12-12T11:12:{time}.000Z"),
+                    fields: vec![
+                        (ProfileHistoryField::BioLinks, json!([value])),
+                        (ProfileHistoryField::RepresentedGroup, json!(value)),
+                    ],
+                },
+            )?;
+        }
+    }
+    let read = |user: &str| {
+        query_profile_history(
+            &db,
+            &owner,
+            ProfileHistoryQuery {
+                target_user_id: user.to_owned(),
+                fields: vec![
+                    ProfileHistoryField::BioLinks,
+                    ProfileHistoryField::RepresentedGroup,
+                ],
+                ..query(&owner, None)
+            },
+        )
+    };
+    assert_eq!(read(owner.as_str())?.entries.len(), 2);
+    let friend = read("usr_friend")?;
+    assert_eq!(friend.entries.len(), 1);
+    assert_eq!(
+        friend.entries[0].field,
+        ProfileHistoryField::RepresentedGroup
+    );
+    crate::collection_mode::set_managed(&db, owner.as_str(), false)?;
+    db.execute_non_query(
+        "UPDATE dataset_sync_collection_mode SET resumed_at='2026-12-12T11:12:02.500Z'",
+        &Default::default(),
+    )?;
+    for (time, value, count) in [("03", "c", 1), ("04", "d", 2)] {
+        observe_profile_fields(
+            &db,
+            &owner,
+            &ProfileFieldObservation {
+                user_id: "usr_friend".into(),
+                observed_at: format!("2026-12-12T11:12:{time}.000Z"),
+                fields: vec![(ProfileHistoryField::BioLinks, json!([value]))],
+            },
+        )?;
+        assert_eq!(read("usr_friend")?.entries.len(), count);
+    }
+    Ok(())
+}
+
+#[test]
 fn baseline_repeated_and_late_observations_do_not_create_changes() {
     let root = TempProfile::new();
     let db = root.db();
@@ -83,6 +147,12 @@ fn backup_includes_history_only_when_uploads_are_allowed() {
     let owner = OwnerId::new("usr_owner");
     record(&db, &owner, 0, json!([]));
     record(&db, &owner, 1, json!(["https://example.test/a"]));
+    crate::collection_mode::set_managed(&db, owner.as_str(), true).unwrap();
+    assert!(crate::dataset::scan(&db)
+        .unwrap()
+        .rows
+        .iter()
+        .all(|row| row.key.table != "dataset_sync_collection_mode"));
     for allow in [false, true] {
         let snapshot = root.0.join(format!("backup-{allow}.sqlite3"));
         db.vacuum_into(&snapshot).unwrap();
@@ -105,7 +175,8 @@ fn backup_includes_history_only_when_uploads_are_allowed() {
         assert!(data
             .excluded_tables
             .iter()
-            .all(|table| !table.table.ends_with(STATE_SUFFIX)));
+            .all(|table| !table.table.ends_with(STATE_SUFFIX)
+                && table.table != "dataset_sync_collection_mode"));
     }
 }
 

@@ -21,7 +21,15 @@ pub(in crate::state) async fn run_background_profile_bio_scan(
         .get_bool(PROFILE_BIO_SCAN_CONFIG_KEY, false)
         .unwrap_or(false);
     let Some(session) =
-        background_capability_session_identity(context.session_slot).filter(|_| enabled)
+        background_capability_session_identity(context.session_slot).filter(|session| {
+            // Waiting for a handoff must not put the scanner in its normal idle cooldown.
+            enabled
+                && !vrcx_0_persistence::collection_mode::is_managed(
+                    context.db,
+                    &session.current_user_id,
+                )
+                .unwrap_or(true)
+        })
     else {
         context.background_jobs.mark_scheduled(
             BACKGROUND_PROFILE_BIO_SCAN_JOB,

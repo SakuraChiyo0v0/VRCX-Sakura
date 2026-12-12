@@ -1059,6 +1059,24 @@ export const commands = {
         }),
     appDatasetSyncStatus: () =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_status'),
+    appDatasetSyncCollectorStatus: (owner: string) =>
+        __TAURI_INVOKE<CollectorStatus>('app__dataset_sync_collector_status', {
+            owner
+        }),
+    appDatasetSyncSetCollector: (
+        owner: string,
+        workspace: string,
+        device: string,
+        generation: string,
+        enabled: boolean
+    ) =>
+        __TAURI_INVOKE<CollectorStatus>('app__dataset_sync_set_collector', {
+            owner,
+            workspace,
+            device,
+            generation,
+            enabled
+        }),
     appDatasetSyncConnect: (input: DatabaseConnectionInput) =>
         __TAURI_INVOKE<DatasetPreview>('app__dataset_sync_connect', { input }),
     appDatasetSyncConfirmConnect: (
@@ -4263,6 +4281,23 @@ export type ClipboardImage = {
     dataBase64: string;
 };
 
+export type CollectorStatus = {
+    owner: string;
+    workspace: string;
+    device: string | null;
+    generation: string;
+    managed: boolean;
+    releasing: boolean;
+    ready: boolean;
+    online: boolean;
+    pending: number;
+    profileHistory: boolean;
+    lastHeartbeatAt: string | null;
+    lastUploadAt: string | null;
+    gap: string | null;
+    blocker: string | null;
+};
+
 export type CommunityThemeAuthor = {
     name: string;
     github: string;
@@ -5322,6 +5357,8 @@ export type FeedLoggerWebhookFormat = 'discord' | 'text';
 export type FeedQueryMode = 'search' | 'lookup' | 'instance';
 
 export type FeedReadModelOutput = {
+    /**  This account reads its history from the synchronized local replica. */
+    managed: boolean;
     rows: FeedRowOutput[];
     maxSequence: number;
     persistedCursor: FeedCursorInput | null;

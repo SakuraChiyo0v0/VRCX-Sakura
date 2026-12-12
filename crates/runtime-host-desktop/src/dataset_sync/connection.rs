@@ -124,21 +124,8 @@ fn postgres_options(input: &DatabaseParameters) -> Result<PgConnectOptions, Sync
             (options, mode.is_some())
         }
         DatabaseParameters::ConnectionString { value } => {
-            let value = value.trim();
-            let url = url::Url::parse(value)
-                .map_err(|_| SyncError::message("请输入有效的 PostgreSQL 连接串"))?;
-            if !matches!(url.scheme(), "postgresql" | "postgres") {
-                return Err(SyncError::message(
-                    "PostgreSQL 连接串须以 postgresql:// 或 postgres:// 开头",
-                ));
-            }
-            let explicit = url
-                .query_pairs()
-                .any(|(key, _)| matches!(key.as_ref(), "sslmode" | "ssl-mode"));
-            let options = value
-                .parse()
-                .map_err(|_| SyncError::message("PostgreSQL 连接串格式或参数无效"))?;
-            (options, explicit)
+            return vrcx_0_sync_postgres::dataset::collection::connection_url(value)
+                .map_err(|_| SyncError::message("PostgreSQL 连接串格式或参数无效"));
         }
     };
     let host = options.get_host();
@@ -173,6 +160,9 @@ impl From<StoreError> for SyncError {
             StoreError::BackupDamaged => Self::message("云端备份完整性校验失败"),
             StoreError::OperationReuse => Self::message("同步操作编号已被另一条改动使用"),
             StoreError::Codec(_) => Self::message("数据库同步记录格式无效"),
+            StoreError::InvalidDatasetRequest(
+                vrcx_0_sync_postgres::dataset::collection::CHANGED,
+            ) => Self::message("采集器状态已变化，请刷新状态后重试"),
             StoreError::InvalidDatasetRequest(_) => Self::message("全量同步记录或备份超出支持范围"),
             StoreError::DatasetIntegrity => Self::message("全量同步数据完整性检查失败"),
             StoreError::Database(error) => map_database_error(error),

@@ -42,6 +42,8 @@ const FILE_CACHE_WORKING_CAPACITY: u64 = 256;
 
 #[derive(Clone)]
 pub(crate) struct RuntimeHostContext {
+    pub(crate) collector_owner: Option<String>,
+    pub(crate) collector_cookie_writes: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) db: Arc<DatabaseService>,
     pub(crate) web: Arc<WebClient>,
     pub(crate) image_cache: Arc<ImageCache>,
@@ -106,6 +108,7 @@ impl RuntimeHostDesktopAssemblyDeps {
             image_cache,
             TaskSupervisor::new(),
             config_store,
+            None,
         )))
     }
 
@@ -275,7 +278,10 @@ impl RuntimeHostContext {
         image_cache: Arc<ImageCache>,
         tasks: TaskSupervisor,
         local_config: Arc<vrcx_0_outbound_adapters::LocalConfigStore>,
+        collector_session: Option<(String, Arc<std::sync::atomic::AtomicBool>)>,
     ) -> Self {
+        let (collector_owner, collector_cookie_writes) = collector_session.unzip();
+        let collector = collector_owner.is_some();
         let config_store: Arc<dyn ConfigStore> = local_config.clone();
         let profile_config: Arc<dyn ProfileConfigStore> = local_config.clone();
         let auth_credentials: Arc<dyn AuthCredentialStore> = local_config;
@@ -347,21 +353,27 @@ impl RuntimeHostContext {
             )),
             event_bus.clone(),
         );
-        activity_sinks.add(Arc::new(NotificationWebhookSink::new(
-            NotificationWebhookSinkDeps {
-                session: session.clone(),
-                config: Arc::clone(&config_store),
-                do_not_disturb: notification_do_not_disturb.clone(),
-                resolver: Arc::clone(&notification_resolver),
-                webhook_transport: notification_webhook_transport,
-                diagnostics: diagnostics.clone(),
-                monitor: webhook_delivery_monitor.clone(),
-                tasks: tasks.clone(),
-            },
-        )));
-        activity_router.set_sink(activity_sinks.clone());
+        if !collector {
+            activity_sinks.add(Arc::new(NotificationWebhookSink::new(
+                NotificationWebhookSinkDeps {
+                    session: session.clone(),
+                    config: Arc::clone(&config_store),
+                    do_not_disturb: notification_do_not_disturb.clone(),
+                    resolver: Arc::clone(&notification_resolver),
+                    webhook_transport: notification_webhook_transport,
+                    diagnostics: diagnostics.clone(),
+                    monitor: webhook_delivery_monitor.clone(),
+                    tasks: tasks.clone(),
+                },
+            )));
+            activity_router.set_sink(activity_sinks.clone());
+        }
         let mutual_graph_fetch = MutualGraphFetchRuntime::with_event_bus(event_bus.clone());
-        let remote_mutations = Arc::new(RemoteMutationGate::default());
+        let remote_mutations = Arc::new(if collector {
+            RemoteMutationGate::read_only()
+        } else {
+            RemoteMutationGate::default()
+        });
         let print_adapter = Arc::new(vrcx_0_outbound_adapters::LocalPrintAdapter::new(
             Arc::clone(&db),
             Arc::clone(&web),
@@ -389,6 +401,8 @@ impl RuntimeHostContext {
             ),
         );
         Self {
+            collector_owner,
+            collector_cookie_writes,
             db,
             web,
             image_cache,
@@ -409,7 +423,11 @@ impl RuntimeHostContext {
             favorite_store,
             favorite_remote,
             vrc_status,
-            login_session: LoginSessionRuntime::new(),
+            login_session: if collector {
+                LoginSessionRuntime::session_only()
+            } else {
+                LoginSessionRuntime::new()
+            },
             auth_credentials,
             login_api,
             auth_cookies,
@@ -563,7 +581,9 @@ impl RuntimeHostContext {
     }
 
     pub fn enqueue_auth_webhook(&self, event: AuthWebhookEvent) {
-        self.auth_webhook_queue.enqueue(event);
+        if self.collector_owner.is_none() {
+            self.auth_webhook_queue.enqueue(event);
+        }
     }
 
     pub fn webhook_delivery_snapshot(&self) -> WebhookDeliverySnapshot {

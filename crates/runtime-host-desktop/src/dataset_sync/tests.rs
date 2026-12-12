@@ -12,6 +12,8 @@ use vrcx_0_persistence::{dataset, secrets, storage::StorageService, DatabaseServ
 use super::*;
 use super::{DatabaseEngine, DatabaseParameters};
 
+mod collector;
+
 fn new_profile(path: &Path) -> (Arc<DatabaseService>, DatasetSyncRuntime) {
     let db = Arc::new(DatabaseService::new(&path.join(DATABASE_FILE_NAME)).unwrap());
     vrcx_0_persistence::game_log::ensure_game_log_tables(&db).unwrap();
@@ -636,7 +638,7 @@ async fn manual_dedup_removes_existing_and_unsynced_copies_and_replays_retiremen
         .collect();
     let imported = remote
         .backend
-        .push(&binding.workspace, &old_rows)
+        .push(&binding.workspace, &old_rows, &[])
         .await
         .unwrap();
     assert!(imported

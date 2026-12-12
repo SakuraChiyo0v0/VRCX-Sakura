@@ -4,6 +4,10 @@ use vrcx_0_persistence::secrets;
 use crate::LocalConfigStore;
 
 impl AuthCredentialStore for LocalConfigStore {
+    fn requires_encryption(&self) -> bool {
+        secrets::requires_encryption()
+    }
+
     fn is_encrypting_writes(&self) -> bool {
         secrets::is_encrypting_writes()
     }

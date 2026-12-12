@@ -16,6 +16,7 @@ pub const CLEANUP_COMPLETED_CONFIG_KEY: &str = "secretsAtRestCleanupCompletedV1"
 struct SecretsAtRest {
     key: Option<[u8; 32]>,
     encrypt_writes: bool,
+    require_encryption: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +148,11 @@ fn seal_with_state(
             stored: sealed,
             encrypted: true,
         },
+        None if state.require_encryption => SealedSecret {
+            // Never return the original secret to a caller on the strict path.
+            encrypted: false,
+            stored: String::new(),
+        },
         None => {
             tracing::warn!("failed to encrypt a stored secret; falling back to plaintext");
             SealedSecret::plaintext(plaintext)
@@ -166,11 +172,27 @@ pub fn init_secrets(key: Option<[u8; 32]>, encrypt_writes: bool) {
         .set(SecretsAtRest {
             key,
             encrypt_writes,
+            require_encryption: false,
         })
         .is_err()
     {
         tracing::warn!("secrets-at-rest state was already initialized; ignoring duplicate init");
     }
+}
+
+/// A collector has one private, externally supplied key for its entire lifetime.
+pub fn init_collector_secrets(key: [u8; 32]) -> crate::Result<()> {
+    SECRETS
+        .set(SecretsAtRest {
+            key: Some(key),
+            encrypt_writes: true,
+            require_encryption: true,
+        })
+        .map_err(|_| crate::Error::Custom("Credential store is already initialized".into()))
+}
+
+pub fn requires_encryption() -> bool {
+    SECRETS.get().is_some_and(|state| state.require_encryption)
 }
 
 /// Seals a device-only credential even if optional profile encryption is disabled.
@@ -260,14 +282,17 @@ mod tests {
         let disabled = SecretsAtRest {
             key: Some(KEY),
             encrypt_writes: false,
+            require_encryption: false,
         };
         let missing_key = SecretsAtRest {
             key: None,
             encrypt_writes: true,
+            require_encryption: false,
         };
         let enabled = SecretsAtRest {
             key: Some(KEY),
             encrypt_writes: true,
+            require_encryption: false,
         };
 
         assert_eq!(

@@ -25,6 +25,7 @@ import {
 } from '@/services/feedLiveMergeService';
 import { buildFeedRoute } from '@/shared/utils/feedRouteScope';
 import { useDialogStore } from '@/state/dialogStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { Spinner } from '@/ui/shadcn/spinner';
 
 import { EntityDialogTabContent } from '../../EntityDialogScaffold';
@@ -48,6 +49,9 @@ export function UserDialogFeedPanel({
     const { t } = useTranslation();
     const [rows, setRows] = useState<FeedRow[]>([]);
     const [loadStatus, setLoadStatus] = useState<FeedLoadStatus>('idle');
+    const backfillRevision = useOfflineRecordStore(
+        (state) => state.backfillRevision
+    );
 
     useEffect(() => {
         if (!active || !currentUserId || !targetUserId) {
@@ -65,6 +69,12 @@ export function UserDialogFeedPanel({
                 maxRows: USER_DIALOG_FEED_LIMIT
             })
             .then(async (result) => {
+                if (!requestActive) return;
+                if (result.managed) {
+                    setRows(result.rows);
+                    setLoadStatus('ready');
+                    return;
+                }
                 const buildMergeOptions: FeedLiveMergeOptionsBuilder = ({
                     rows
                 }) => ({
@@ -106,7 +116,7 @@ export function UserDialogFeedPanel({
         return () => {
             requestActive = false;
         };
-    }, [active, currentUserId, targetUserId]);
+    }, [active, currentUserId, targetUserId, backfillRevision]);
 
     const openFeedLabel = t('nav_tooltip.feed');
 

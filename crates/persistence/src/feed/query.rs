@@ -400,8 +400,12 @@ pub fn feed_latest_query(
     watermark: i64,
     include_persisted_rows: bool,
 ) -> Result<FeedReadModelOutput, Error> {
+    let managed =
+        !query.user_id.trim().is_empty() && crate::collection_mode::is_managed(db, &query.user_id)?;
+    let include_persisted_rows = managed || include_persisted_rows;
     if query.favorites_only && query.favorite_user_ids.is_empty() {
         return Ok(FeedReadModelOutput {
+            managed,
             rows: Vec::new(),
             max_sequence: watermark,
             persisted_cursor: None,
@@ -450,7 +454,9 @@ pub fn feed_latest_query(
         location_hidden_user_ids: &query.location_hidden_user_ids,
         max_rows: query.max_rows,
     };
-    let mut output = merge_feed_rows_with_live(rows, &live_entries, 0, context);
+    let mut output =
+        merge_feed_rows_with_live(rows, if managed { &[] } else { &live_entries }, 0, context);
+    output.managed = managed;
     output.max_sequence = watermark.max(output.max_sequence);
     output.persisted_cursor = persisted_cursor;
     output.persisted_has_more = persisted_has_more;
@@ -464,15 +470,18 @@ pub fn feed_search_query(
     watermark: i64,
     include_persisted_rows: bool,
 ) -> Result<FeedReadModelOutput, Error> {
+    let managed =
+        !query.user_id.trim().is_empty() && crate::collection_mode::is_managed(db, &query.user_id)?;
     if query.favorites_only && query.favorite_user_ids.is_empty() {
         return Ok(FeedReadModelOutput {
+            managed,
             rows: Vec::new(),
             max_sequence: watermark,
             persisted_cursor: None,
             persisted_has_more: false,
         });
     }
-    let rows = if include_persisted_rows {
+    let rows = if managed || include_persisted_rows {
         query_feed_rows(
             db,
             &FeedRowsQueryInput {
@@ -511,7 +520,9 @@ pub fn feed_search_query(
         location_hidden_user_ids: &query.location_hidden_user_ids,
         max_rows: query.max_rows,
     };
-    let mut output = merge_feed_rows_with_live(rows, &live_entries, 0, context);
+    let mut output =
+        merge_feed_rows_with_live(rows, if managed { &[] } else { &live_entries }, 0, context);
+    output.managed = managed;
     output.max_sequence = watermark.max(output.max_sequence);
     Ok(output)
 }
@@ -769,6 +780,7 @@ fn merge_feed_rows_with_live(
     output_rows.truncate(max_rows);
 
     FeedReadModelOutput {
+        managed: false,
         rows: output_rows,
         max_sequence,
         persisted_cursor: None,

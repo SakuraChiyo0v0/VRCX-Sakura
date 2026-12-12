@@ -61,6 +61,12 @@ pub fn insert_backfilled_feed(
         crate::profile_bio::ensure_profile_bio_table(db, &OwnerId::new(owner_user_id))?;
     ensure_realtime_tables(db, &user_prefix)?;
     let (inserted, rows) = db.write_transaction(|tx| {
+        if crate::collection_mode::managed_in(tx, &user_prefix)? {
+            // A successful no-op would cause the logger to drop the segment on ACK.
+            return Err(Error::InvalidData(
+                "NAS 已接管该账号的好友历史，离线记录未确认".into(),
+            ));
+        }
         let mut new_entries = Vec::with_capacity(entries.len());
         for entry in entries {
             if let Some(table) = backfilled_entry_table_if_new(tx, &user_prefix, entry, written)? {

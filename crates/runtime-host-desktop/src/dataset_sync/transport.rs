@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
-use sqlx::postgres::PgPoolOptions;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use vrcx_0_sync_postgres::dataset::collection::{connection_pool, Control, Writer};
 use vrcx_0_sync_postgres::dataset::{
     DatasetStore, DedupPair, DedupSnapshot, DATASET_BACKUP_CHUNK_BYTES,
 };
@@ -16,6 +15,15 @@ use super::{DatasetError, Result};
 
 #[async_trait::async_trait]
 pub(super) trait DatasetBackend: Send + Sync {
+    async fn controls(&self, workspace: &str) -> Result<Vec<Control>>;
+    async fn request_collection(
+        &self,
+        workspace: &str,
+        owner: &str,
+        device: &str,
+        generation: i64,
+        enabled: bool,
+    ) -> Result<()>;
     async fn probe(&self) -> Result<Option<String>>;
     async fn initialize(&self) -> Result<String>;
     async fn head(&self, workspace: &str) -> Result<i64>;
@@ -39,6 +47,7 @@ pub(super) trait DatasetBackend: Send + Sync {
         &self,
         workspace: &str,
         mutations: &[DatasetMutation],
+        controls: &[Control],
     ) -> Result<Vec<DatasetPushResult>>;
     async fn upload(
         &self,
@@ -65,21 +74,7 @@ impl Remote {
         match input.engine {
             DatabaseEngine::Postgresql => {
                 let (options, target) = dataset_connection_options(input)?;
-                let pool =
-                    PgPoolOptions::new()
-                        .max_connections(2)
-                        .idle_timeout(Duration::from_secs(60))
-                        .acquire_timeout(Duration::from_secs(8))
-                        .after_connect(|connection, _| {
-                            Box::pin(async move {
-                                sqlx::query(
-                            "SELECT pg_catalog.set_config('statement_timeout', '30s', false),
-                                    pg_catalog.set_config('lock_timeout', '10s', false)",
-                        ).execute(connection).await?;
-                                Ok(())
-                            })
-                        })
-                        .connect_lazy_with(options);
+                let pool = connection_pool(options);
                 Ok(Self {
                     backend: Arc::new(DatasetStore::new(pool)),
                     target,
@@ -91,6 +86,22 @@ impl Remote {
 
 #[async_trait::async_trait]
 impl DatasetBackend for DatasetStore {
+    async fn controls(&self, workspace: &str) -> Result<Vec<Control>> {
+        Ok(self.collection_controls(workspace).await?)
+    }
+    async fn request_collection(
+        &self,
+        workspace: &str,
+        owner: &str,
+        device: &str,
+        generation: i64,
+        enabled: bool,
+    ) -> Result<()> {
+        Ok(self
+            .request_collection(workspace, owner, device, generation, enabled)
+            .await?)
+    }
+
     async fn probe(&self) -> Result<Option<String>> {
         Ok(self.probe().await?)
     }
@@ -141,8 +152,11 @@ impl DatasetBackend for DatasetStore {
         &self,
         workspace: &str,
         mutations: &[DatasetMutation],
+        controls: &[Control],
     ) -> Result<Vec<DatasetPushResult>> {
-        Ok(self.push(workspace, mutations).await?)
+        Ok(self
+            .push_as(workspace, mutations, Writer::Desktop(controls))
+            .await?)
     }
 
     async fn upload(

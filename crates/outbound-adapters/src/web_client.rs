@@ -40,6 +40,7 @@ pub struct WebClient {
     image_fetcher: Arc<ImageFetcher>,
     vrchat_config: VrchatConfigCache,
     drop_other_machine_cookies: AtomicBool,
+    cookie_writes_allowed: Option<Arc<AtomicBool>>,
 }
 
 struct VrchatConfigSnapshot {
@@ -104,10 +105,25 @@ impl WebClient {
             image_fetcher,
             vrchat_config: VrchatConfigCache::default(),
             drop_other_machine_cookies: AtomicBool::new(false),
+            cookie_writes_allowed: None,
         })
     }
 
+    /// Defer automatic cookie writes until the host has validated the signed-in account.
+    pub fn defer_cookie_writes(&mut self) -> Arc<AtomicBool> {
+        let allowed = Arc::new(AtomicBool::new(false));
+        self.cookie_writes_allowed = Some(Arc::clone(&allowed));
+        allowed
+    }
+
     pub fn save_cookies(&self) {
+        if self
+            .cookie_writes_allowed
+            .as_ref()
+            .is_some_and(|allowed| !allowed.load(Ordering::Acquire))
+        {
+            return;
+        }
         let jar = self.inner.cookie_jar();
         let Some(maybe_b64) = jar.flush_if_dirty(transport::serialize_cookie_store) else {
             return;

@@ -1,3 +1,4 @@
+pub mod collection;
 pub mod event;
 
 use serde::{Deserialize, Serialize};

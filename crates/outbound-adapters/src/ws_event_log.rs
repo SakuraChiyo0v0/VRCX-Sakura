@@ -24,7 +24,7 @@ fn enabled() -> bool {
 /// `db_path` anchors the location so the capture lands in the active app data
 /// directory (including portable installs), mirroring where the database lives.
 pub(crate) fn resolve_path(db_path: &Path) -> Option<PathBuf> {
-    if !enabled() {
+    if !enabled() || vrcx_0_persistence::secrets::requires_encryption() {
         return None;
     }
 

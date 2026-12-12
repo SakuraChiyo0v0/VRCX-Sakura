@@ -65,6 +65,24 @@ pub fn profile_bio_get(
         }))
 }
 
+/// This read is for detecting changes. Ordinary queries still see cached bios.
+pub fn profile_bio_baseline(
+    db: &DatabaseService,
+    owner: &OwnerId,
+    user_id: &str,
+) -> Result<Option<ProfileBioRecord>, Error> {
+    let Some(record) = profile_bio_get(db, owner, user_id)? else {
+        return Ok(None);
+    };
+    let prefix = normalize_user_table_prefix(owner.as_str())?;
+    if owner.as_str() != user_id
+        && !crate::collection_mode::can_compare_profile(db, &prefix, &record.checked_at)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(record))
+}
+
 pub fn profile_bio_upsert(
     db: &DatabaseService,
     owner_user_id: &OwnerId,
@@ -76,7 +94,8 @@ pub fn profile_bio_upsert(
     db.execute_non_query(
         &format!(
             "INSERT INTO {user_prefix}_profile_bio (user_id, bio, bio_links, checked_at) VALUES (@user_id, @bio, @bio_links, @checked_at) \
-             ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, bio_links = excluded.bio_links, checked_at = excluded.checked_at"
+             ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, bio_links = excluded.bio_links, checked_at = excluded.checked_at \
+             WHERE julianday(checked_at) IS NULL OR julianday(excluded.checked_at) >= julianday(checked_at)"
         ),
         &ParamsBuilder::new()
             .set("user_id", user_id)
@@ -99,7 +118,8 @@ pub fn profile_bio_mark_checked(
     db.execute_non_query(
         &format!(
             "INSERT INTO {user_prefix}_profile_bio (user_id, checked_at) VALUES (@user_id, @checked_at) \
-             ON CONFLICT(user_id) DO UPDATE SET checked_at = excluded.checked_at"
+             ON CONFLICT(user_id) DO UPDATE SET checked_at = excluded.checked_at \
+             WHERE julianday(checked_at) IS NULL OR julianday(excluded.checked_at) >= julianday(checked_at)"
         ),
         &ParamsBuilder::new()
             .set("user_id", user_id)
@@ -114,6 +134,9 @@ pub fn profile_bio_next_stale_friend(
     owner_user_id: &OwnerId,
     checked_before: &str,
 ) -> Result<Option<String>, Error> {
+    if crate::collection_mode::is_managed(db, owner_user_id.as_str())? {
+        return Ok(None);
+    }
     let user_prefix = ensure_profile_bio_table(db, owner_user_id)?;
     ensure_realtime_tables(db, &user_prefix)?;
     Ok(db
@@ -219,6 +242,11 @@ pub(crate) fn apply_backfilled_profile_bio(
             .set("checked_at", profile_bio.observed_at.clone())
             .build(),
     )?;
+    if let Some((_, previous)) = &last_seen {
+        if !crate::collection_mode::can_compare_profile_in(tx, user_prefix, previous)? {
+            return Ok(None);
+        }
+    }
     Ok(last_seen
         .filter(|(previous_bio, _)| *previous_bio != observation.bio)
         .map(|(previous_bio, _)| FeedLiveEntry::Bio {
@@ -290,6 +318,36 @@ mod tests {
             bio_links: Vec::new(),
             checked_at: checked_at.into(),
         }
+    }
+
+    #[test]
+    fn managed_history_resume_uses_fresh_bio_baselines_and_keeps_the_display_cache(
+    ) -> crate::Result<()> {
+        let dir = TestDir::new("managed-bio");
+        let db = DatabaseService::new(&dir.path.join("VRCX-0.sqlite3"))?;
+        let owner = owner();
+        let user = "usr_friend";
+        let old = record("old", "2000-01-01T00:00:00Z");
+        profile_bio_upsert(&db, &owner, user, &old)?;
+        assert_eq!(profile_bio_baseline(&db, &owner, user)?, Some(old.clone()));
+        crate::collection_mode::set_managed(&db, owner.as_str(), true)?;
+        assert_eq!(profile_bio_baseline(&db, &owner, user)?, None);
+        crate::collection_mode::set_managed(&db, owner.as_str(), false)?;
+        assert_eq!(profile_bio_get(&db, &owner, user)?, Some(old.clone()));
+        assert_eq!(profile_bio_baseline(&db, &owner, user)?, None);
+
+        // Simulate an elapsed handoff without relying on sleeps or clock resolution.
+        db.execute_non_query(
+            "UPDATE dataset_sync_collection_mode SET resumed_at='2001-01-01T00:00:00Z'",
+            &Default::default(),
+        )?;
+        let fresh = record("new", "2001-01-02T00:00:00Z");
+        profile_bio_upsert(&db, &owner, user, &fresh)?;
+        crate::collection_mode::set_managed(&db, owner.as_str(), false)?;
+        profile_bio_upsert(&db, &owner, user, &old)?;
+        profile_bio_mark_checked(&db, &owner, user, &old.checked_at)?;
+        assert_eq!(profile_bio_baseline(&db, &owner, user)?, Some(fresh));
+        Ok(())
     }
 
     #[test]

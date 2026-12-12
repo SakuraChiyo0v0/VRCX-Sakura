@@ -27,7 +27,7 @@ use vrcx_0_logger_protocol::wire::{
 };
 use vrcx_0_persistence::feed::BackfillWrites;
 use vrcx_0_persistence::profile_bio::profile_bio_checked_at_list;
-use vrcx_0_persistence::{secrets, DatabaseService};
+use vrcx_0_persistence::{collection_mode, secrets, DatabaseService};
 
 mod backfill_history;
 
@@ -61,6 +61,10 @@ pub enum FeedLoggerError {
     BackupRequired,
     #[error("the feed logger logged in to a different VRChat account")]
     AccountMismatch,
+    #[error(
+        "NAS collection is active for this account. Disable NAS mode before using a feed logger."
+    )]
+    ManagedHistory,
     #[error(transparent)]
     Client(#[from] FeedLoggerClientError),
     #[error("feed logger storage: {0}")]
@@ -101,6 +105,7 @@ impl FeedLoggerError {
             Self::BetaRecorder => FeedLoggerErrorCode::BetaRecorder,
             Self::BackupRequired => FeedLoggerErrorCode::BackupRequired,
             Self::AccountMismatch => FeedLoggerErrorCode::AccountMismatch,
+            Self::ManagedHistory => FeedLoggerErrorCode::Rejected,
             Self::Client(FeedLoggerClientError::InvalidAddress(_)) => {
                 FeedLoggerErrorCode::InvalidAddress
             }
@@ -399,6 +404,13 @@ impl DesktopFeedLoggerRuntime {
             client,
             status,
         } = *verified;
+        let scope = self.auth_scope.snapshot();
+        if scope.active {
+            self.require_independent(&scope.current_user_id)?;
+        }
+        if let Some(account) = status.account_id.as_deref() {
+            self.require_independent(account)?;
+        }
         store_settings(self.config.as_ref(), &settings)?;
         self.configured.store(true, Ordering::Release);
         *lock(&self.client) = Some(client);
@@ -444,7 +456,30 @@ impl DesktopFeedLoggerRuntime {
     }
 
     pub fn recorder_may_be_recording(&self) -> bool {
-        self.configured.load(Ordering::Acquire) && self.fresh_linked_account().is_none()
+        self.configured.load(Ordering::Acquire)
+            && self.fresh_linked_account().is_none()
+            && self
+                .signed_in_user()
+                .ok()
+                .is_none_or(|account| self.require_independent(&account).is_ok())
+    }
+
+    /// A configured but unreachable recorder cannot be assumed to be idle.
+    pub fn conflicts_with_collection(&self, owner: &str) -> bool {
+        self.syncing.load(Ordering::Acquire)
+            || (self.configured.load(Ordering::Acquire)
+                && !matches!(
+                    lock(&self.last_probe).as_ref(),
+                    Some(FeedLoggerProbe::Connected { status })
+                        if status.account_id.as_deref().is_some_and(|account| account != owner)
+                ))
+    }
+
+    fn require_independent(&self, owner: &str) -> Result<()> {
+        if collection_mode::is_managed(&self.db, owner).map_err(storage)? {
+            return Err(FeedLoggerError::ManagedHistory);
+        }
+        Ok(())
     }
 
     fn linked_to(&self, account_id: &str) -> bool {
@@ -473,6 +508,7 @@ impl DesktopFeedLoggerRuntime {
         save_password: bool,
     ) -> Result<SessionState> {
         let current_user = self.signed_in_user()?;
+        self.require_independent(&current_user)?;
         let state = self
             .call(
                 "/credentials",
@@ -505,6 +541,7 @@ impl DesktopFeedLoggerRuntime {
 
     pub async fn start_device_login(&self) -> Result<DeviceLoginState> {
         let account_id = self.signed_in_user()?;
+        self.require_independent(&account_id)?;
         self.call("/device-login", &DeviceLoginRequest { account_id })
             .await
     }
@@ -515,6 +552,7 @@ impl DesktopFeedLoggerRuntime {
 
     pub async fn submit_two_factor(&self, method: String, code: String) -> Result<SessionState> {
         let current_user = self.signed_in_user()?;
+        self.require_independent(&current_user)?;
         let state = self
             .call("/two-factor", &TwoFactorRequest { method, code })
             .await?;
@@ -584,6 +622,7 @@ impl DesktopFeedLoggerRuntime {
 
     pub async fn sync_now(&self) -> Result<FeedLoggerSyncReport> {
         let current_user = self.signed_in_user()?;
+        self.require_independent(&current_user)?;
         if !self.linked_to(&current_user) {
             return Err(FeedLoggerError::NotPresent);
         }
@@ -717,6 +756,7 @@ impl DesktopFeedLoggerRuntime {
             frames: count(segment.len()),
         });
         let outcome = replay_logger_frames(&segment, account_id, clock_offset_ms, resolvers).await;
+        self.require_independent(account_id)?;
         totals.inserted += self.write_backfill(account_id, &outcome, &mut totals.written)?;
         totals.frames_without_baseline += outcome.frames_without_baseline;
         self.call_ok(
@@ -798,7 +838,9 @@ impl DesktopFeedLoggerRuntime {
         ws_connected: bool,
         tasks: &TaskSupervisor,
     ) {
-        if !self.configured.load(Ordering::Acquire) {
+        if !self.configured.load(Ordering::Acquire)
+            || self.require_independent(&session_account).is_err()
+        {
             *ticker = PresenceTicker::default();
             return;
         }
@@ -849,6 +891,9 @@ impl DesktopFeedLoggerRuntime {
         let Some((account_id, _)) = lock(&self.linked_account).take() else {
             return;
         };
+        if self.require_independent(&account_id).is_err() {
+            return;
+        }
         let profile_scan = self.profile_scan_enabled();
         let profile_checks = if profile_scan {
             self.profile_checks(&account_id)

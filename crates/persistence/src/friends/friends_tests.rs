@@ -74,6 +74,62 @@ fn all_history(db: &DatabaseService) -> Vec<FriendLogHistoryOutput> {
 }
 
 #[test]
+fn managed_history_keeps_manual_requests_and_current_roster_only() -> crate::Result<()> {
+    let (_dir, db) = test_db("managed-manual-actions");
+    crate::collection_mode::set_managed(&db, "usr_self", true)?;
+    let replaced = friend_log_replace_current(
+        &db,
+        "usr_self".into(),
+        vec![current_entry("usr_alice", "Alice", None, 1)],
+        FriendLogReplaceOptionsInput {
+            added_history_entries: vec![history_entry("usr_alice", "Friend")],
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(replaced.history_count, 0);
+    let renamed = friend_log_upsert_current(
+        &db,
+        "usr_self".into(),
+        current_entry("usr_alice", "New name", None, 1),
+        FriendLogUpsertOptionsInput {
+            history_entry: Some(history_entry("usr_alice", "DisplayName")),
+            force_history: true,
+        },
+    )?;
+    assert_eq!(renamed.history_count, 0);
+    assert_eq!(
+        friend_log_current_list(&db, "usr_self".into())?[0].display_name,
+        "New name"
+    );
+    let deleted = friend_log_delete_current_array(
+        &db,
+        "usr_self".into(),
+        vec!["usr_alice".into()],
+        FriendLogDeleteOptionsInput {
+            history_entries: vec![history_entry("usr_alice", "Unfriend")],
+        },
+    )?;
+    assert_eq!((deleted.count, deleted.history_count), (1, 0));
+    let written = friend_log_history_add(
+        &db,
+        "usr_self".into(),
+        [
+            "Friend",
+            "Unfriend",
+            "DisplayName",
+            "TrustLevel",
+            "FriendRequest",
+            "CancelFriendRequest",
+        ]
+        .map(|kind| history_entry("usr_alice", kind))
+        .into(),
+    )?;
+    assert_eq!(written, 2);
+    assert_eq!(all_history(&db).len(), 2);
+    Ok(())
+}
+
+#[test]
 fn friend_log_current_list_returns_empty_for_blank_user_id() {
     let (_dir, db) = test_db("current-list-blank");
 
@@ -417,6 +473,7 @@ fn new_friend_number_skips_numbers_held_by_unfriended_users() {
                 target_user_id: "usr_carol".into(),
                 created_at: "2026-06-01T00:00:00Z".into(),
             },
+            true,
         )
     })
     .unwrap();

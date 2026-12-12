@@ -77,6 +77,9 @@ impl SocialMaintenanceActions for RuntimeHostSocialMaintenanceActions {
     }
 
     fn group_instance_notification_group_ids(&self) -> Vec<String> {
+        if self.runtime_context.collector_owner.is_some() {
+            return Vec::new();
+        }
         let Some(session) = background_capability_session_identity(&self.session_slot) else {
             return Vec::new();
         };
@@ -150,6 +153,9 @@ impl SocialMaintenanceActions for RuntimeHostSocialMaintenanceActions {
     }
 
     fn refresh_group_instances(&self) -> BoxFuture<'_, ()> {
+        if self.runtime_context.collector_owner.is_some() {
+            return Box::pin(async {});
+        }
         Box::pin(async move {
             let context = self.tick_context();
             run_background_group_instance_refresh(
@@ -165,6 +171,9 @@ impl SocialMaintenanceActions for RuntimeHostSocialMaintenanceActions {
         &'a self,
         group_ids: &'a [String],
     ) -> BoxFuture<'a, ()> {
+        if self.runtime_context.collector_owner.is_some() {
+            return Box::pin(async {});
+        }
         Box::pin(async move {
             let context = self.tick_context();
             run_background_group_instance_notification_refresh(
@@ -187,6 +196,9 @@ impl SocialMaintenanceActions for RuntimeHostSocialMaintenanceActions {
     }
 
     fn refresh_moderation(&self) -> BoxFuture<'_, ()> {
+        if self.runtime_context.collector_owner.is_some() {
+            return Box::pin(async {});
+        }
         Box::pin(run_background_moderation_refresh(
             &self.db,
             &self.web,
@@ -198,7 +210,9 @@ impl SocialMaintenanceActions for RuntimeHostSocialMaintenanceActions {
     }
 
     fn schedule_print_cleanup(&self) {
-        run_background_print_cleanup(&self.tick_context());
+        if self.runtime_context.collector_owner.is_none() {
+            run_background_print_cleanup(&self.tick_context());
+        }
     }
 
     fn scan_profile_bio(&self) -> BoxFuture<'_, ()> {

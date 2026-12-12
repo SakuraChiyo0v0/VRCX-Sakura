@@ -5,7 +5,7 @@ use super::DatasetUploads;
 use vrcx_0_outbound_adapters::dataset_replica::{
     dependency_rank, ApplyReport, LocalDatasetReplica,
 };
-use vrcx_0_sync_protocol::dataset::event::observation;
+use vrcx_0_sync_protocol::dataset::event::{observation, valid_coalescence};
 use vrcx_0_sync_protocol::dataset::{
     DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord, DatasetRow,
 };
@@ -43,6 +43,7 @@ impl DatasetSyncRuntime {
                 &binding,
                 remote.backend.as_ref(),
                 &mut applied,
+                None,
             )
             .await;
         *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -60,14 +61,16 @@ impl DatasetSyncRuntime {
         Ok(())
     }
 
-    async fn exchange(
+    pub(super) async fn exchange(
         &self,
         journal: &mut Journal,
         binding: &Binding,
         remote: &dyn DatasetBackend,
         applied: &mut u32,
+        freezing: Option<&str>,
     ) -> Result<()> {
         self.check_profile(binding).await?;
+        let roles = self.collection_roles(journal, binding, remote).await?;
         let head = remote.head(&binding.workspace).await?;
         let mut cursor = binding.cursor;
         if cursor > head {
@@ -82,7 +85,7 @@ impl DatasetSyncRuntime {
         // A restart or a lost response must replay the original operation IDs
         // before pulling. Otherwise our own committed changes can look foreign.
         *applied = applied.saturating_add(
-            self.send_batch(journal, &binding.workspace, remote, None)
+            self.send_batch(journal, &binding.workspace, remote, &roles, None)
                 .await?,
         );
         let mut local = self.collect_rows().await?;
@@ -153,6 +156,21 @@ impl DatasetSyncRuntime {
             .collect::<Vec<_>>();
         journal.forget_local_history(&pruned)?;
         let mut mutations = changes(&local, &baseline, &conflicts, &binding.profile_id, uploads);
+        let held = journal.held_keys()?;
+        let mut excluded = Vec::new();
+        let mut mutations = mutations
+            .by_ref()
+            .filter(|m| {
+                if held.contains(&m.row.key) {
+                    return false;
+                }
+                if let Some(owner) = roles.reserved(&m.row) {
+                    excluded.push((owner, m.clone()));
+                    return false;
+                }
+                true
+            })
+            .peekable();
         for _ in 0..MAX_PUSH_BATCHES {
             let batch = next_batch(&mut mutations);
             if batch.is_empty() {
@@ -160,11 +178,20 @@ impl DatasetSyncRuntime {
             }
             journal.enqueue(&batch)?;
             *applied = applied.saturating_add(
-                self.send_batch(journal, &binding.workspace, remote, Some(&mut local))
-                    .await?,
+                self.send_batch(
+                    journal,
+                    &binding.workspace,
+                    remote,
+                    &roles,
+                    Some(&mut local),
+                )
+                .await?,
             );
         }
-        journal.complete_cycle(mutations.count())?;
+        let remaining = mutations.count();
+        journal.hold(excluded, false)?;
+        self.finish_control(journal, &roles, cursor, freezing)?;
+        journal.complete_cycle(remaining)?;
         Ok(())
     }
 
@@ -285,6 +312,7 @@ impl DatasetSyncRuntime {
             .map(|b| journal.uploads(&b.workspace))
             .transpose()?
             .unwrap_or_default();
+        let controls = journal.cached_controls()?;
         let page = conflicts
             .values()
             .map(|r| r.row.clone())
@@ -301,7 +329,16 @@ impl DatasetSyncRuntime {
                 DatasetConflict {
                     revision: conflict_revision(remote.revision, left),
                     label,
-                    allow_local: uploads.allows(&key.table),
+                    allow_local: uploads.allows(&key.table)
+                        && !controls.iter().any(|c| {
+                            c.managed
+                                && vrcx_0_sync_protocol::dataset::collection::history(
+                                    &c.owner,
+                                    &key.table,
+                                    left.or(right),
+                                )
+                                .is_some()
+                        }),
                     local_preview: left.map(|value| summarize(&key.table, value)),
                     remote_preview: right.map(|value| summarize(&key.table, value)),
                     dataset: key.table,
@@ -321,11 +358,15 @@ impl DatasetSyncRuntime {
         let _operation = self.operation.lock().await;
         let (mut journal, binding, remote) = self.active()?;
         self.check_profile(&binding).await?;
+        let roles = self
+            .collection_roles(&mut journal, &binding, remote.backend.as_ref())
+            .await?;
         let (recovered, _) = self.finish_pending_merge(&mut journal).await?;
         self.send_batch(
             &mut journal,
             &binding.workspace,
             remote.backend.as_ref(),
+            &roles,
             None,
         )
         .await?;
@@ -365,6 +406,11 @@ impl DatasetSyncRuntime {
                 applied
             }
             DatasetResolution::Local => {
+                if roles.reserved(&current).is_some() {
+                    return Err(DatasetError::Context(
+                        "好友历史已由 NAS 托管，请使用远端版本".into(),
+                    ));
+                }
                 let mut mutation = mutation(current, record.revision);
                 if local_pruning(&key) {
                     // Unlike a background scan, this is an explicit choice of the
@@ -376,6 +422,7 @@ impl DatasetSyncRuntime {
                     &mut journal,
                     &binding.workspace,
                     remote.backend.as_ref(),
+                    &roles,
                     None,
                 )
                 .await?;
@@ -551,6 +598,7 @@ impl DatasetSyncRuntime {
         journal: &mut Journal,
         workspace: &str,
         remote: &dyn DatasetBackend,
+        roles: &super::collector::Roles,
         local: Option<&mut LocalRows>,
     ) -> Result<u32> {
         // Older builds may have queued conversations before the per-workspace opt-in existed.
@@ -566,7 +614,18 @@ impl DatasetSyncRuntime {
         if batch.is_empty() {
             return Ok(0);
         }
-        let results = remote.push(workspace, &batch).await?;
+        let stale: Vec<_> = batch
+            .iter()
+            .filter_map(|m| roles.reserved(&m.row).map(|owner| (owner, m.clone())))
+            .collect();
+        if !stale.is_empty() {
+            journal.hold(stale, true)?;
+            batch.retain(|m| roles.reserved(&m.row).is_none());
+            if batch.is_empty() {
+                return Ok(0);
+            }
+        }
+        let results = remote.push(workspace, &batch, &roles.remote).await?;
         if results.len() != batch.len() {
             return Err(DatasetError::Context("远端同步回执数量无效".into()));
         }
@@ -635,27 +694,6 @@ impl DatasetSyncRuntime {
         journal.acknowledge(&successes, &conflicts, &coalesced)?;
         Ok(changed)
     }
-}
-
-fn valid_coalescence(mutation: &DatasetMutation, record: &DatasetRecord) -> bool {
-    if mutation.base_revision != 0
-        || mutation.source_id.is_none()
-        || record.revision <= 0
-        || mutation.row.key.table != record.row.key.table
-    {
-        return false;
-    }
-    let Some(source) = observation(&mutation.row) else {
-        return false;
-    };
-    // An established alias can return the canonical deletion on a later upload.
-    record.row.row.is_none()
-        || observation(&record.row).is_some_and(|canonical| {
-            canonical.signature == source.signature
-                && canonical.subject == source.subject
-                && canonical.observed_at_ns.abs_diff(source.observed_at_ns)
-                    <= source.window_ns as u64
-        })
 }
 
 fn coalesced_edits(

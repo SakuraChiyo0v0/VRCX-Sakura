@@ -1975,6 +1975,34 @@ fn repeated_friend_delete_retries_after_persistence_failure_without_duplicate_fe
 }
 
 #[test]
+fn managed_history_keeps_realtime_status_and_alerts_without_a_duplicate_feed_projection(
+) -> Result<()> {
+    let (_dir, runtime, session) = runtime_with_active_session("managed-history-fanout")?;
+    runtime
+        .database()
+        .set_managed_owner(Some(session.user_id.clone()));
+    let mut output = RealtimeFriendOutput::from_projection(
+        OwnerId::new(session.user_id),
+        FriendProjection::new(7, 0),
+    );
+    output
+        .persistence
+        .feed_entries
+        .push(feed_entry_of("Online", "2026-06-21T00:00:01.000Z"));
+    runtime.runtime().apply_friend_output(output);
+    let events = runtime.runtime().deps.event_bus.take_events_for_test();
+    assert!(events
+        .iter()
+        .any(|event| event.name == "realtimeFriendProjection"));
+    assert!(!events
+        .iter()
+        .any(|event| event.name == "realtimeFeedProjection"));
+    assert_eq!(runtime.activity_sink_for_test().take_friend_updates(), 1);
+    assert_eq!(runtime.activity_sink_for_test().take_events().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn disabled_feed_persistence_keeps_projection_and_other_batch_writes() -> Result<()> {
     let (_dir, runtime, active_session) =
         runtime_with_active_session("friend-feed-persistence-disabled")?;

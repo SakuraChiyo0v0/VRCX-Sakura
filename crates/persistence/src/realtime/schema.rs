@@ -4,6 +4,7 @@ use crate::Error;
 pub fn ensure_realtime_tables(db: &DatabaseService, user_prefix: &str) -> Result<(), Error> {
     ensure_user_prefix(user_prefix)?;
     db.ensure_schema_once(&format!("realtime:{user_prefix}"), || {
+        crate::collection_mode::ensure_table(db)?;
         for sql in realtime_table_statements(user_prefix) {
             db.execute_non_query(&sql, &Default::default())?;
         }

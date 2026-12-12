@@ -20,9 +20,17 @@ type RemoteMutationSlot = Arc<AsyncMutex<Option<Instant>>>;
 #[derive(Default)]
 pub struct RemoteMutationGate {
     slots: Mutex<HashMap<RemoteMutationKey, RemoteMutationSlot>>,
+    read_only: bool,
 }
 
 impl RemoteMutationGate {
+    pub fn read_only() -> Self {
+        Self {
+            read_only: true,
+            ..Self::default()
+        }
+    }
+
     pub async fn wait(&self, scope: &RuntimeAuthScopeSnapshot, interval: Duration) {
         if interval.is_zero() {
             return;
@@ -66,6 +74,11 @@ impl<'a> AuthenticatedMutationContext<'a> {
         remote_mutation_gate: &'a RemoteMutationGate,
         label: &'static str,
     ) -> Result<Self> {
+        if remote_mutation_gate.read_only {
+            return Err(Error::Custom(
+                "This runtime does not allow remote mutations.".into(),
+            ));
+        }
         let expected_scope = auth_scope.snapshot();
         if !expected_scope.active || expected_scope.current_user_id.trim().is_empty() {
             return Err(Error::Custom(format!(
@@ -183,6 +196,14 @@ mod tests {
         )
         .await
         .expect("different accounts should have independent mutation slots");
+    }
+
+    #[test]
+    fn read_only_runtime_rejects_mutations_even_after_authentication() {
+        let auth_scope = RuntimeAuthScope::new();
+        auth_scope.set("usr_owner", "https://api.vrchat.cloud/api/1");
+        let gate = RemoteMutationGate::read_only();
+        assert!(AuthenticatedMutationContext::capture(&auth_scope, &gate, "Invite").is_err());
     }
 
     #[test]

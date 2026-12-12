@@ -134,6 +134,46 @@ describe('FullscreenImageViewer keyboard shortcuts', () => {
         expect(onNavigateNext).toHaveBeenCalledOnce();
     });
 
+    it('handles arrows before a dialog stops bubbling while respecting text entry and modifiers', () => {
+        const next = vi.fn();
+        render(
+            <div role="dialog">
+                <button onKeyDown={(event) => event.stopPropagation()}>
+                    photo
+                </button>
+                <input />
+                <FullscreenImageViewer
+                    open
+                    url="https://example.test/image.png"
+                    navigation={{
+                        canNavigatePrev: false,
+                        canNavigateNext: true,
+                        onNavigatePrev: vi.fn(),
+                        onNavigateNext: next
+                    }}
+                    onClose={() => {}}
+                />
+            </div>
+        );
+        const arrow = (target: Element, options: KeyboardEventInit = {}) => {
+            target.dispatchEvent(
+                new KeyboardEvent('keydown', {
+                    key: 'ArrowRight',
+                    bubbles: true,
+                    cancelable: true,
+                    ...options
+                })
+            );
+        };
+        const button = screen.getByText('photo');
+        arrow(button);
+        expect(next).toHaveBeenCalledOnce();
+        arrow(button, { ctrlKey: true });
+        arrow(button, { isComposing: true });
+        arrow(screen.getByRole('textbox', { hidden: true }));
+        expect(next).toHaveBeenCalledOnce();
+    });
+
     it('leaves the arrow keys alone without navigation', () => {
         render(
             <FullscreenImageViewer

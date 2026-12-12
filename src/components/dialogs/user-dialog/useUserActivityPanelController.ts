@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import configRepository from '@/repositories/configRepository';
 import { toast } from '@/services/toastService';
 import { userActivityViewService } from '@/services/userActivityViewService';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 
 import {
     ACTIVITY_FRIEND_PERIOD_KEY,
@@ -76,6 +77,10 @@ export function useUserActivityPanelController({
         null
     );
     const lastLoadedContextRef = useRef('');
+    const backfillRevision = useOfflineRecordStore(
+        (state) => state.backfillRevision
+    );
+    const loadedRevisionRef = useRef(backfillRevision);
 
     function clearOverlapLoadingTimer() {
         if (overlapLoadingTimerRef.current !== null) {
@@ -220,11 +225,13 @@ export function useUserActivityPanelController({
             if (!activityView.hasAnyData) {
                 setHasOverlapData(false);
                 setOverlapHeatmap({ rawBuckets: [], normalizedBuckets: [] });
+                loadedRevisionRef.current = backfillRevision;
                 return;
             }
 
             if (!currentUserId) {
                 setHasOverlapData(false);
+                loadedRevisionRef.current = backfillRevision;
                 return;
             }
 
@@ -246,6 +253,7 @@ export function useUserActivityPanelController({
                 return;
             }
             applyOverlapView(overlapView);
+            loadedRevisionRef.current = backfillRevision;
         } catch (nextError) {
             if (requestId !== activityRequestIdRef.current) {
                 return;
@@ -277,10 +285,14 @@ export function useUserActivityPanelController({
 
         let isMounted = true;
         const baseRequestId = ++activityRequestIdRef.current;
+        const historyChanged = loadedRevisionRef.current !== backfillRevision;
         const contextChanged =
             lastLoadedContextRef.current !== activityContextKey;
         if (contextChanged) {
             resetActivityState();
+        } else if (historyChanged) {
+            void refreshData({ forceRefresh: true });
+            return;
         } else if (hasAnyData || loading) {
             setError('');
             return () => {
@@ -317,6 +329,7 @@ export function useUserActivityPanelController({
             activityRequestIdRef.current = baseRequestId - 1;
             await refreshData({
                 period: nextPeriod,
+                forceRefresh: historyChanged,
                 excludeOverlap: nextExcludeOverlap,
                 excludeStart: nextExcludeStart,
                 excludeEnd: nextExcludeEnd
@@ -329,7 +342,10 @@ export function useUserActivityPanelController({
         };
     });
 
-    useEffect(() => initializeActivity(), [active, activityContextKey]);
+    useEffect(
+        () => initializeActivity(),
+        [active, activityContextKey, backfillRevision]
+    );
 
     useEffect(() => () => clearOverlapLoadingTimer(), []);
 

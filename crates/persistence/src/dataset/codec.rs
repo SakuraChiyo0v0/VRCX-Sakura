@@ -92,7 +92,7 @@ impl CanonicalRow {
             .ok_or_else(|| invalid(format!("同步记录缺少 {column} 字段。")))
     }
 
-    fn key(&self, table: &str, policy: TablePolicy) -> Result<DatasetKey> {
+    pub(super) fn key(&self, table: &str, policy: TablePolicy) -> Result<DatasetKey> {
         let key = policy
             .identity
             .iter()
@@ -401,7 +401,7 @@ fn choose_duplicate(table: &str, previous: &CanonicalRow, next: &CanonicalRow) -
     )))
 }
 
-fn adapt_local_record(
+pub(super) fn adapt_local_record(
     table: &str,
     policy: TablePolicy,
     row: &mut CanonicalRow,

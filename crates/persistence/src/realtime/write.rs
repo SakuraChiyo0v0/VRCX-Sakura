@@ -48,14 +48,27 @@ pub fn write_realtime_batch(
     };
     db.write_transaction(|tx| {
         let mut counts = RealtimeWriteCounts::default();
+        let record_history = !crate::collection_mode::managed_in(tx, &user_prefix)?;
         for entry in &batch.friend_log_upserts {
-            counts.add_realtime_rows(upsert_friend_log_current(tx, &user_prefix, entry)?);
+            counts.add_realtime_rows(upsert_friend_log_current(
+                tx,
+                &user_prefix,
+                entry,
+                record_history,
+            )?);
         }
         for entry in &batch.friend_log_deletes {
-            counts.add_realtime_rows(delete_friend_log_current(tx, &user_prefix, entry)?);
+            counts.add_realtime_rows(delete_friend_log_current(
+                tx,
+                &user_prefix,
+                entry,
+                record_history,
+            )?);
         }
-        for entry in &batch.feed_entries {
-            counts.add_realtime_rows(insert_feed_entry(tx, &user_prefix, entry)?);
+        if record_history {
+            for entry in &batch.feed_entries {
+                counts.add_realtime_rows(insert_feed_entry(tx, &user_prefix, entry)?);
+            }
         }
         for entry in &batch.notification_v1_upserts {
             counts.add_realtime_rows(upsert_notification_v1(tx, &user_prefix, entry)?);

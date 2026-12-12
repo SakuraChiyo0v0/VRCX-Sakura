@@ -12,6 +12,7 @@ import {
 } from '@/services/feedLiveMergeService';
 import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -45,6 +46,9 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
     const feedPersistenceDisabled = usePreferencesStore(
         (state) => state.feedPersistenceDisabled
     );
+    const backfillRevision = useOfflineRecordStore(
+        (state) => state.backfillRevision
+    );
     const localFriendFavorites = useFavoriteStore(
         (state) => state.localFriendFavorites
     );
@@ -56,6 +60,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
     const requestIdRef = useRef(0);
     const liveMergeRequestIdRef = useRef(0);
     const liveSequenceRef = useRef(0);
+    const managedRef = useRef(false);
     const rowsRef = useRef(rows);
 
     useEffect(() => {
@@ -150,6 +155,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
         liveMergeRequestIdRef.current += 1;
         cursorRef.current = null;
         liveSequenceRef.current = 0;
+        setLoadingOlder(false);
         setRows([]);
         setHasMore(true);
 
@@ -187,10 +193,17 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
                 }
                 const pageRows = readModel.rows;
                 cursorRef.current = readModel.persistedCursor ?? null;
+                managedRef.current = readModel.managed === true;
                 setHasMore(
-                    !feedPersistenceDisabled &&
+                    (!feedPersistenceDisabled || managedRef.current) &&
                         readModel.persistedHasMore === true
                 );
+                if (managedRef.current) {
+                    rowsRef.current = pageRows;
+                    setRows(pageRows);
+                    setLoadStatus('ready');
+                    return;
+                }
                 const merged = await mergeFeedRowsWithLiveEntries({
                     buildMergeOptions,
                     minLiveSequence: readModel.maxSequence,
@@ -226,6 +239,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
                 }
             });
     }, [
+        backfillRevision,
         buildMergeOptions,
         column.feedTypes,
         column.friendScope.kind,
@@ -246,6 +260,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
         }
         return subscribeFeedLiveMerge(
             () => {
+                if (managedRef.current) return;
                 const requestId = requestIdRef.current;
                 const mergeRequestId = liveMergeRequestIdRef.current + 1;
                 liveMergeRequestIdRef.current = mergeRequestId;
@@ -285,7 +300,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
             loadingOlder ||
             loadStatus !== 'ready' ||
             !hasMore ||
-            feedPersistenceDisabled ||
+            (feedPersistenceDisabled && !managedRef.current) ||
             !cursor ||
             !normalizeId(currentUserId)
         ) {

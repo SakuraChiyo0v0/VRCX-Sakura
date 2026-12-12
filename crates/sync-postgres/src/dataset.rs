@@ -1,4 +1,5 @@
 mod backup;
+pub mod collection;
 mod dedup;
 mod events;
 
@@ -200,6 +201,16 @@ impl DatasetStore {
         workspace: &str,
         mutations: &[DatasetMutation],
     ) -> Result<Vec<DatasetPushResult>, StoreError> {
+        self.push_as(workspace, mutations, collection::Writer::Desktop(&[]))
+            .await
+    }
+
+    pub async fn push_as(
+        &self,
+        workspace: &str,
+        mutations: &[DatasetMutation],
+        writer: collection::Writer<'_>,
+    ) -> Result<Vec<DatasetPushResult>, StoreError> {
         if mutations.len() > DATASET_PUSH_LIMIT {
             return Err(StoreError::InvalidDatasetRequest(
                 "too many mutations in one batch",
@@ -213,6 +224,7 @@ impl DatasetStore {
         // Holding this lock until commit ensures another writer cannot publish a later revision
         // before the entire batch has been committed.
         let mut revision = verify_workspace(&mut tx, workspace, WorkspaceLock::Write).await?;
+        collection::authorize(&mut tx, &writer, mutations).await?;
         events::ensure_schema(&mut tx).await?;
         let ids: Vec<_> = prepared
             .iter()

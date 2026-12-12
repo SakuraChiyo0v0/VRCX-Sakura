@@ -81,6 +81,7 @@ vi.mock('@/state/friendLogStore', () => ({
 import { gpsFeedEntry } from '@/components/feed/feedLiveTestEntries';
 import type { FeedFilterType, FeedRow } from '@/components/feed/feedTypes';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 
 import { createDeferred, flush, pushLiveEntry } from './feedLiveMergeTestUtils';
 import { useFeedRows } from './useFeedRows';
@@ -547,6 +548,90 @@ describe('useFeedRows', () => {
         act(() => result.current.loadOlder());
         await flush();
         expect(mocks.queryFeedPage).not.toHaveBeenCalled();
+    });
+
+    it('keeps NAS history pageable and does not merge duplicate live observations', async () => {
+        mocks.preferences.feedPersistenceDisabled = true;
+        const cursor = {
+            createdAt: '2026-12-01T00:00:00Z',
+            sourceRank: 60,
+            rowId: 80
+        };
+        mocks.queryFeedLatest.mockResolvedValue({
+            rows: [{ userId: 'usr_observed' }],
+            maxSequence: 0,
+            managed: true,
+            persistedCursor: cursor,
+            persistedHasMore: true
+        });
+        const { result } = renderFeedRows();
+        await flush();
+        pushLiveEntry('observed');
+        await flush();
+        expect(result.current.rows).toEqual([{ userId: 'usr_observed' }]);
+        expect(result.current.hasMore).toBe(true);
+        act(() => result.current.loadOlder());
+        await flush();
+        expect(mocks.queryFeedPage).toHaveBeenCalledWith(
+            expect.objectContaining({ cursor })
+        );
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await flush();
+        expect(mocks.queryFeedLatest).toHaveBeenCalledTimes(2);
+        expect(result.current.rows).toEqual([{ userId: 'usr_observed' }]);
+    });
+
+    it('updates an open table across both handovers without replaying older observations', async () => {
+        const { result } = renderFeedRows();
+        await flush();
+        pushLiveEntry('before');
+        await flush();
+        expect(result.current.rows.map((row) => row.userId)).toEqual([
+            'usr_before'
+        ]);
+        mocks.queryFeedLatest.mockResolvedValue({
+            rows: [{ userId: 'usr_synced' }],
+            maxSequence: 1,
+            managed: true
+        });
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await flush();
+        pushLiveEntry('during');
+        await flush();
+        expect(result.current.rows).toEqual([{ userId: 'usr_synced' }]);
+
+        mocks.queryFeedLatest.mockResolvedValue({
+            rows: [{ userId: 'usr_synced' }],
+            maxSequence: 2,
+            managed: false
+        });
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await flush();
+        pushLiveEntry('after');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+        expect(result.current.rows.map((row) => row.userId)).toEqual([
+            'usr_after',
+            'usr_synced'
+        ]);
+    });
+
+    it('reruns the current filtered search after a history sync', async () => {
+        mocks.queryFeed
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([{ userId: 'usr_result' }]);
+        const { result } = renderHook(() =>
+            useFeedRows({ ...BASE_PROPS, deferredSearchQuery: 'alice' })
+        );
+        await flush();
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await flush();
+        expect(mocks.queryFeed).toHaveBeenCalledTimes(2);
+        expect(mocks.queryFeed).toHaveBeenLastCalledWith(
+            expect.objectContaining({ search: 'alice', userId: 'usr_self' })
+        );
+        expect(result.current.rows).toEqual([{ userId: 'usr_result' }]);
     });
 
     it('accepts restarted Rust sequences after the persistence mode changes', async () => {

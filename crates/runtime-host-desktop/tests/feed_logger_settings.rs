@@ -39,6 +39,33 @@ fn without_a_recorder_a_reconnect_always_writes_what_changed() {
     let (_dir, desktop) = desktop();
 
     assert!(!desktop.recorder_may_be_recording());
+    assert!(!desktop.conflicts_with_collection("usr_self"));
+}
+
+#[tokio::test]
+async fn managed_history_blocks_pairing_and_replay_only_for_the_managed_account() {
+    let fixture = support::feed_logger_desktop(Some(SAVED_RECORDER));
+    let desktop = &fixture.runtime;
+    fixture
+        .auth_scope
+        .set_identity("usr_self", "Self", "https://api.vrchat.cloud/api/1");
+    assert!(desktop.conflicts_with_collection("usr_self"));
+    vrcx_0_persistence::collection_mode::set_managed(&fixture.db, "usr_self", true).unwrap();
+    assert!(!desktop.recorder_may_be_recording());
+    assert!(matches!(
+        desktop.sync_now().await,
+        Err(FeedLoggerError::ManagedHistory)
+    ));
+    assert!(matches!(
+        desktop.start_device_login().await,
+        Err(FeedLoggerError::ManagedHistory)
+    ));
+    fixture
+        .auth_scope
+        .set_identity("usr_other", "Other", "https://api.vrchat.cloud/api/1");
+    assert!(desktop.recorder_may_be_recording());
+    desktop.clear_settings().unwrap();
+    assert!(!desktop.conflicts_with_collection("usr_self"));
 }
 
 #[test]

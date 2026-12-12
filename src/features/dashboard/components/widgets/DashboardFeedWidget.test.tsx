@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,7 @@ import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
 import type { FeedLiveEntry } from '@/state/feedLiveTypes';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -135,9 +136,59 @@ describe('DashboardFeedWidget', () => {
         expect(screen.getByText('Friend')).toBeTruthy();
         expect(
             screen.getByRole('img', {
-                name: 'Feed history is not being saved'
+                name: 'Feed recording is off in standalone mode'
             })
         ).toBeTruthy();
+    });
+
+    it('reloads managed history without merging past or incoming session entries', async () => {
+        const persisted = {
+            type: 'Online',
+            userId: 'usr_friend',
+            created_at: '2026-08-12T11:37:00.000Z',
+            displayName: 'Synced'
+        };
+        const live = {
+            ownerUserId: 'usr_self',
+            entry: onlineFeedEntry({
+                userId: 'usr_friend',
+                displayName: 'Live'
+            })
+        };
+        mocks.queryFeedLatest.mockResolvedValue({
+            managed: true,
+            rows: [persisted],
+            maxSequence: 0
+        });
+        setDashboardFeedStoreState({
+            currentUserId: 'usr_self',
+            liveFeedEntries: [{ ...live, sequence: 1 }],
+            liveFeedVersion: 1
+        });
+        render(
+            <MemoryRouter>
+                <DashboardFeedWidget />
+            </MemoryRouter>
+        );
+        await screen.findByText('Synced');
+        expect(screen.queryByText('Live')).toBeNull();
+
+        await act(async () => {
+            useFeedLiveStore.setState({
+                entries: [{ ...live, sequence: 2 }],
+                version: 2
+            });
+        });
+        expect(screen.queryByText('Live')).toBeNull();
+        mocks.queryFeedLatest.mockResolvedValue({
+            managed: true,
+            rows: [{ ...persisted, displayName: 'Updated' }],
+            maxSequence: 0
+        });
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await screen.findByText('Updated');
+        expect(screen.queryByText('Synced')).toBeNull();
+        expect(screen.queryByText('Live')).toBeNull();
     });
 
     it('hides live location changes of hidden friends but keeps their other activity', async () => {

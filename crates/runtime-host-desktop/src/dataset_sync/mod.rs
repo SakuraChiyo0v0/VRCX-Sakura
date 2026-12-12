@@ -1,4 +1,6 @@
 mod cloud_backup;
+mod collector;
+pub use collector::{CollectorStatus, CollectorSwitch};
 mod connection;
 mod dedup;
 mod exchange;
@@ -142,6 +144,7 @@ pub struct DatasetSyncRuntime {
     journal_path: PathBuf,
     operation: tokio::sync::Mutex<()>,
     preferences_changed: AtomicBool,
+    collection_changed: AtomicBool,
     remote: RwLock<Option<Remote>>,
     preview: Mutex<Option<Preview>>,
     dedup_preview: Mutex<Option<dedup::DedupPreviewState>>,
@@ -164,6 +167,7 @@ impl DatasetSyncRuntime {
             journal_path,
             operation: tokio::sync::Mutex::new(()),
             preferences_changed: AtomicBool::new(false),
+            collection_changed: AtomicBool::new(false),
             remote: RwLock::new(None),
             preview: Mutex::new(None),
             dedup_preview: Mutex::new(None),
@@ -356,6 +360,7 @@ impl DatasetSyncRuntime {
         }
         let mut journal = Journal::open(&self.journal_path)?;
         let profile_id = self.local(LocalDatasetReplica::ensure_profile_id).await?;
+        self.check_collection_workspace(&journal, &profile_id, workspace.as_deref())?;
         let drafts = if journal.binding()?.is_some_and(|current| {
             current.profile_id == profile_id && workspace.as_deref() != Some(&current.workspace)
         }) {
@@ -388,6 +393,9 @@ impl DatasetSyncRuntime {
                 workspace
             }
         };
+        // Verify the new space before committing the connection. Freeze any
+        // assigned account now, even if the first scheduled pull is still pending.
+        let controls = remote.backend.controls(&workspace).await?;
         journal.bind(&workspace, &profile_id, &encrypted, uploads, &drafts)?;
         *self.remote.write().unwrap_or_else(|e| e.into_inner()) = Some(remote);
         if let Some(preview) = self
@@ -398,6 +406,8 @@ impl DatasetSyncRuntime {
         {
             preview.confirmed = true;
         }
+        let binding = journal.binding()?.ok_or(DatasetError::Journal)?;
+        self.apply_collection_roles(&journal, &binding, controls)?;
         self.clear_error();
         self.status_view(0)
     }
@@ -485,6 +495,10 @@ impl DatasetSyncRuntime {
 
     pub async fn lock_for_migration(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.operation.lock().await
+    }
+
+    pub fn take_collection_changed(&self) -> bool {
+        self.collection_changed.swap(false, Ordering::AcqRel)
     }
 
     pub fn take_preferences_changed(&self) -> bool {

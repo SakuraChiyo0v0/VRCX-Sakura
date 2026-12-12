@@ -246,6 +246,7 @@ impl LoginSessionOperation {
 
 #[derive(Clone)]
 pub struct LoginSessionRuntime {
+    save_login_profile: bool,
     inner: Arc<Mutex<LoginSessionRuntimeInner>>,
     network_gate: Arc<AsyncMutex<()>>,
     auto_login_throttle: Arc<AutoLoginThrottle>,
@@ -261,6 +262,7 @@ impl Default for LoginSessionRuntime {
 impl LoginSessionRuntime {
     pub fn new() -> Self {
         Self {
+            save_login_profile: true,
             inner: Arc::new(Mutex::new(LoginSessionRuntimeInner {
                 generation: 0,
                 active: None,
@@ -269,6 +271,14 @@ impl LoginSessionRuntime {
             network_gate: Arc::new(AsyncMutex::new(())),
             auto_login_throttle: Arc::new(AutoLoginThrottle::new()),
             superseded: Arc::new(Notify::new()),
+        }
+    }
+
+    /// Let a headless host validate the account and save only its encrypted cookie jar.
+    pub fn session_only() -> Self {
+        Self {
+            save_login_profile: false,
+            ..Self::new()
         }
     }
 
@@ -842,7 +852,11 @@ impl LoginSessionRuntime {
         }
         inner.inflight_attempt_id = None;
         let state = with_attempt_id(state, &operation.attempt_id);
-        let state = finalize_authenticated_state(state, &policy, deps.config, deps.cookies);
+        let state = if self.save_login_profile {
+            finalize_authenticated_state(state, &policy, deps.config, deps.cookies)
+        } else {
+            state
+        };
         let state = apply_terminal_transition(state, deps.transition);
         let state = cleanup_failed_state(state, &policy, deps.config, deps.cookies);
         inner.active = match &state {

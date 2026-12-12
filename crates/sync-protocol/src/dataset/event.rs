@@ -3,7 +3,7 @@ use chrono::DateTime;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::DatasetRow;
+use super::{DatasetMutation, DatasetRecord, DatasetRow};
 
 pub const WINDOW_NS: i64 = 8_000_000_000;
 pub const PROFILE_HISTORY_SUFFIX: &str = "_profile_field_history";
@@ -23,6 +23,28 @@ enum EventKind {
     ProfileHistory,
     AppNotification,
     Feed(&'static [&'static str]),
+}
+
+/// Check the returned canonical observation before retiring a local operation.
+pub fn valid_coalescence(mutation: &DatasetMutation, record: &DatasetRecord) -> bool {
+    if mutation.base_revision != 0
+        || mutation.source_id.is_none()
+        || record.revision <= 0
+        || mutation.row.key.table != record.row.key.table
+    {
+        return false;
+    }
+    let Some(source) = observation(&mutation.row) else {
+        return false;
+    };
+    // An established alias can return the canonical deletion on a later upload.
+    record.row.row.is_none()
+        || observation(&record.row).is_some_and(|canonical| {
+            canonical.signature == source.signature
+                && canonical.subject == source.subject
+                && canonical.observed_at_ns.abs_diff(source.observed_at_ns)
+                    <= source.window_ns as u64
+        })
 }
 
 pub fn observation(row: &DatasetRow) -> Option<EventObservation> {

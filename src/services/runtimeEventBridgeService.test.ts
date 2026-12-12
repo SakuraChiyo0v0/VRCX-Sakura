@@ -132,6 +132,7 @@ vi.mock('./authSessionRecoveryService', () => ({
 }));
 
 import { getCachedQueryData, queryKeys } from '@/lib/entityQueryCache';
+import { queryClient } from '@/lib/queryClient';
 import { toast } from '@/services/toastService';
 import { DEFAULT_VRCHAT_API_ENDPOINT } from '@/shared/vrchatEndpoint';
 import { useChatboxStore } from '@/state/chatboxStore';
@@ -492,6 +493,30 @@ describe('runtimeEventBridgeService', () => {
         mocks.initializeBackgroundImage.mockResolvedValue(undefined);
         mocks.initializeCommunityThemes.mockResolvedValue(undefined);
         mocks.feedLoggerStatus.mockResolvedValue({ state: 'notConfigured' });
+    });
+
+    it('refreshes local history and active profile queries without replaying notifications', async () => {
+        const { handlers, cleanup } = await bindCapturedRuntimeEvents();
+        setBackendRealtimeOwner();
+        const oldRevision = useOfflineRecordStore.getState().backfillRevision;
+        const active = ['profile-history', 'usr_owner', 'usr_friend', ['bio']];
+        const other = ['profile-history', 'usr_other', 'usr_friend', ['bio']];
+        queryClient.setQueryData(active, []);
+        queryClient.setQueryData(other, []);
+        const notify = vi.spyOn(toast, 'add');
+        try {
+            handlers.get('dataset-sync-local-changed')?.(false);
+            expect(useOfflineRecordStore.getState().backfillRevision).toBe(
+                oldRevision + 1
+            );
+            expect(queryClient.getQueryState(active)?.isInvalidated).toBe(true);
+            expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
+            expect(notify).not.toHaveBeenCalled();
+        } finally {
+            notify.mockRestore();
+            queryClient.removeQueries({ queryKey: ['profile-history'] });
+            cleanup();
+        }
     });
 
     it('shows the recorder status as soon as the window opens, for example after background mode', async () => {

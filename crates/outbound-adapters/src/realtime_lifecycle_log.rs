@@ -21,7 +21,7 @@ fn enabled() -> bool {
 }
 
 pub fn resolve_path(db_path: &Path) -> Option<PathBuf> {
-    if !enabled() {
+    if !enabled() || vrcx_0_persistence::secrets::requires_encryption() {
         return None;
     }
 

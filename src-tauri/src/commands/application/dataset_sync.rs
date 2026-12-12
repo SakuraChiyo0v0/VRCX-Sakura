@@ -5,9 +5,9 @@ use std::{fmt::Display, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
 use vrcx_0_application::profile::ProfileRestoreValidationOutcome;
 use vrcx_0_runtime_host_desktop::dataset_sync::{
-    DatabaseConnectionInput, DatasetBackup, DatasetConflict, DatasetDedupPreview,
-    DatasetDedupResult, DatasetPhase, DatasetPreview, DatasetResolution, DatasetStatus,
-    DatasetUploads,
+    CollectorStatus, CollectorSwitch, DatabaseConnectionInput, DatasetBackup, DatasetConflict,
+    DatasetDedupPreview, DatasetDedupResult, DatasetPhase, DatasetPreview, DatasetResolution,
+    DatasetStatus, DatasetUploads,
 };
 
 use crate::{error::AppError, state::AppState};
@@ -19,7 +19,13 @@ fn custom(error: impl Display) -> AppError {
 }
 
 fn emit_if_changed(app: &AppHandle, status: &DatasetStatus) {
-    if status.applied_local > 0 {
+    let changed = app.try_state::<AppState>().is_some_and(|state| {
+        state
+            .runtime_host()
+            .dataset_sync()
+            .take_collection_changed()
+    });
+    if changed || status.applied_local > 0 {
         emit_local_changed(app);
     }
 }
@@ -73,6 +79,68 @@ pub(crate) fn start_worker(app: AppHandle) {
             }
         }
     });
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_collector_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    owner: String,
+) -> Result<CollectorStatus, AppError> {
+    let host = state.runtime_host();
+    let scope = host.require_active_scope("Collector").map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    let status = host
+        .dataset_sync()
+        .collector_status(&owner, host.feed_logger().conflicts_with_collection(&owner))
+        .await
+        .map_err(custom)?;
+    if host.dataset_sync().take_collection_changed() {
+        emit_local_changed(&app);
+    }
+    if !host.auth_scope_snapshot().generation_matches(&scope) {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_set_collector(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    device: String,
+    generation: String,
+    enabled: bool,
+) -> Result<CollectorStatus, AppError> {
+    let host = state.runtime_host();
+    let scope = host.require_active_scope("Collector").map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    let request = CollectorSwitch {
+        owner: owner.clone(),
+        workspace,
+        device,
+        generation,
+        enabled,
+    };
+    let outcome = host
+        .dataset_sync()
+        .switch_collector(request, || {
+            host.auth_scope_snapshot().generation_matches(&scope)
+                && (!enabled || !host.feed_logger().conflicts_with_collection(&owner))
+        })
+        .await;
+    host.dataset_sync().take_collection_changed();
+    emit_local_changed(&app);
+    outcome.map_err(custom)?;
+    app__dataset_sync_collector_status(app, state, owner).await
 }
 
 #[tauri::command]

@@ -259,12 +259,19 @@ export function FullscreenImageViewer({
             if (event.key === '0') {
                 event.preventDefault();
                 resetTransform();
-                return;
             }
+        }
 
+        // Base UI consumes arrow keys inside dialogs before they bubble to window.
+        function handlePaging(event: KeyboardEvent) {
             if (
-                event.shiftKey ||
                 !navigation ||
+                (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
+                event.defaultPrevented ||
+                event.shiftKey ||
+                isImeComposing(event) ||
+                hasCommandModifier(event) ||
+                isTextEntryTarget(event.target) ||
                 hasOpenDialogOutside(viewerRef.current)
             ) {
                 return;
@@ -283,7 +290,11 @@ export function FullscreenImageViewer({
         }
 
         window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
+        window.addEventListener('keydown', handlePaging, true);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keydown', handlePaging, true);
+        };
     }, [
         navigation,
         open,

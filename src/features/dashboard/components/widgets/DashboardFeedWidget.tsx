@@ -29,6 +29,7 @@ import { normalizeString } from '@/shared/utils/string';
 import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -97,6 +98,10 @@ export function DashboardFeedWidget({
     const feedPersistenceDisabled = usePreferencesStore(
         (state) => state.feedPersistenceDisabled
     );
+    const backfillRevision = useOfflineRecordStore(
+        (state) => state.backfillRevision
+    );
+    const managedRef = useRef(false);
     const { excludedUserIds, locationHiddenUserIds } =
         useFeedHiddenUserFilters();
     const lastLiveFeedSequenceRef = useRef(0);
@@ -269,6 +274,14 @@ export function DashboardFeedWidget({
                 if (!active) {
                     return;
                 }
+                managedRef.current = result.managed === true;
+                if (managedRef.current) {
+                    liveMergeRequestIdRef.current += 1;
+                    rowsRef.current = result.rows;
+                    setRows(result.rows);
+                    setLoadStatus('ready');
+                    return;
+                }
 
                 const mergedResult = await mergeWidgetRowsWithLatestLive({
                     rows: result.rows,
@@ -315,6 +328,7 @@ export function DashboardFeedWidget({
         activeFilters,
         addGameLogEventCount,
         awaitingFavorites,
+        backfillRevision,
         currentUserId,
         excludedUserIds,
         favoriteUserIds,
@@ -330,6 +344,7 @@ export function DashboardFeedWidget({
         if (
             !currentUserId ||
             awaitingFavorites ||
+            managedRef.current ||
             liveFeedVersion <= lastLiveFeedSequenceRef.current
         ) {
             return;

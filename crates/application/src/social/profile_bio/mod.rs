@@ -65,6 +65,14 @@ pub fn observe_profile_bio(
         store.record(owner, &observation.user_id, &record)?;
         return Ok(ProfileBioOutcome::Baseline);
     };
+    if let (Ok(previous), Ok(observed)) = (
+        DateTime::parse_from_rfc3339(&last.checked_at),
+        DateTime::parse_from_rfc3339(now),
+    ) {
+        if observed <= previous {
+            return Ok(ProfileBioOutcome::Unchanged);
+        }
+    }
     if last.bio == observation.bio {
         store.record(owner, &observation.user_id, &record)?;
         return Ok(ProfileBioOutcome::Unchanged);

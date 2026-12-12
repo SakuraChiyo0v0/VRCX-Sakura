@@ -57,6 +57,7 @@ import type {
 } from '@/domain/favorites/types';
 import type { FeedReadModelResult } from '@/domain/feed/readModel';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 
 import type { FeedColumnConfig } from '../feedColumnsState';
 import {
@@ -182,6 +183,39 @@ describe('feed column rows', () => {
 
         expect(mocks.queryFeedPage).toHaveBeenCalledWith(
             expect.objectContaining({ cursor: persistedCursor })
+        );
+    });
+
+    it('replaces stale local history with the synced column snapshot once', async () => {
+        const column = createColumn('nas');
+        mocks.preferences.feedPersistenceDisabled = true;
+        const cursor = {
+            createdAt: '2026-12-01T00:00:00Z',
+            sourceRank: 60,
+            rowId: 80
+        };
+        mocks.queryFeedLatest
+            .mockResolvedValueOnce({ rows: [], maxSequence: 0, managed: true })
+            .mockResolvedValue({
+                rows: [{ userId: 'usr_live' }],
+                maxSequence: 0,
+                managed: true,
+                persistedCursor: cursor,
+                persistedHasMore: true
+            });
+        const { result } = renderHook(() => useFeedColumnRows(column));
+        await flush();
+        pushLiveEntry('live');
+        await flush();
+        expect(result.current.rows).toEqual([]);
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await flush();
+        expect(result.current.rows).toEqual([{ userId: 'usr_live' }]);
+        expect(result.current.hasMore).toBe(true);
+        act(() => result.current.loadOlder());
+        await flush();
+        expect(mocks.queryFeedPage).toHaveBeenCalledWith(
+            expect.objectContaining({ cursor })
         );
     });
 

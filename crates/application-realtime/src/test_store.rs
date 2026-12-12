@@ -28,6 +28,7 @@ use vrcx_0_core::{FavoriteEntityKind, OwnerId};
 
 #[derive(Default)]
 struct TestRealtimeStoreState {
+    managed_owner: Option<String>,
     current: HashMap<String, Vec<FriendLogCurrentOutput>>,
     history: HashMap<String, Vec<FriendLogHistoryOutput>>,
     feeds: HashMap<String, Vec<FeedLiveEntry>>,
@@ -47,6 +48,10 @@ pub struct TestRealtimeStore {
 }
 
 impl TestRealtimeStore {
+    pub fn set_managed_owner(&self, owner: Option<String>) {
+        self.state.lock().expect("test store lock").managed_owner = owner;
+    }
+
     pub fn set_fail_writes(&self, fail: bool) {
         self.state.lock().expect("test store lock").fail_writes = fail;
     }
@@ -190,6 +195,16 @@ impl TestRealtimeStore {
 }
 
 impl crate::RealtimeStore for TestRealtimeStore {
+    fn is_history_managed(&self, owner: &OwnerId) -> Result<bool> {
+        Ok(self
+            .state
+            .lock()
+            .expect("test store lock")
+            .managed_owner
+            .as_deref()
+            == Some(owner.as_str()))
+    }
+
     fn game_log_join_count(
         &self,
         _owner: &OwnerId,
@@ -583,6 +598,7 @@ impl TestRealtimeStore {
             rows.truncate(max_rows as usize);
         }
         Ok(FeedReadModelOutput {
+            managed: state.managed_owner.as_deref() == Some(user_id),
             rows,
             max_sequence: watermark,
             persisted_cursor: None,

@@ -1,3 +1,4 @@
+import { queryClient } from '@/lib/queryClient';
 import { commands } from '@/platform/tauri/bindings';
 import type {
     AncillaryRuntimeSnapshot,
@@ -10,6 +11,7 @@ import { useFavoriteRevisionStore } from '@/state/favoriteRevisionStore';
 import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFriendLogStore } from '@/state/friendLogStore';
 import { useMemoRevisionStore } from '@/state/memoRevisionStore';
+import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { useProfileBackupStore } from '@/state/profileBackupStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -131,6 +133,14 @@ function handleRuntimeEvent(event: RuntimeEvent): void {
         }
         useMemoRevisionStore.getState().invalidate();
         useFriendLogStore.getState().bumpRevision();
+        // Historical rows invalidate local views. Never replay them as realtime events.
+        useOfflineRecordStore.getState().markBackfilled();
+        const owner = useRuntimeStore.getState().auth.currentUserId;
+        if (owner) {
+            void queryClient.invalidateQueries({
+                queryKey: ['profile-history', owner]
+            });
+        }
         useFavoriteRevisionStore.getState().bumpRevision({
             kind: 'world',
             local: true,

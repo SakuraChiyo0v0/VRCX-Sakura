@@ -22,6 +22,9 @@ pub struct SealedAuthSecret {
 }
 
 pub trait AuthCredentialStore: ConfigStore {
+    fn requires_encryption(&self) -> bool {
+        false
+    }
     fn is_encrypting_writes(&self) -> bool;
     fn is_secret_store_initialized(&self) -> bool;
     fn open_secret(&self, stored: &str) -> Option<String>;
@@ -450,6 +453,9 @@ pub(super) fn write_saved_credentials(
     let (persisted, contains_plaintext_secret) =
         persisted_saved_credentials(config, previous.as_ref(), saved_credentials);
     if contains_plaintext_secret {
+        if config.requires_encryption() {
+            return Err(Error::Custom("Failed to encrypt saved credentials".into()));
+        }
         config.remove(SECRETS_CLEANUP_COMPLETED_CONFIG_KEY)?;
     }
     config.set_string(SAVED_CREDENTIALS_KEY, &serde_json::to_string(&persisted)?)?;

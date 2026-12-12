@@ -1,0 +1,35 @@
+services:
+    collector:
+        build:
+            context: ../..
+            dockerfile: crates/headless/Dockerfile
+        image: vrcx-sakura-collector:local
+        restart: unless-stopped
+        read_only: true
+        user: '${VRCX_COLLECTOR_UID:-10001}:${VRCX_COLLECTOR_GID:-10001}'
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        stop_grace_period: 30s
+        tmpfs:
+            - /tmp:rw,noexec,nosuid,nodev,size=32m
+        environment:
+            VRCX_COLLECTOR_OWNER: '${VRCX_COLLECTOR_OWNER:?Set the VRChat account ID}'
+            VRCX_COLLECTOR_KEY_FILE: /run/secrets/collector_key
+            VRCX_COLLECTOR_DATABASE_URL_FILE: /run/secrets/collector_pg
+            VRCX_COLLECTOR_REFRESH_PROFILES: '${VRCX_COLLECTOR_REFRESH_PROFILES:-false}'
+            VRCX_COLLECTOR_UPLOAD_PROFILE_HISTORY: '${VRCX_COLLECTOR_UPLOAD_PROFILE_HISTORY:-false}'
+        secrets:
+            - collector_key
+            - collector_pg
+        volumes:
+            - type: bind
+              source: '${VRCX_COLLECTOR_HOME:?Set an absolute directory outside the repository}/data'
+              target: /data
+              bind:
+                  create_host_path: false
+
+secrets:
+    collector_key:
+        file: '${VRCX_COLLECTOR_HOME}/secrets/key'
+    collector_pg:
+        file: '${VRCX_COLLECTOR_HOME}/secrets/postgres-url'

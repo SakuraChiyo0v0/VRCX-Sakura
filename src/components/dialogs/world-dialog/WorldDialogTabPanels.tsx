@@ -7,8 +7,6 @@ import {
     ToolbarRefreshButton,
     ToolbarStatus
 } from '@/components/layout/ToolbarControls';
-import { ScreenshotThumbnailCard } from '@/components/media/ScreenshotThumbnailCard';
-import { useScreenshotGalleryGrid } from '@/components/media/useScreenshotGalleryGrid';
 import { useAssistantChatStore } from '@/state/assistantChatStore';
 import { Button } from '@/ui/shadcn/button';
 import {
@@ -21,6 +19,7 @@ import {
 import { Spinner } from '@/ui/shadcn/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/shadcn/tooltip';
 
+import { DialogScreenshotGrid } from '../DialogScreenshotGrid';
 import {
     EntityDialogTabContent,
     EntityDialogTabs,
@@ -31,8 +30,7 @@ import { WorldInfoSections } from './WorldDialogInfoSections';
 import { WorldDialogInstancesPanel } from './WorldDialogInstancesPanel';
 import type {
     WorldDialogTabCommands,
-    WorldDialogTabModel,
-    WorldWorldScreenshots
+    WorldDialogTabModel
 } from './WorldDialogTabbedView';
 
 function WorldScreenshotsEmptyState({
@@ -65,62 +63,6 @@ function WorldScreenshotsEmptyState({
                 </EmptyDescription>
             </EmptyHeader>
         </Empty>
-    );
-}
-
-function WorldScreenshotsGrid({
-    screenshots,
-    worldId,
-    onOpenScreenshot
-}: {
-    screenshots: WorldWorldScreenshots;
-    worldId: string;
-    onOpenScreenshot: (path: string) => void;
-}) {
-    const safeScreenshots = Array.isArray(screenshots) ? screenshots : [];
-    const {
-        gridColumnCount,
-        gridGap,
-        gridMinWidth,
-        totalHeight,
-        viewportRef,
-        visibleRows
-    } = useScreenshotGalleryGrid({
-        density: 'compact',
-        items: safeScreenshots,
-        resetKey: worldId
-    });
-
-    return (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-            <div ref={viewportRef} className="min-h-0 flex-1 overflow-auto p-1">
-                <div className="relative" style={{ height: totalHeight }}>
-                    {visibleRows.map((row) => (
-                        <div
-                            key={row.key}
-                            className="absolute right-0 left-0 grid"
-                            style={{
-                                top: row.top,
-                                gridTemplateColumns: `repeat(${gridColumnCount}, minmax(${gridMinWidth}px, 1fr))`,
-                                gap: gridGap
-                            }}
-                        >
-                            {row.items.map(
-                                (item: WorldWorldScreenshots[number]) => (
-                                    <ScreenshotThumbnailCard
-                                        key={item.path}
-                                        compact
-                                        item={item}
-                                        onOpen={onOpenScreenshot}
-                                        hideWorldTitle
-                                    />
-                                )
-                            )}
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </div>
     );
 }
 
@@ -263,9 +205,10 @@ export function WorldDialogTabPanels({
                   (!Array.isArray(screenshots) || !screenshots.length) ? (
                     <WorldScreenshotsEmptyState message={screenshotsError} />
                 ) : Array.isArray(screenshots) && screenshots.length ? (
-                    <WorldScreenshotsGrid
+                    <DialogScreenshotGrid
                         screenshots={screenshots}
-                        worldId={world.id}
+                        resetKey={world.id}
+                        hideWorldTitle
                         onOpenScreenshot={onOpenScreenshot}
                     />
                 ) : (

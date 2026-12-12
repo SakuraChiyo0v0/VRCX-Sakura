@@ -28,6 +28,7 @@ import {
     recordDialogTabLanding,
     recordDialogTabSwitch
 } from '@/services/telemetry/telemetryDialogTabs';
+import { isAvatarId } from '@/shared/constants/vrchatIds';
 import { vrchatAvatarUrl } from '@/shared/constants/vrchatWebUrls';
 import { vrcxAvatarDeepLink } from '@/shared/constants/vrcxDeepLinks';
 import {
@@ -56,6 +57,7 @@ import { AvatarDialogGalleryTab } from './avatar-dialog/components/AvatarDialogG
 import { AvatarDialogHeaderActions } from './avatar-dialog/components/AvatarDialogHeaderActions';
 import { AvatarDialogHeaderBadges } from './avatar-dialog/components/AvatarDialogHeaderBadges';
 import { AvatarDialogInfoTab } from './avatar-dialog/components/AvatarDialogInfoTab';
+import { AvatarDialogLinkedAlbum } from './avatar-dialog/components/AvatarDialogLinkedAlbum';
 import { AvatarDialogPerformanceTab } from './avatar-dialog/components/AvatarDialogPerformanceTab';
 import { useAvatarDialogClipboard } from './avatar-dialog/useAvatarDialogClipboard';
 import { useAvatarDialogPreview } from './avatar-dialog/useAvatarDialogPreview';
@@ -542,6 +544,10 @@ export function AvatarDialogTabbedView({
         fileAnalysisStatus === 'running' ||
         fileAnalysisStatus === 'pending' ||
         hasAvatarPerformanceDetails(fileAnalysis);
+    const screenshotsAvailable = useRuntimeStore(
+        (state) => state.hostCapabilities.screenshotCache.available
+    );
+    const showLinkedAlbum = screenshotsAvailable && isAvatarId(avatar.id);
     const tabs = useMemo((): Array<{
         value: AvatarDialogTab;
         label: string;
@@ -556,15 +562,19 @@ export function AvatarDialogTabbedView({
                 label: t('dialog.avatar.performance.header')
             });
         }
-        items.push(
-            {
-                value: 'gallery',
-                label: t('dialog.avatar.info.gallery')
-            },
-            { value: 'json', label: t('dialog.avatar.json.header') }
-        );
+        items.push({
+            value: 'gallery',
+            label: t('dialog.avatar.info.gallery')
+        });
+        if (showLinkedAlbum) {
+            items.push({
+                value: 'screenshots',
+                label: t('dialog.avatar.info.linked_album')
+            });
+        }
+        items.push({ value: 'json', label: t('dialog.avatar.json.header') });
         return items;
-    }, [showPerformanceTab, t]);
+    }, [showLinkedAlbum, showPerformanceTab, t]);
 
     function changeTab(tab: string) {
         const nextTab = resolveAvatarDialogTab(tabs, tab);
@@ -639,6 +649,11 @@ export function AvatarDialogTabbedView({
         <EntityDialogScaffold className="gap-3">
             <EntityDialogTwoColumnLayout
                 railMaxHeight="44vh"
+                railClassName={
+                    activeTab === 'screenshots'
+                        ? 'max-[880px]:hidden'
+                        : undefined
+                }
                 rail={
                     <AvatarDialogOverviewSection
                         platformInfo={platformInfo}
@@ -794,6 +809,22 @@ export function AvatarDialogTabbedView({
                             onDeleteGalleryImage(galleryIndex)
                         }
                     />
+                    {showLinkedAlbum && (
+                        <EntityDialogTabContent
+                            value="screenshots"
+                            className="flex min-h-0 flex-col gap-3 pt-3"
+                        >
+                            {activeTab === 'screenshots' && (
+                                <AvatarDialogLinkedAlbum
+                                    key={avatar.id}
+                                    avatarId={avatar.id}
+                                    avatarName={
+                                        avatar.name || avatarFallbackLabel
+                                    }
+                                />
+                            )}
+                        </EntityDialogTabContent>
+                    )}
                     <EntityDialogTabContent value="json">
                         <EntityRawJson value={avatar} />
                     </EntityDialogTabContent>
