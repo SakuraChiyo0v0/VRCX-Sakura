@@ -427,6 +427,11 @@ fn cleanup_removes_only_manifest_entries_and_preserves_control_and_unknown_files
     fs::create_dir(old.join("ScreenshotThumbs"))?;
     fs::write(old.join("ScreenshotThumbs").join("thumb.webp"), b"thumb")?;
     fs::write(old.join("unknown.txt"), b"unknown")?;
+    fs::write(
+        old.join("dataset-sync-state.sqlite3"),
+        b"pending operations",
+    )?;
+    fs::write(current.join("dataset-sync-state.sqlite3"), b"new journal")?;
     fs::write(old.join("VRCX-0.data-dir.json"), b"pointer")?;
     fs::write(
         old.join(DATA_DIR_MIGRATION_JOURNAL_FILE_NAME),
@@ -460,6 +465,10 @@ fn cleanup_removes_only_manifest_entries_and_preserves_control_and_unknown_files
     assert!(!old.join("ScreenshotThumbs").exists());
     assert!(!replaced.exists());
     assert_eq!(fs::read(old.join("unknown.txt"))?, b"unknown");
+    assert_eq!(
+        fs::read(old.join("dataset-sync-state.sqlite3"))?,
+        b"pending operations"
+    );
     assert_eq!(fs::read(old.join("VRCX-0.data-dir.json"))?, b"pointer");
     assert!(old.join(DATA_DIR_MIGRATION_JOURNAL_FILE_NAME).exists());
     assert!(old.join(DATA_DIR_MIGRATION_RESULT_FILE_NAME).exists());
@@ -589,5 +598,36 @@ fn database_open_failure_preserves_an_older_cleanup_pending() -> Result<()> {
             .status,
         DataDirMigrationResultStatus::DatabaseOpenFailed
     );
+    Ok(())
+}
+
+#[test]
+fn migrates_committed_sync_state_voice_settings_and_dedup_backups() -> Result<()> {
+    let dir = TestDir::new("sakura");
+    let source = dir.path.join("old");
+    let target = dir.path.join("new");
+    fs::create_dir(&source)?;
+    fs::create_dir(&target)?;
+    let db = DatabaseService::new(&source.join("VRCX-0.sqlite3"))?;
+    let state = "dataset-sync-state.sqlite3";
+    let journal = Connection::open(source.join(state)).unwrap();
+    journal.execute_batch("PRAGMA journal_mode=WAL;CREATE TABLE pending (id INTEGER PRIMARY KEY);INSERT INTO pending VALUES (7);").unwrap();
+    fs::write(source.join("voice-chatbox-settings.json"), b"{}")?;
+    fs::create_dir(source.join("dedup-backups"))?;
+    fs::write(source.join("dedup-backups/a.sqlite3"), b"before")?;
+    let frozen = db.freeze_for_migration()?;
+    copy_frozen_database_to_staging(&frozen, &target, |_, _| {})?;
+    fs::write(target.join(state), b"existing")?;
+    assert!(install_staged_data_dir_database(&target, false).is_err());
+    let replaced = install_staged_data_dir_database(&target, true)?.unwrap();
+    assert_eq!(fs::read(replaced.join(state))?, b"existing");
+    let new = Connection::open(target.join(state)).unwrap();
+    assert_eq!(
+        new.query_row("SELECT id FROM pending", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        7
+    );
+    assert_eq!(fs::read(target.join("voice-chatbox-settings.json"))?, b"{}");
+    assert_eq!(fs::read(target.join("dedup-backups/a.sqlite3"))?, b"before");
     Ok(())
 }

@@ -419,20 +419,29 @@ export function SettingsAdvancedTabContent({
             >
                 <Field
                     settingId="advanced.usage-data.share"
-                    onReset={() =>
-                        onAnonymousUsageTelemetryChange(
-                            SETTINGS_DEFAULT_VALUES.anonymousUsageTelemetry
-                        )
+                    onReset={
+                        import.meta.env.MODE === 'sakura'
+                            ? undefined
+                            : () =>
+                                  onAnonymousUsageTelemetryChange(
+                                      SETTINGS_DEFAULT_VALUES.anonymousUsageTelemetry
+                                  )
                     }
                     label={t(
                         'view.settings.advanced.advanced_ui.usage_data.share'
                     )}
                     description={t(
-                        'view.settings.advanced.advanced_ui.usage_data.description'
+                        import.meta.env.MODE === 'sakura'
+                            ? 'view.settings.advanced.advanced_ui.usage_data.disabled_sakura'
+                            : 'view.settings.advanced.advanced_ui.usage_data.description'
                     )}
                 >
                     <Switch
-                        checked={prefs.anonymousUsageTelemetry}
+                        disabled={import.meta.env.MODE === 'sakura'}
+                        checked={
+                            import.meta.env.MODE !== 'sakura' &&
+                            prefs.anonymousUsageTelemetry
+                        }
                         onCheckedChange={onAnonymousUsageTelemetryChange}
                     />
                 </Field>

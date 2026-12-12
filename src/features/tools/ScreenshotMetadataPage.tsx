@@ -2,6 +2,7 @@ import {
     useCallback,
     useEffect,
     useEffectEvent,
+    useMemo,
     useRef,
     useState
 } from 'react';
@@ -19,8 +20,10 @@ import {
 import { PageScaffold } from '@/components/layout/PageScaffold';
 import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
 import { FullscreenImageViewer } from '@/components/media/FullscreenImageViewer';
-import { preloadImages } from '@/components/media/imageDecodeCache';
-import { getRememberedScreenshotThumbnailUrl } from '@/components/media/screenshotThumbnailUrlCache';
+import {
+    getRememberedScreenshotThumbnailUrl,
+    getScreenshotRevision
+} from '@/components/media/screenshotThumbnailUrlCache';
 import {
     STORAGE_KEYS,
     readStoredText,
@@ -64,6 +67,7 @@ import {
 import { useScreenshotBrowseImages } from './useScreenshotBrowseImages';
 import { useScreenshotBrowseSelection } from './useScreenshotBrowseSelection';
 import { useScreenshotBulkDelete } from './useScreenshotBulkDelete';
+import { useScreenshotDetailPreview } from './useScreenshotDetailPreview';
 import { useScreenshotFavorites } from './useScreenshotFavorites';
 import { useScreenshotGalleryController } from './useScreenshotGalleryController';
 import { useScreenshotMetadataNavigation } from './useScreenshotMetadataNavigation';
@@ -107,7 +111,9 @@ export function ScreenshotMetadataPage() {
         currentUserSnapshot?.tags?.includes?.('system_supporter') ||
         globalThis.$debug?.debugVrcPlus
     );
-    const imageVersionsRef = useRef(new Map<string, number>());
+    const [imageVersions, setImageVersions] = useState(
+        () => new Map<string, number>()
+    );
     const metadataRequestRef = useRef(0);
     const searchRequestRef = useRef(0);
     const routePath = searchParams.get('path') || '';
@@ -138,11 +144,10 @@ export function ScreenshotMetadataPage() {
     } = useScreenshotMetadataSearch();
     const searchKey = JSON.stringify(searchScope);
     const showSearchResults = searchViewMode === 'results';
-    const [metadata, setMetadata] = useState<ReturnType<
+    const [loadedMetadata, setMetadata] = useState<ReturnType<
         typeof normalizeScreenshotMetadata
     > | null>(null);
     const [metadataError, setMetadataError] = useState('');
-    const [imageUrl, setImageUrl] = useState('');
     const [printPaths, setPrintPaths] = useState<string[] | null>(null);
     const [isMetadataLoading, setIsMetadataLoading] = useState(false);
     const [isSearchLoading, setIsSearchLoading] = useState(false);
@@ -193,10 +198,6 @@ export function ScreenshotMetadataPage() {
         Boolean(screenshotCacheStatus?.available),
         galleryRevision
     );
-    const capturedAvatarId = metadata?.author.avatarId?.trim().toLowerCase();
-    const capturedAvatarName = avatars.data?.find(
-        (facet) => facet.id === capturedAvatarId
-    )?.name;
     const peopleSections = useScreenshotPeopleSections(
         peopleFacets,
         selectedGalleryFolder === SCREENSHOT_PEOPLE_FOLDER
@@ -229,7 +230,30 @@ export function ScreenshotMetadataPage() {
         },
         refreshGalleryTree
     });
-    const { exportScreenshots } = useScreenshotZipExport();
+    const { exportScreenshots: exportZip } = useScreenshotZipExport();
+
+    async function confirmOriginalFiles(action: string) {
+        const result = await confirm({
+            title: action,
+            description: t(
+                'dialog.screenshot_metadata.original_metadata_warning'
+            ),
+            confirmText: action,
+            cancelText: t('common.actions.cancel')
+        });
+        return result.ok;
+    }
+
+    async function exportScreenshots(paths: string[], groupByFolder: boolean) {
+        if (
+            paths.length &&
+            (await confirmOriginalFiles(
+                t('view.tools.gallery_selection.export_zip')
+            ))
+        ) {
+            await exportZip(paths, groupByFolder);
+        }
+    }
 
     const clearGalleryRevealPath = useCallback(() => {
         setGalleryRevealPath('');
@@ -241,13 +265,93 @@ export function ScreenshotMetadataPage() {
         writeDetailsVisible(nextVisible);
     }, [isDetailsVisible]);
 
-    const screenshotImageUrl = useCallback(
-        (path: string) =>
-            path
-                ? `${convertFileSrc(path, 'vrcx-0-img')}?v=${imageVersionsRef.current.get(path) ?? 0}`
-                : '',
-        []
+    const isDetailView = !isGalleryMode && searchViewMode === 'detail';
+    const isSearchNavigation = searchNavigationPaths.includes(routePath);
+    const filmstripImages = isSearchNavigation
+        ? sortedSearchImages
+        : browseImages;
+    const navigationPaths = isSearchNavigation
+        ? searchNavigationPaths
+        : visibleGalleryImagePaths;
+    const navigationIndex = navigationPaths.indexOf(routePath);
+    const crossFolderAtEdges = !isScreenshotVirtualFolder(
+        selectedGalleryFolder
     );
+    const image = filmstripImages[navigationIndex];
+    const currentImage = image?.path === routePath ? image : undefined;
+    const revision = currentImage && getScreenshotRevision(currentImage);
+    const editVersion = imageVersions.get(routePath) ?? 0;
+    const photoVersion =
+        revision || editVersion ? `${revision ?? ''}:${editVersion}` : '';
+    const imageUrl = isDetailView
+        ? `${convertFileSrc(routePath, 'vrcx-0-img')}?v=${photoVersion}`
+        : '';
+    const thumbnailUrl = imageUrl
+        ? getRememberedScreenshotThumbnailUrl(routePath, revision)
+        : '';
+
+    function neighbor(offset: number) {
+        if (navigationIndex < 0 || navigationPaths.length < 2) {
+            return undefined;
+        }
+        const index = navigationIndex + offset;
+        const adjacent =
+            filmstripImages[
+                isSearchNavigation
+                    ? (index + navigationPaths.length) % navigationPaths.length
+                    : index
+            ];
+        if (!adjacent) {
+            return undefined;
+        }
+        return {
+            path: adjacent.path,
+            revision: `${getScreenshotRevision(adjacent)}:${imageVersions.get(adjacent.path) ?? 0}`
+        };
+    }
+
+    const previewUrl = useScreenshotDetailPreview({
+        path: imageUrl ? routePath : '',
+        revision: photoVersion,
+        paused: isFullscreenOpen || !screenshotCacheStatus?.available,
+        previous: neighbor(-1),
+        next: neighbor(1)
+    });
+
+    // Physical folder boundaries need the global neighbours from the backend.
+    // Within the list the scanner already read the PNG metadata and dimensions.
+    const needsGlobalNeighbors =
+        !isSearchNavigation &&
+        crossFolderAtEdges &&
+        (navigationIndex <= 0 ||
+            navigationIndex === navigationPaths.length - 1);
+    const indexedMetadata = useMemo(() => {
+        if (
+            !currentImage?.width ||
+            !currentImage.height ||
+            editVersion ||
+            needsGlobalNeighbors ||
+            (!currentImage.metadata && !currentImage.error)
+        ) {
+            return null;
+        }
+        return normalizeScreenshotMetadata(currentImage.metadata, {
+            filePath: currentImage.path,
+            fileName: currentImage.fileName,
+            fileSizeBytes: currentImage.sizeBytes,
+            resolution: `${currentImage.width}x${currentImage.height}`,
+            creationDate: currentImage.createdAt
+                ? new Date(currentImage.createdAt).toISOString()
+                : null
+        });
+    }, [currentImage, editVersion, needsGlobalNeighbors]);
+    const metadata =
+        indexedMetadata ??
+        (loadedMetadata?.filePath === routePath ? loadedMetadata : null);
+    const capturedAvatarId = metadata?.author.avatarId?.trim().toLowerCase();
+    const capturedAvatarName = avatars.data?.find(
+        (facet) => facet.id === capturedAvatarId
+    )?.name;
 
     const updateRoutePath = useCallback(
         (path: string, folderPath?: string) => {
@@ -262,23 +366,11 @@ export function ScreenshotMetadataPage() {
         [routeFolder, selectedGalleryFolder, setSearchParams]
     );
 
-    const openDetailPath = useCallback(
-        (
-            path: string,
-            { clearPreview = true }: { clearPreview?: boolean } = {}
-        ) => {
-            if (path) {
-                if (clearPreview) {
-                    metadataRequestRef.current += 1;
-                    setMetadata(null);
-                    setMetadataError('');
-                    setImageUrl('');
-                }
-                updateRoutePath(path);
-            }
-        },
-        [updateRoutePath]
-    );
+    function openDetailPath(path: string) {
+        if (path) {
+            updateRoutePath(path);
+        }
+    }
 
     function openSearchResultPath(path: string) {
         setSelectedPath(path);
@@ -286,17 +378,10 @@ export function ScreenshotMetadataPage() {
         openDetailPath(path);
     }
 
-    function resetSearchContext({
-        clearQuery = false,
-        clearPreview = false
-    }: { clearQuery?: boolean; clearPreview?: boolean } = {}) {
-        resetSearchResults({ clearQuery });
-
-        if (clearPreview) {
-            setMetadata(null);
-            setMetadataError('');
-            setImageUrl('');
-        }
+    function resetSearchContext(options?: { clearQuery?: boolean }) {
+        searchRequestRef.current += 1;
+        setIsSearchLoading(false);
+        resetSearchResults(options);
     }
 
     const loadScreenshot = useCallback(
@@ -309,7 +394,6 @@ export function ScreenshotMetadataPage() {
             metadataRequestRef.current = requestId;
             setIsMetadataLoading(true);
             setMetadataError('');
-            setImageUrl(screenshotImageUrl(path));
 
             try {
                 const rawMetadata = recordFromUnknown(
@@ -329,7 +413,6 @@ export function ScreenshotMetadataPage() {
                         'dialog.screenshot_metadata.invalid_file'
                     );
                     setMetadata(null);
-                    setImageUrl('');
                     setMetadataError(message);
                     toast.add({ type: 'error', title: message });
                     return;
@@ -353,16 +436,12 @@ export function ScreenshotMetadataPage() {
                     : '';
                 setMetadata(nextMetadata);
                 setMetadataError(nextMetadataError);
-                setSelectedPath(nextMetadata.filePath);
-                setGalleryRevealPath(nextMetadata.filePath);
-                setImageUrl(screenshotImageUrl(nextMetadata.filePath));
             } catch (error) {
                 if (metadataRequestRef.current !== requestId) {
                     return;
                 }
 
                 setMetadata(null);
-                setImageUrl('');
                 const message =
                     error instanceof Error
                         ? error.message
@@ -375,18 +454,39 @@ export function ScreenshotMetadataPage() {
                 }
             }
         },
-        [screenshotImageUrl, setSelectedPath, t]
+        [t]
     );
 
     useEffect(() => {
-        if (!routePath) {
+        if (routePath) {
+            setSearchViewMode('detail');
+        }
+    }, [routePath, setSearchViewMode]);
+
+    useEffect(() => {
+        if (!isDetailView) {
             return;
         }
-        setSearchViewMode('detail');
-        loadScreenshot(routePath, true);
-    }, [loadScreenshot, routePath, setSearchViewMode]);
+        setSelectedPath(routePath);
+        setGalleryRevealPath(routePath);
+        if (indexedMetadata) {
+            setIsMetadataLoading(false);
+            setMetadataError('');
+            return;
+        }
+        void loadScreenshot(routePath, true);
+        return () => {
+            metadataRequestRef.current += 1;
+        };
+    }, [
+        editVersion,
+        indexedMetadata,
+        isDetailView,
+        loadScreenshot,
+        routePath,
+        setSelectedPath
+    ]);
 
-    const isDetailView = !isGalleryMode && searchViewMode === 'detail';
     const {
         canNavigateNext,
         canNavigatePrev,
@@ -398,47 +498,16 @@ export function ScreenshotMetadataPage() {
         prevPath
     } = useScreenshotMetadataNavigation({
         browseNavigationPaths: visibleGalleryImagePaths,
-        crossFolderAtEdges: !isScreenshotVirtualFolder(selectedGalleryFolder),
+        crossFolderAtEdges,
         enabled: isDetailView && !isFullscreenOpen,
         loadScreenshot,
         metadata,
         onPathChange: updateRoutePath,
         reverseMetadataOrder: gallerySort === 'captured-desc',
         searchNavigationPaths,
-        selectedPath,
+        selectedPath: routePath,
         setSelectedPath
     });
-
-    const isSearchNavigation = searchNavigationPaths.includes(selectedPath);
-    const filmstripImages = isSearchNavigation
-        ? sortedSearchImages
-        : browseImages;
-    const navigationPaths = isSearchNavigation
-        ? searchNavigationPaths
-        : visibleGalleryImagePaths;
-    const navigationIndex = navigationPaths.indexOf(selectedPath);
-
-    useEffect(() => {
-        if (isDetailView) {
-            preloadImages(
-                [
-                    prevPath,
-                    nextPath,
-                    navigationPaths[navigationIndex + 2] ?? '',
-                    navigationIndex >= 2
-                        ? navigationPaths[navigationIndex - 2]
-                        : ''
-                ].map(screenshotImageUrl)
-            );
-        }
-    }, [
-        isDetailView,
-        navigationIndex,
-        navigationPaths,
-        nextPath,
-        prevPath,
-        screenshotImageUrl
-    ]);
 
     useEffect(() => {
         if (!isDetailView || !imageUrl) {
@@ -526,11 +595,13 @@ export function ScreenshotMetadataPage() {
                 type: 'success',
                 title: t('message.screenshot_metadata.deleted')
             });
-            imageVersionsRef.current.set(
-                filePath,
-                (imageVersionsRef.current.get(filePath) ?? 0) + 1
+            setImageVersions((versions) =>
+                new Map(versions).set(
+                    filePath,
+                    (versions.get(filePath) ?? 0) + 1
+                )
             );
-            await loadScreenshot(filePath, true);
+            refreshGalleryTree();
         } catch (error) {
             toast.add({
                 type: 'error',
@@ -575,6 +646,7 @@ export function ScreenshotMetadataPage() {
             forgetFavoritePaths([filePath]);
             removeGalleryImages([filePath]);
             removeSearchPaths([filePath]);
+            refreshGalleryTree();
             toast.add({
                 type: 'success',
                 title: t('message.screenshot_metadata.file_deleted')
@@ -641,6 +713,13 @@ export function ScreenshotMetadataPage() {
             return;
         }
 
+        if (
+            !(await confirmOriginalFiles(
+                t('dialog.screenshot_metadata.upload')
+            ))
+        ) {
+            return;
+        }
         setIsUploadingScreenshot(true);
         try {
             const base64Body = await commands.appGetFileBase64(
@@ -671,11 +750,6 @@ export function ScreenshotMetadataPage() {
         if (filePath) {
             void setFavorite(filePath, !favoritePaths.has(filePath));
         }
-    }
-
-    function selectDetailPath(path: string) {
-        setSelectedPath(path);
-        updateRoutePath(path);
     }
 
     function backFromDetail() {
@@ -745,20 +819,18 @@ export function ScreenshotMetadataPage() {
         };
     }, [isDetailView]);
 
-    async function runSearch(scope: ScreenshotSearchScope) {
+    async function runSearch(scope: ScreenshotSearchScope, background = false) {
         if (!hasScreenshotSearch(scope)) {
-            searchRequestRef.current += 1;
             resetSearchContext();
-            if (metadata?.filePath) {
-                await loadScreenshot(metadata.filePath, true);
-            }
             return;
         }
 
         const requestId = searchRequestRef.current + 1;
         searchRequestRef.current = requestId;
-        setIsSearchLoading(true);
-        setSearchViewMode('results');
+        if (!background) {
+            setIsSearchLoading(true);
+            setSearchViewMode('results');
+        }
 
         try {
             const result = await commands.appQueryScreenshots(
@@ -776,9 +848,14 @@ export function ScreenshotMetadataPage() {
                 images: result.images,
                 withoutPeople: result.withoutPeople
             });
-            setMetadataError('');
-            setSelectedPath('');
+            if (!background) {
+                setMetadataError('');
+                setSelectedPath('');
+            }
         } catch (error) {
+            if (searchRequestRef.current !== requestId || background) {
+                return;
+            }
             const message =
                 error instanceof Error
                     ? error.message
@@ -792,6 +869,20 @@ export function ScreenshotMetadataPage() {
             }
         }
     }
+
+    const refreshSearch = useEffectEvent(() => {
+        if (
+            (showSearchResults || isSearchNavigation) &&
+            hasScreenshotSearch(searchScope)
+        ) {
+            void runSearch(searchScope, true);
+        }
+    });
+    useEffect(() => {
+        if (galleryRevision) {
+            refreshSearch();
+        }
+    }, [galleryRevision]);
 
     function updateSearchScope(patch: Partial<ScreenshotSearchScope>) {
         const next = { ...searchScope, ...patch };
@@ -866,10 +957,6 @@ export function ScreenshotMetadataPage() {
             const [path] = paths;
             resetSearchContext({ clearQuery: true });
             if (path && isScreenshotVirtualFolder(selectedGalleryFolder)) {
-                metadataRequestRef.current += 1;
-                setMetadata(null);
-                setMetadataError('');
-                setImageUrl('');
                 updateRoutePath(path, path.replace(/[\\/][^\\/]*$/, ''));
                 return;
             }
@@ -924,9 +1011,14 @@ export function ScreenshotMetadataPage() {
                 searchRowsCount={searchRows.length}
                 withoutPeopleCount={withoutPeopleCount}
                 onDraftChange={setSearchDraft}
-                onScopeChange={(people, worlds) =>
-                    updateSearchScope({ people, worlds })
-                }
+                onScopeChange={(people, worlds) => {
+                    const added =
+                        people.length > searchScope.people.length ||
+                        worlds.length > searchScope.worlds.length;
+                    const text = added ? '' : searchDraft;
+                    setSearchDraft(text);
+                    updateSearchScope({ people, worlds, text });
+                }}
                 onCommitText={() => updateSearchScope({ text: searchDraft })}
                 onDateRangeChange={(dateFrom, dateTo) =>
                     updateSearchScope({ dateFrom, dateTo })
@@ -1025,14 +1117,15 @@ export function ScreenshotMetadataPage() {
             ) : (
                 <ScreenshotDetailViewer
                     metadata={metadata}
-                    metadataError={metadataError}
+                    metadataError={
+                        indexedMetadata
+                            ? currentImage?.error || ''
+                            : metadataError
+                    }
                     capturedAvatarName={capturedAvatarName}
                     imageUrl={imageUrl}
-                    placeholderUrl={
-                        imageUrl
-                            ? getRememberedScreenshotThumbnailUrl(routePath)
-                            : ''
-                    }
+                    previewUrl={previewUrl}
+                    placeholderUrl={thumbnailUrl}
                     isMetadataLoading={isMetadataLoading}
                     filmstripImages={filmstripImages}
                     positionLabel={
@@ -1062,7 +1155,7 @@ export function ScreenshotMetadataPage() {
                     onNavigateNext={() => {
                         void navigateNext();
                     }}
-                    onSelectPath={selectDetailPath}
+                    onSelectPath={updateRoutePath}
                     onToggleDetails={toggleDetailsVisible}
                     onToggleFavorite={toggleCurrentFavorite}
                     onCopyImage={() => {
@@ -1103,12 +1196,9 @@ export function ScreenshotMetadataPage() {
 
             <FullscreenImageViewer
                 open={isFullscreenOpen}
-                url={imageUrl}
-                placeholderUrl={
-                    imageUrl
-                        ? getRememberedScreenshotThumbnailUrl(routePath)
-                        : ''
-                }
+                url={isFullscreenOpen ? imageUrl : ''}
+                placeholderUrl={previewUrl || thumbnailUrl}
+                originalResolution={metadata?.resolution}
                 title={metadata?.fileName || 'Screenshot preview'}
                 fileName={metadata?.fileName || ''}
                 sourcePath={metadata?.filePath || ''}

@@ -29,7 +29,7 @@ impl DatasetSyncRuntime {
         let _operation = self.operation.lock().await;
         let (journal, binding, remote) = self.active()?;
         self.check_profile(&binding).await?;
-        let allow_profile_history = journal.profile_history_upload_enabled(&binding.workspace)?;
+        let uploads = journal.uploads(&binding.workspace)?;
         // Build a real SQLite snapshot in an isolated directory, which is
         // removed on success, on network failure, or on cancellation.
         let staging = self.stage_directory()?;
@@ -44,7 +44,7 @@ impl DatasetSyncRuntime {
                     &archive_path,
                     app_version,
                     chrono::Utc::now().to_rfc3339(),
-                    allow_profile_history,
+                    uploads,
                 )?;
                 Ok(staging)
             })

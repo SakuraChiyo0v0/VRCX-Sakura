@@ -289,7 +289,7 @@ fn backup_sanitizes_device_data_without_editing_the_source_or_discarding_history
         &clone,
         b"secret-test-cookie-never-upload"
     ));
-    sanitize_backup_snapshot(&clone, false).unwrap();
+    sanitize_backup_snapshot(&clone, DatasetUploads::default()).unwrap();
     for value in [
         b"secret-test-cookie-never-upload".as_slice(),
         b"secret-test-key-never-upload",
@@ -351,4 +351,121 @@ fn scan_coalesces_duplicate_feed_observations_and_keeps_maximum_duration() {
             .count(),
         1
     );
+}
+
+#[test]
+fn account_preview_and_backup_respect_scope_without_removing_source_data() {
+    let temp = TempProfile::new();
+    let db = temp.db("scope-test.sqlite3");
+    ensure_global_store_tables(&db).unwrap();
+    crate::database::schema::ensure_assistant_tables(&db).unwrap();
+    execute(
+        &db,
+        "CREATE TABLE IF NOT EXISTS owners (id INTEGER PRIMARY KEY,user_id TEXT UNIQUE)",
+    );
+    execute(
+        &db,
+        "INSERT INTO owners(id,user_id) VALUES(1,'usr_A'),(2,'usr_B')",
+    );
+    execute(
+        &db,
+        "INSERT INTO assistant_session(id,owner_id) VALUES ('session-a',1),('session-b',2)",
+    );
+    execute(&db, "INSERT INTO assistant_message(id,session_id,content) VALUES ('m1','session-a','draft-A'),('m2','session-b','draft-B')");
+    execute(
+        &db,
+        "INSERT INTO memos VALUES ('usr_a','stamp','memo-content')",
+    );
+    execute(
+        &db,
+        "INSERT INTO cache_world(id, name) VALUES ('world-id','world-cache')",
+    );
+    let snapshot = scan(&db).unwrap();
+    let counts = snapshot.account_preview().unwrap();
+    assert_eq!(
+        counts
+            .iter()
+            .map(|group| group.selected(DatasetUploads::default()))
+            .sum::<u32>(),
+        1
+    );
+    for account in ["usr_A", "usr_B"] {
+        let group = counts
+            .iter()
+            .find(|item| item.account.as_deref() == Some(account))
+            .unwrap();
+        assert_eq!(
+            (
+                group.sessions,
+                group.messages,
+                group.selected(DatasetUploads::ALL)
+            ),
+            (1, 1, 2)
+        );
+    }
+    let memo = snapshot
+        .rows
+        .iter()
+        .find(|item| item.key.table == "memos")
+        .unwrap()
+        .clone();
+    let found = lookup_conflicts(&db, std::slice::from_ref(&memo)).unwrap();
+    assert_eq!(found[&memo.key], memo.row.unwrap());
+    let copy = temp.0.join("preview-backup.sqlite3");
+    db.vacuum_into(&copy).unwrap();
+    sanitize_backup_snapshot(
+        &copy,
+        DatasetUploads {
+            memos: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(database_contains(&copy, b"world-cache"));
+    for marker in [b"draft-A".as_slice(), b"draft-B", b"memo-content"] {
+        assert!(!database_contains(&copy, marker));
+    }
+    assert_eq!(scan(&db).unwrap(), snapshot);
+}
+
+#[test]
+fn backfilled_locations_invalidate_self_activity_cursors_and_cached_buckets() {
+    let temp = TempProfile::new();
+    let a = temp.db("a.sqlite3");
+    let b = temp.db("b.sqlite3");
+    ensure_required_database_schema(&a).unwrap();
+    crate::database::schema::ensure_user_store_tables(&b, "usrowner").unwrap();
+    crate::database::schema::ensure_user_store_tables(&b, "usrother").unwrap();
+    execute(
+        &b,
+        "INSERT INTO usrother_activity_sync_state_v2(user_id,is_self) VALUES ('usr_other',1)",
+    );
+    execute(&a, "INSERT INTO owners(id, user_id) VALUES (1,'usr_owner')");
+    execute(&a,"INSERT INTO gamelog_location(owner_id,created_at,location) VALUES (1,'2026-12-09T01:00:00Z','wrld_a:1')");
+    execute(&b,"INSERT INTO usrowner_activity_sync_state_v2(user_id,is_self,source_last_created_at) VALUES ('usr_owner',1,'2026-12-11T01:00:00Z'),('usr_friend',0,'2026-12-10T01:00:00Z')");
+    execute(&b,"INSERT INTO usrowner_activity_bucket_cache_v2(user_id,range_days,view_kind) VALUES ('usr_owner',30,'self')");
+    let updates = rows(&a, "gamelog_location");
+    assert_eq!(
+        apply(&b, &new_rows(&updates), &updates).unwrap(),
+        ApplyReport::Applied { changed: 1 }
+    );
+    assert_eq!(
+        read_row(&b, "SELECT user_id FROM usrowner_activity_sync_state_v2"),
+        vec![vec![serde_json::json!("usr_friend")]]
+    );
+    assert!(read_row(&b, "SELECT * FROM usrowner_activity_bucket_cache_v2").is_empty());
+    assert_eq!(
+        read_row(&b, "SELECT user_id FROM usrother_activity_sync_state_v2").len(),
+        1
+    );
+    execute(&a, "INSERT INTO gamelog_location(created_at,location) VALUES ('2026-12-07T01:00:00Z','wrld_b:1')");
+    let shared: Vec<_> = rows(&a, "gamelog_location")
+        .into_iter()
+        .filter(|row| !updates.contains(row))
+        .collect();
+    assert_eq!(
+        apply(&b, &new_rows(&shared), &shared).unwrap(),
+        ApplyReport::Applied { changed: 1 }
+    );
+    assert!(read_row(&b, "SELECT user_id FROM usrother_activity_sync_state_v2").is_empty());
 }

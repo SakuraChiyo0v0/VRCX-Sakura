@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getScreenshotRevision } from '@/components/media/screenshotThumbnailUrlCache';
 import { useScreenshotThumbnailUrl } from '@/components/media/useScreenshotThumbnailUrl';
 import { cn } from '@/lib/utils';
 import type { ScreenshotLibraryImage } from '@/platform/tauri/bindings';
@@ -18,18 +19,20 @@ export function resolveFilmstripWindow(index: number, total: number) {
     };
 }
 
-function FilmstripThumbnail({
+const FilmstripThumbnail = memo(function FilmstripThumbnail({
     image,
     current,
+    nearby,
     onSelect
 }: {
     image: ScreenshotLibraryImage;
     current: boolean;
+    nearby: boolean;
     onSelect: (path: string) => void;
 }) {
-    const { thumbnailUrl } = useScreenshotThumbnailUrl(
-        image.path,
-        `${image.modifiedAt}:${image.sizeBytes}`
+    const { thumbnailUrl, onThumbnailError } = useScreenshotThumbnailUrl(
+        current || nearby ? image.path : '',
+        getScreenshotRevision(image)
     );
 
     return (
@@ -50,6 +53,7 @@ function FilmstripThumbnail({
             {thumbnailUrl ? (
                 <img
                     src={thumbnailUrl}
+                    onError={onThumbnailError}
                     alt=""
                     draggable={false}
                     className="size-full object-cover"
@@ -59,7 +63,7 @@ function FilmstripThumbnail({
             )}
         </button>
     );
-}
+});
 
 export function ScreenshotFilmstrip({
     images,
@@ -72,26 +76,71 @@ export function ScreenshotFilmstrip({
 }) {
     const { t } = useTranslation();
     const viewportRef = useRef<HTMLDivElement | null>(null);
+    const centeredWindowRef = useRef<number | null>(null);
     const index = images.findIndex((image) => image.path === currentPath);
     const { start, end } = resolveFilmstripWindow(index, images.length);
     const visibleImages = images.slice(start, end);
+    const [nearbyPaths, setNearbyPaths] = useState(() => new Set<string>());
+    const canObserve = typeof IntersectionObserver === 'function';
+    const hasFilmstrip = images.length > 1 && index !== -1;
+
+    // Keep scroll targets mounted without queuing an entire chunk of 8K files.
+    useEffect(() => {
+        const viewport = viewportRef.current;
+        if (!viewport || !canObserve || !hasFilmstrip) {
+            return;
+        }
+        let active = true;
+        const nearby = new Set<string>();
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (!active) {
+                    return;
+                }
+                for (const entry of entries) {
+                    const path = (entry.target as HTMLElement).dataset.path;
+                    if (!path) {
+                        continue;
+                    }
+                    if (entry.isIntersecting) {
+                        nearby.add(path);
+                    } else {
+                        nearby.delete(path);
+                    }
+                }
+                setNearbyPaths(new Set(nearby));
+            },
+            { root: viewport, rootMargin: '0px 200px' }
+        );
+        viewport.querySelectorAll('[data-path]').forEach((element) => {
+            observer.observe(element);
+        });
+        return () => {
+            active = false;
+            observer.disconnect();
+        };
+    }, [canObserve, hasFilmstrip, images, start, end]);
 
     useEffect(() => {
         const viewport = viewportRef.current;
         if (!viewport || !currentPath) {
+            centeredWindowRef.current = null;
             return;
         }
         const currentThumbnail = Array.from(
             viewport.querySelectorAll<HTMLElement>('[data-path]')
         ).find((element) => element.dataset.path === currentPath);
+        // Jump straight to a new window instead of loading every image along the way.
         currentThumbnail?.scrollIntoView?.({
-            behavior: 'smooth',
+            behavior:
+                centeredWindowRef.current === start ? 'smooth' : 'instant',
             block: 'nearest',
             inline: 'center'
         });
-    }, [currentPath, start]);
+        centeredWindowRef.current = start;
+    }, [currentPath, hasFilmstrip, start]);
 
-    if (images.length < 2 || index === -1) {
+    if (!hasFilmstrip) {
         return null;
     }
 
@@ -112,6 +161,7 @@ export function ScreenshotFilmstrip({
                     key={image.path}
                     image={image}
                     current={image.path === currentPath}
+                    nearby={!canObserve || nearbyPaths.has(image.path)}
                     onSelect={onSelect}
                 />
             ))}

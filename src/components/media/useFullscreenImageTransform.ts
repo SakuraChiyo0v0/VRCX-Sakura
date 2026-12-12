@@ -51,26 +51,35 @@ function degToRad(value: number): number {
     return (value * Math.PI) / 180;
 }
 
-export function resolveActualSizeScale(element: Element) {
-    if (
-        !(element instanceof HTMLImageElement) ||
-        !element.naturalWidth ||
-        !element.naturalHeight
-    ) {
+export function resolveActualSizeScale(
+    element: Element,
+    originalResolution?: string
+) {
+    if (!(element instanceof HTMLImageElement)) {
+        return 0;
+    }
+
+    // A fitted preview or thumbnail may contain far fewer pixels than the original.
+    const dimensions = /^([1-9]\d*)x([1-9]\d*)$/.exec(originalResolution ?? '');
+    const width = dimensions ? Number(dimensions[1]) : element.naturalWidth;
+    const height = dimensions ? Number(dimensions[2]) : element.naturalHeight;
+    if (!width || !height) {
         return 0;
     }
     const renderedWidth = Math.min(
         element.offsetWidth,
-        (element.offsetHeight * element.naturalWidth) / element.naturalHeight
+        (element.offsetHeight * width) / height
     );
-    return renderedWidth > 0 ? element.naturalWidth / renderedWidth : 0;
+    return renderedWidth > 0 ? width / renderedWidth : 0;
 }
 
 export function useFullscreenImageTransform({
     open,
-    url
+    url,
+    originalResolution
 }: {
     open: boolean;
+    originalResolution?: string;
     url?: string | null;
 }) {
     const viewerRef = useRef<HTMLDivElement | null>(null);
@@ -191,7 +200,10 @@ export function useFullscreenImageTransform({
                 }));
                 return;
             }
-            const actualSizeScale = resolveActualSizeScale(event.currentTarget);
+            const actualSizeScale = resolveActualSizeScale(
+                event.currentTarget,
+                originalResolution
+            );
             zoomAtPointer(
                 event,
                 actualSizeScale > 1
@@ -199,7 +211,7 @@ export function useFullscreenImageTransform({
                     : DOUBLE_CLICK_ZOOM
             );
         },
-        [zoomAtPointer]
+        [originalResolution, zoomAtPointer]
     );
 
     const handlePointerDown = useCallback(

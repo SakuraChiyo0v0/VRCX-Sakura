@@ -40,6 +40,8 @@ import {
     serializeGalleryScrollPositions
 } from './screenshotMetadataValues';
 
+const GALLERY_SCAN_REUSE_MS = 30_000;
+
 function loadGalleryFolderImages(folder: string) {
     return folder === SCREENSHOT_TIMELINE_FOLDER
         ? commands.appQueryScreenshots({}).then((result) => result.images)
@@ -80,6 +82,10 @@ export function useScreenshotGalleryController({
     );
     const galleryScrollPersistTimerRef = useRef<number | null>(null);
     const galleryScanActiveRef = useRef(false);
+    const completedScanRef = useRef<{
+        rootPath: string;
+        lastScanAt: string;
+    } | null>(null);
     const [folderTree, setFolderTree] = useState<ScreenshotFolderTree | null>(
         null
     );
@@ -216,6 +222,7 @@ export function useScreenshotGalleryController({
                     )
                 );
                 setGalleryRevision((current) => current + 1);
+                return tree?.rootPath;
             } catch (error) {
                 const message =
                     error instanceof Error
@@ -223,6 +230,7 @@ export function useScreenshotGalleryController({
                         : t('dialog.screenshot_metadata.gallery_load_failed');
                 setGalleryTreeError(message);
                 toast.add({ type: 'error', title: message });
+                return undefined;
             } finally {
                 setIsGalleryTreeLoading(false);
             }
@@ -240,7 +248,14 @@ export function useScreenshotGalleryController({
             }
             if (galleryScanActiveRef.current) {
                 galleryScanActiveRef.current = false;
-                void loadGalleryTree({ preferPopulated: true });
+                void loadGalleryTree({ preferPopulated: true }).then(
+                    (rootPath) => {
+                        completedScanRef.current =
+                            rootPath && status.lastScanAt && !status.error
+                                ? { rootPath, lastScanAt: status.lastScanAt }
+                                : null;
+                    }
+                );
             }
         },
         [loadGalleryTree]
@@ -277,13 +292,33 @@ export function useScreenshotGalleryController({
 
     const onScanStatus = useEffectEvent(applyScanStatus);
     const onInitialScanStatus = useEffectEvent(
-        (status: ScreenshotLibraryScanStatus) => {
+        async (
+            status: ScreenshotLibraryScanStatus,
+            isActive: () => boolean
+        ) => {
             applyScanStatus(status);
             if (status.running) {
                 void loadGalleryTree();
-            } else {
-                void refreshGallery(false);
+                return;
             }
+
+            // Returning from detail can reuse the index, but a different photo
+            // directory must be scanned even if the last scan just finished.
+            const completed = completedScanRef.current;
+            if (
+                !status.error &&
+                completed &&
+                completed.lastScanAt === status.lastScanAt
+            ) {
+                const age = Date.now() - Date.parse(completed.lastScanAt);
+                if (age >= 0 && age < GALLERY_SCAN_REUSE_MS) {
+                    const rootPath = await loadGalleryTree();
+                    if (!isActive() || rootPath === completed.rootPath) {
+                        return;
+                    }
+                }
+            }
+            void refreshGallery(false);
         }
     );
     const onInitialScanError = useEffectEvent((error: unknown) => {
@@ -312,7 +347,7 @@ export function useScreenshotGalleryController({
         getCurrentScreenshotLibraryScanStatus()
             .then((status) => {
                 if (active && status) {
-                    onInitialScanStatus(status);
+                    return onInitialScanStatus(status, () => active);
                 }
             })
             .catch((error: unknown) => {
@@ -332,7 +367,7 @@ export function useScreenshotGalleryController({
     ]);
 
     useEffect(() => {
-        if (!isGalleryMode || !screenshotCacheStatus?.available) {
+        if (!screenshotCacheStatus?.available) {
             return undefined;
         }
         let refreshTimer: number | undefined;
@@ -345,7 +380,12 @@ export function useScreenshotGalleryController({
             }
             window.clearTimeout(refreshTimer);
             refreshTimer = window.setTimeout(() => {
-                void loadGalleryTree();
+                if (isGalleryMode) {
+                    void loadGalleryTree();
+                } else {
+                    // Search results can remain mounted behind the detail viewer.
+                    setGalleryRevision((current) => current + 1);
+                }
             }, 150);
         });
         return () => {

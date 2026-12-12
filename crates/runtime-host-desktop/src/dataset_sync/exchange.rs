@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::transport::DatasetBackend;
+use super::DatasetUploads;
 use vrcx_0_outbound_adapters::dataset_replica::{
     dependency_rank, ApplyReport, LocalDatasetReplica,
 };
-use vrcx_0_sync_protocol::dataset::event::{observation, PROFILE_HISTORY_SUFFIX};
+use vrcx_0_sync_protocol::dataset::event::observation;
 use vrcx_0_sync_protocol::dataset::{
     DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord, DatasetRow,
 };
@@ -139,14 +140,19 @@ impl DatasetSyncRuntime {
                 },
             );
         }
-        let allow_profile_history = journal.profile_history_upload_enabled(&binding.workspace)?;
-        let mut mutations = changes(
-            &local,
-            &baseline,
-            &conflicts,
-            &binding.profile_id,
-            allow_profile_history,
-        );
+        let uploads = journal.uploads(&binding.workspace)?;
+        let pruned = baseline
+            .iter()
+            .filter(|(key, base)| {
+                base.hash.is_some()
+                    && local_pruning(key)
+                    && !local.contains_key(*key)
+                    && !conflicts.contains_key(*key)
+            })
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>();
+        journal.forget_local_history(&pruned)?;
+        let mut mutations = changes(&local, &baseline, &conflicts, &binding.profile_id, uploads);
         for _ in 0..MAX_PUSH_BATCHES {
             let batch = next_batch(&mut mutations);
             if batch.is_empty() {
@@ -209,7 +215,8 @@ impl DatasetSyncRuntime {
                 successes.push(record);
             } else if retired_copy
                 || (!conflicts.contains_key(&key)
-                    && current_hash == base.and_then(|base| base.hash.clone()))
+                    && (current_hash == base.and_then(|base| base.hash.clone())
+                        || (current.is_none() && local_pruning(&key))))
             {
                 local_edits.push(local_row(local, &key));
                 remote_edits.push(record.row.clone());
@@ -263,29 +270,40 @@ impl DatasetSyncRuntime {
         Ok(cursor)
     }
 
-    pub async fn conflicts(&self) -> Result<Vec<DatasetConflict>> {
+    pub async fn conflicts(&self, offset: u32) -> Result<Vec<DatasetConflict>> {
         let _operation = self.operation.lock().await;
         if !self.journal_path.exists() {
             return Ok(Vec::new());
         }
         let journal = Journal::open(&self.journal_path)?;
-        let conflicts = journal.conflicts()?;
+        let conflicts = journal.conflict_page(offset, 20)?;
         if conflicts.is_empty() {
             return Ok(Vec::new());
         }
-        let local = self.collect_rows().await?;
+        let uploads = journal
+            .binding()?
+            .map(|b| journal.uploads(&b.workspace))
+            .transpose()?
+            .unwrap_or_default();
+        let page = conflicts
+            .values()
+            .map(|r| r.row.clone())
+            .collect::<Vec<_>>();
+        let local = self.local(move |db| db.lookup_conflicts(&page)).await?;
         Ok(conflicts
             .into_iter()
             .map(|(key, remote)| {
                 let left = local.get(&key).map(String::as_str);
+                let right = remote.row.row.as_deref();
+                let label = left
+                    .or(right)
+                    .and_then(|source| conflict_label(&key.table, source));
                 DatasetConflict {
                     revision: conflict_revision(remote.revision, left),
+                    label,
+                    allow_local: uploads.allows(&key.table),
                     local_preview: left.map(|value| summarize(&key.table, value)),
-                    remote_preview: remote
-                        .row
-                        .row
-                        .as_deref()
-                        .map(|value| summarize(&key.table, value)),
+                    remote_preview: right.map(|value| summarize(&key.table, value)),
                     dataset: key.table,
                     key: key.identity,
                 }
@@ -315,11 +333,19 @@ impl DatasetSyncRuntime {
             table: dataset,
             identity: key,
         };
+        if matches!(choice, DatasetResolution::Local)
+            && !journal.uploads(&binding.workspace)?.allows(&key.table)
+        {
+            return Err(DatasetError::Context(
+                "此类数据已停止上传，启用后再选择本地版本。".into(),
+            ));
+        }
         let record = journal
             .conflicts()?
             .remove(&key)
             .ok_or_else(conflict_changed)?;
-        let local = self.collect_rows().await?;
+        let hint = record.row.clone();
+        let local = self.local(move |db| db.lookup_conflicts(&[hint])).await?;
         let current = local_row(&local, &key);
         if revision != conflict_revision(record.revision, current.row.as_deref())
             || remote
@@ -339,7 +365,12 @@ impl DatasetSyncRuntime {
                 applied
             }
             DatasetResolution::Local => {
-                let mutation = mutation(current, record.revision);
+                let mut mutation = mutation(current, record.revision);
+                if local_pruning(&key) {
+                    // Unlike a background scan, this is an explicit choice of the
+                    // local history made against a checked remote revision.
+                    mutation.source_id = Some(binding.profile_id.clone());
+                }
                 journal.enqueue(&[mutation])?;
                 self.send_batch(
                     &mut journal,
@@ -371,15 +402,52 @@ fn conflict_revision(revision: i64, local: Option<&str>) -> String {
     token
 }
 
+fn conflict_label(table: &str, value: &str) -> Option<String> {
+    let row: serde_json::Value = serde_json::from_str(value).ok()?;
+    let fields: &[&str] = match table {
+        "configs" => &["key"],
+        "memos" => &["user_id"],
+        "world_memos" => &["world_id"],
+        "avatar_memos" => &["avatar_id"],
+        _ => &["title", "display_name", "created_at", "user_id", "id"],
+    };
+    fields
+        .iter()
+        .find_map(|field| row.get(*field)?.as_str().map(str::to_owned))
+}
+
 fn summarize(table: &str, value: &str) -> String {
+    let Ok(row) = serde_json::from_str::<serde_json::Value>(value) else {
+        return "…".into();
+    };
+    // Config values are restricted to the portable allow-list. Show the complete
+    // preference without leaking arbitrary keys or account IDs in list preferences.
     if table == "configs" {
-        return "一项应用偏好".into();
+        let key = row["key"].as_str().unwrap_or_default();
+        if !vrcx_0_outbound_adapters::dataset_replica::portable_config_key(key) {
+            return "•••".into();
+        }
+        let setting = row["value"].as_str().unwrap_or_default();
+        if key.contains("hiddenusers") || key.ends_with("byuser") {
+            return setting
+                .split_inclusive(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+                .map(|part| {
+                    if part.starts_with("usr_") && part.len() > 12 && part.is_ascii() {
+                        format!("usr_•••{}", &part[part.len() - 6..])
+                    } else {
+                        part.to_owned()
+                    }
+                })
+                .collect();
+        }
+        return setting.to_owned();
     }
-    let mut text = value.chars().take(600).collect::<String>();
-    if text.len() < value.len() {
-        text.push('…');
+    if matches!(table, "memos" | "world_memos" | "avatar_memos") {
+        if let Some(memo) = row["memo"].as_str() {
+            return memo.to_owned();
+        }
     }
-    text
+    serde_json::to_string_pretty(&row).unwrap_or_else(|_| "…".into())
 }
 
 fn require_apply(result: ApplyReport) -> Result<u32> {
@@ -404,12 +472,18 @@ fn mutation(row: DatasetRow, base_revision: i64) -> DatasetMutation {
     }
 }
 
+// Retention and the browse history UI remove records on this device only.
+// An explicit conflict resolution or a dedup retirement uses its own path.
+fn local_pruning(key: &DatasetKey) -> bool {
+    key.table == "browse_history" || key.table.ends_with("_feed_avatar")
+}
+
 fn changes(
     local: &LocalRows,
     baseline: &HashMap<DatasetKey, Baseline>,
     conflicts: &BTreeMap<DatasetKey, DatasetRecord>,
     profile_id: &str,
-    allow_profile_history: bool,
+    uploads: DatasetUploads,
 ) -> std::iter::Peekable<impl Iterator<Item = DatasetMutation>> {
     let upserts = local.iter().filter_map(|(key, value)| {
         let base = baseline.get(key);
@@ -423,12 +497,15 @@ fn changes(
         })
     });
     let removals = baseline.iter().filter_map(|(key, base)| {
-        (base.hash.is_some() && !local.contains_key(key) && !conflicts.contains_key(key))
-            .then_some((key, None, base.revision))
+        (base.hash.is_some()
+            && !local_pruning(key)
+            && !local.contains_key(key)
+            && !conflicts.contains_key(key))
+        .then_some((key, None, base.revision))
     });
     let mut mutations: Vec<_> = upserts
         .chain(removals)
-        .filter(|(key, _, _)| allow_profile_history || !key.table.ends_with(PROFILE_HISTORY_SUFFIX))
+        .filter(|(key, _, _)| uploads.allows(&key.table))
         .map(|(key, value, revision)| {
             let mut change = mutation(
                 DatasetRow {
@@ -476,7 +553,16 @@ impl DatasetSyncRuntime {
         remote: &dyn DatasetBackend,
         local: Option<&mut LocalRows>,
     ) -> Result<u32> {
-        let batch = journal.outbox()?;
+        // Older builds may have queued conversations before the per-workspace opt-in existed.
+        let uploads = journal.uploads(workspace)?;
+        let mut batch = journal.outbox()?;
+        if batch
+            .iter()
+            .any(|item| !uploads.allows(&item.row.key.table))
+        {
+            journal.set_uploads(workspace, uploads)?;
+            batch.retain(|item| uploads.allows(&item.row.key.table));
+        }
         if batch.is_empty() {
             return Ok(0);
         }
@@ -629,4 +715,84 @@ fn coalesced_edits(
         .map(|row| local_row(local, &row.key))
         .collect();
     (expected, desired)
+}
+
+#[cfg(test)]
+mod upload_scope_tests {
+    use super::*;
+
+    #[test]
+    fn upload_permissions_block_inserts_and_deletes() {
+        let mut local = LocalRows::new();
+        let mut base = HashMap::new();
+        for table in [
+            "assistant_session",
+            "assistant_message",
+            "world_memos",
+            "usrA_notes",
+            "dataset_sync_usrA_profile_field_history",
+        ] {
+            local.insert(
+                DatasetKey {
+                    table: table.into(),
+                    identity: "new".into(),
+                },
+                "local".into(),
+            );
+            base.insert(
+                DatasetKey {
+                    table: table.into(),
+                    identity: "old".into(),
+                },
+                Baseline {
+                    revision: 1,
+                    hash: Some(vec![42]),
+                },
+            );
+        }
+        assert_eq!(
+            changes(
+                &local,
+                &base,
+                &BTreeMap::new(),
+                "profile",
+                DatasetUploads {
+                    memos: false,
+                    ..Default::default()
+                }
+            )
+            .count(),
+            0
+        );
+        assert_eq!(
+            changes(
+                &local,
+                &base,
+                &BTreeMap::new(),
+                "profile",
+                DatasetUploads::ALL
+            )
+            .count(),
+            10
+        );
+    }
+
+    #[test]
+    fn conflict_summaries_identify_settings_and_keep_the_end_of_notes() {
+        let preference = r#"{"key":"config:vrcx_applanguage","value":"zh_CN"}"#;
+        assert_eq!(
+            conflict_label("configs", preference).as_deref(),
+            Some("config:vrcx_applanguage")
+        );
+        assert_eq!(summarize("configs", preference), "zh_CN");
+        assert_eq!(
+            summarize("configs", r#"{"key":"privateKey","value":"secret"}"#),
+            "•••"
+        );
+        let text = format!("{} important edit", "x".repeat(700));
+        assert_eq!(
+            summarize("memos", &serde_json::json!({"memo":text}).to_string()),
+            text
+        );
+    }
 }

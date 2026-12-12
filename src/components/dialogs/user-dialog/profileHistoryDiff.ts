@@ -19,16 +19,9 @@ export const profileHistoryFieldLabels: Record<ProfileHistoryField, string> = {
     allowAvatarCopying: 'allow_avatar_copying'
 };
 
-export const profileHistoryFields: ProfileHistoryField[] = [
-    'bio',
-    'bioLinks',
-    'displayName',
-    'status',
-    'statusDescription',
-    'avatar',
-    'profilePicture',
-    'background'
-];
+export const profileHistoryFields = Object.keys(
+    profileHistoryFieldLabels
+) as ProfileHistoryField[];
 
 export type ProfileChange = Pick<
     ProfileHistoryEntry,

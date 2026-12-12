@@ -260,7 +260,7 @@ function boopEmoji(
     const inventoryItemId = text(notification.details?.inventoryItemId);
     const legacyName =
         text(notification.message).match(
-            /\bbooped you!\s+([a-z0-9_]+)$/i
+            /\bbooped you!\s+([a-z0-9_']+)$/i
         )?.[1] ?? '';
     const id = firstText(
         defaultId(explicitId),

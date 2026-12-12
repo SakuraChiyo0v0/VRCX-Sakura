@@ -14,7 +14,7 @@ import {
     UploadIcon,
     type LucideIcon
 } from 'lucide-react';
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { KeyboardShortcut } from '@/components/keyboard/KeyboardShortcut';
@@ -78,7 +78,9 @@ function ToolbarIconButton({
 
 function ScreenshotDetailStage({
     imageUrl,
+    previewUrl,
     placeholderUrl,
+    originalResolution,
     alt,
     isMetadataLoading,
     canNavigatePrev,
@@ -87,7 +89,9 @@ function ScreenshotDetailStage({
     onNavigateNext
 }: {
     imageUrl: string;
+    previewUrl?: string;
     placeholderUrl: string;
+    originalResolution?: string;
     alt: string;
     isMetadataLoading: boolean;
     canNavigatePrev: boolean;
@@ -96,10 +100,7 @@ function ScreenshotDetailStage({
     onNavigateNext: () => void;
 }) {
     const { t } = useTranslation();
-    const { isInterim, shownSrc, status } = useProgressiveImageSource(
-        imageUrl,
-        placeholderUrl
-    );
+    const [failedUrls, setFailedUrls] = useState<string[]>([]);
     const {
         viewerRef,
         scale,
@@ -110,7 +111,26 @@ function ScreenshotDetailStage({
         handlePointerUp,
         handleWheel,
         resetTransform
-    } = useFullscreenImageTransform({ open: true, url: imageUrl });
+    } = useFullscreenImageTransform({
+        open: true,
+        url: imageUrl,
+        originalResolution
+    });
+
+    // An empty preview is still pending. Only undefined means no preview is available.
+    const preview = useProgressiveImageSource(previewUrl ?? '');
+    const previewFailed =
+        preview.status === 'error' || failedUrls.includes(previewUrl ?? '');
+    const loadOriginal = scale > 1 || previewUrl === undefined || previewFailed;
+    const original = useProgressiveImageSource(loadOriginal ? imageUrl : '');
+    const imageFailed =
+        loadOriginal &&
+        (original.status === 'error' || failedUrls.includes(imageUrl));
+    const shownSrc =
+        !imageFailed &&
+        ((loadOriginal && original.shownSrc) ||
+            (!previewFailed && preview.shownSrc) ||
+            (!failedUrls.includes(placeholderUrl) && placeholderUrl));
 
     let content: ReactNode;
     if (shownSrc) {
@@ -121,9 +141,10 @@ function ScreenshotDetailStage({
                 draggable={false}
                 className={cn(
                     'max-h-full max-w-full cursor-grab touch-none object-contain select-none active:cursor-grabbing',
-                    isInterim && 'size-full'
+                    shownSrc !== imageUrl && 'size-full'
                 )}
                 style={transformStyle}
+                onError={() => setFailedUrls((urls) => [...urls, shownSrc])}
                 onDoubleClick={handleDoubleClick}
                 onDragStart={(event) => event.preventDefault()}
                 onPointerDown={handlePointerDown}
@@ -132,7 +153,7 @@ function ScreenshotDetailStage({
                 onPointerCancel={handlePointerUp}
             />
         );
-    } else if (isMetadataLoading || status === 'loading') {
+    } else if (isMetadataLoading || (imageUrl && !imageFailed)) {
         content = (
             <EmptyState
                 loading
@@ -142,7 +163,7 @@ function ScreenshotDetailStage({
                 )}
             />
         );
-    } else if (status === 'error') {
+    } else if (imageFailed) {
         content = <EmptyState title={t('message.image.load_failed')} />;
     } else {
         content = (
@@ -216,6 +237,7 @@ export function ScreenshotDetailViewer({
     metadataError,
     capturedAvatarName,
     imageUrl,
+    previewUrl,
     placeholderUrl,
     isMetadataLoading,
     filmstripImages,
@@ -247,6 +269,7 @@ export function ScreenshotDetailViewer({
     metadataError: string;
     capturedAvatarName?: string;
     imageUrl: string;
+    previewUrl?: string;
     placeholderUrl: string;
     isMetadataLoading: boolean;
     filmstripImages: readonly ScreenshotLibraryImage[];
@@ -424,7 +447,10 @@ export function ScreenshotDetailViewer({
             <div className="bg-muted/30 flex min-h-0 flex-1 overflow-hidden rounded-xl border">
                 <div className="flex min-w-0 flex-1 flex-col">
                     <ScreenshotDetailStage
+                        key={imageUrl}
                         imageUrl={imageUrl}
+                        previewUrl={previewUrl}
+                        originalResolution={metadata?.resolution}
                         placeholderUrl={placeholderUrl}
                         alt={metadata?.fileName || 'Screenshot preview'}
                         isMetadataLoading={isMetadataLoading}

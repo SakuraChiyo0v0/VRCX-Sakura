@@ -160,6 +160,9 @@ export const commands = {
     appVoiceChatboxStart: (mode: VoiceListeningMode) =>
         __TAURI_INVOKE<null>('app__voice_chatbox_start', { mode }),
     appVoiceChatboxStop: () => __TAURI_INVOKE<void>('app__voice_chatbox_stop'),
+    appVoiceTtsSpeak: (text: string, voiceId: string | null, volume: number) =>
+        __TAURI_INVOKE<null>('app__voice_tts_speak', { text, voiceId, volume }),
+    appVoiceTtsPlaying: () => __TAURI_INVOKE<boolean>('app__voice_tts_playing'),
     appHeartRateStatusGet: () =>
         __TAURI_INVOKE<HeartRateStatus>('app__heart_rate_status_get'),
     appHeartRateConnectedSet: (connected: boolean) =>
@@ -766,14 +769,8 @@ export const commands = {
             entityKind,
             entityId
         }),
-    appBrowseHistoryClear: (
-        ownerUserId: OwnerId,
-        entityKind: BrowseHistoryEntityKind | null
-    ) =>
-        __TAURI_INVOKE<number>('app__browse_history_clear', {
-            ownerUserId,
-            entityKind
-        }),
+    appBrowseHistoryClear: (input: BrowseHistoryQueryInput) =>
+        __TAURI_INVOKE<number>('app__browse_history_clear', { input }),
     appBrowseHistoryRetentionDaysGet: () =>
         __TAURI_INVOKE<number>('app__browse_history_retention_days_get'),
     appBrowseHistoryRetentionDaysSet: (retentionDays: number) =>
@@ -1064,9 +1061,13 @@ export const commands = {
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_status'),
     appDatasetSyncConnect: (input: DatabaseConnectionInput) =>
         __TAURI_INVOKE<DatasetPreview>('app__dataset_sync_connect', { input }),
-    appDatasetSyncConfirmConnect: (previewToken: string) =>
+    appDatasetSyncConfirmConnect: (
+        previewToken: string,
+        uploads: DatasetUploads
+    ) =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_confirm_connect', {
-            previewToken
+            previewToken,
+            uploads
         }),
     appDatasetSyncSyncNow: () =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_sync_now'),
@@ -1078,14 +1079,16 @@ export const commands = {
         }),
     appDatasetSyncPause: (paused: boolean) =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_pause', { paused }),
-    appDatasetSyncEnableProfileHistory: () =>
-        __TAURI_INVOKE<DatasetStatus>(
-            'app__dataset_sync_enable_profile_history'
-        ),
+    appDatasetSyncSetUploads: (uploads: DatasetUploads) =>
+        __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_set_uploads', {
+            uploads
+        }),
     appDatasetSyncDisconnect: () =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_disconnect'),
-    appDatasetSyncConflicts: () =>
-        __TAURI_INVOKE<DatasetConflict[]>('app__dataset_sync_conflicts'),
+    appDatasetSyncConflicts: (offset: number) =>
+        __TAURI_INVOKE<DatasetConflict[]>('app__dataset_sync_conflicts', {
+            offset
+        }),
     appDatasetSyncResolve: (
         dataset: string,
         key: string,
@@ -2584,6 +2587,10 @@ export const commands = {
             'app__get_screenshots_by_file_names',
             { fileNames }
         ),
+    appEnsureScreenshotDetailPreview: (path: string) =>
+        __TAURI_INVOKE<string>('app__ensure_screenshot_detail_preview', {
+            path
+        }),
     appEnsureScreenshotThumbnail: (path: string) =>
         __TAURI_INVOKE<string>('app__ensure_screenshot_thumbnail', { path }),
     appGetLastScreenshot: () =>
@@ -4589,6 +4596,17 @@ export type DatabaseUpgradeStatus = {
     reason?: string | null;
 };
 
+export type DatasetAccountPreview = {
+    account: string | null;
+    sessions: number;
+    messages: number;
+    memos: number;
+    profileHistory: number;
+    browsing: number;
+    logs: number;
+    other: number;
+};
+
 export type DatasetBackup = {
     id: string;
     createdAt: string;
@@ -4598,6 +4616,8 @@ export type DatasetBackup = {
 export type DatasetConflict = {
     dataset: string;
     key: string;
+    label: string | null;
+    allowLocal: boolean;
     localPreview: string | null;
     remotePreview: string | null;
     revision: string;
@@ -4626,6 +4646,9 @@ export type DatasetPreview = {
     previewToken: string;
     localRecords: number;
     configuredRemote: boolean;
+    uploads: DatasetUploads;
+    accounts: DatasetAccountPreview[];
+    switchingWorkspace: boolean;
 };
 
 export type DatasetResolution = 'local' | 'remote';
@@ -4639,7 +4662,14 @@ export type DatasetStatus = {
     lastSuccessAt: string | null;
     lastError: string | null;
     appliedLocal: number;
-    profileHistoryUploadEnabled: boolean;
+    uploads: DatasetUploads;
+};
+
+/**  Device-local permissions for outgoing changes, including retries and cloud backups. */
+export type DatasetUploads = {
+    assistant: boolean;
+    memos: boolean;
+    profileHistory: boolean;
 };
 
 export type DebugLoggingOutcome = {
@@ -8616,7 +8646,12 @@ export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
 
 export type VoiceListeningMode = 'transcription' | 'translation';
 
-export type VoicePhase = 'idle' | 'connecting' | 'listening' | 'translating';
+export type VoicePhase =
+    | 'idle'
+    | 'connecting'
+    | 'reconnecting'
+    | 'listening'
+    | 'translating';
 
 export type VoicePreview = {
     id: number;

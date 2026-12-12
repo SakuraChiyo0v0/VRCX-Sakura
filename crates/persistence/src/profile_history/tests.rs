@@ -86,7 +86,14 @@ fn backup_includes_history_only_when_uploads_are_allowed() {
     for allow in [false, true] {
         let snapshot = root.0.join(format!("backup-{allow}.sqlite3"));
         db.vacuum_into(&snapshot).unwrap();
-        crate::dataset::sanitize_backup_snapshot(&snapshot, allow).unwrap();
+        crate::dataset::sanitize_backup_snapshot(
+            &snapshot,
+            crate::dataset::DatasetUploads {
+                profile_history: allow,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let data = crate::dataset::scan_path(&snapshot).unwrap();
         assert_eq!(
             data.rows
@@ -171,4 +178,32 @@ fn selected_categories_are_filtered_before_paging() {
     let empty_page = query_profile_history(&db, &owner, empty).unwrap();
     assert!(empty_page.entries.is_empty());
     assert!(empty_page.next_cursor.is_none());
+}
+
+#[test]
+fn legacy_link_changes_are_not_misclassified_or_doubled() {
+    let dir = TempProfile::new();
+    let db = dir.db();
+    let owner = OwnerId::new("usr_owner");
+    db.execute_non_query(
+        "CREATE TABLE usrowner_feed_bio (id INTEGER PRIMARY KEY, created_at TEXT, user_id TEXT,display_name TEXT, bio TEXT, previous_bio TEXT, bio_links TEXT, previous_bio_links TEXT)",
+        &Default::default()).unwrap();
+    db.execute_non_query(
+        "INSERT INTO usrowner_feed_bio(created_at,user_id,bio,previous_bio,bio_links,previous_bio_links) VALUES
+        ('2026-12-11T09:17:05.000Z','usr_friend','abc','abc','[\"new\"]','[]'),
+        ('2026-12-11T09:17:09.000Z','usr_friend','abc','abc','invalid','[]')",&Default::default()).unwrap();
+    let read = || {
+        query_profile_history(&db, &owner, query(&owner, None))
+            .unwrap()
+            .entries
+    };
+    let initial = read();
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].field, ProfileHistoryField::BioLinks);
+    assert_eq!(initial[0].after, r#"["new"]"#);
+    record(&db, &owner, 1, json!([]));
+    record(&db, &owner, 5, json!(["new"]));
+    let current = read();
+    assert_eq!(current.len(), 1);
+    assert!(current[0].prior_observed_at.is_some());
 }

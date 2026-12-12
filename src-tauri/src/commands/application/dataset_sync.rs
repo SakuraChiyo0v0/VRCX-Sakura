@@ -7,6 +7,7 @@ use vrcx_0_application::profile::ProfileRestoreValidationOutcome;
 use vrcx_0_runtime_host_desktop::dataset_sync::{
     DatabaseConnectionInput, DatasetBackup, DatasetConflict, DatasetDedupPreview,
     DatasetDedupResult, DatasetPhase, DatasetPreview, DatasetResolution, DatasetStatus,
+    DatasetUploads,
 };
 
 use crate::{error::AppError, state::AppState};
@@ -24,10 +25,14 @@ fn emit_if_changed(app: &AppHandle, status: &DatasetStatus) {
 }
 
 fn emit_local_changed(app: &AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
+    let preferences_changed = app.try_state::<AppState>().is_some_and(|state| {
         state.runtime_host().invalidate_quick_search_working_set();
-    }
-    if let Err(error) = app.emit(CHANGE_EVENT, ()) {
+        state
+            .runtime_host()
+            .dataset_sync()
+            .take_preferences_changed()
+    });
+    if let Err(error) = app.emit(CHANGE_EVENT, preferences_changed) {
         tracing::warn!(%error, "failed to notify the UI of local dataset changes");
     }
 }
@@ -103,11 +108,12 @@ pub async fn app__dataset_sync_confirm_connect(
     app: AppHandle,
     state: State<'_, AppState>,
     preview_token: String,
+    uploads: DatasetUploads,
 ) -> Result<DatasetStatus, AppError> {
     let status = state
         .runtime_host()
         .dataset_sync()
-        .confirm_connect(preview_token)
+        .confirm_connect(preview_token, uploads)
         .await
         .map_err(custom)?;
     emit_if_changed(&app, &status);
@@ -178,13 +184,14 @@ pub async fn app__dataset_sync_pause(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn app__dataset_sync_enable_profile_history(
+pub async fn app__dataset_sync_set_uploads(
+    uploads: DatasetUploads,
     state: State<'_, AppState>,
 ) -> Result<DatasetStatus, AppError> {
     state
         .runtime_host()
         .dataset_sync()
-        .enable_profile_history_upload()
+        .set_uploads(uploads)
         .await
         .map_err(custom)
 }
@@ -205,12 +212,13 @@ pub async fn app__dataset_sync_disconnect(
 #[tauri::command]
 #[specta::specta]
 pub async fn app__dataset_sync_conflicts(
+    offset: u32,
     state: State<'_, AppState>,
 ) -> Result<Vec<DatasetConflict>, AppError> {
     state
         .runtime_host()
         .dataset_sync()
-        .conflicts()
+        .conflicts(offset)
         .await
         .map_err(custom)
 }

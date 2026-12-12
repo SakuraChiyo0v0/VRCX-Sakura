@@ -89,12 +89,19 @@ fn vrcx_description(pf: &mut png::PngFile) -> Option<(png::PngChunk, serde_json:
         })
 }
 
-fn fill_missing_avatar(existing: &mut serde_json::Value, incoming: &ScreenshotMetadata) -> bool {
-    let Some(avatar_id) = incoming.author.avatar_id.as_deref() else {
+pub fn native_author_conflicts(path: &str, user_id: &str) -> bool {
+    let Ok(mut file) = png::PngFile::open_read(path) else {
         return false;
     };
+    png::read_text_chunk("XML:com.adobe.xmp", &mut file, false).is_some_and(|xml| {
+        let (native, has_id) = parse_vrc_image_with_author_id(&xml);
+        has_id && native.author.id != user_id
+    })
+}
+
+fn fill_missing_avatar(existing: &mut serde_json::Value, user_id: &str, avatar_id: &str) -> bool {
     if !vrcx_0_core::vrchat_ids::is_avatar_id(avatar_id)
-        || !vrcx_0_core::vrchat_ids::is_user_id(&incoming.author.id)
+        || !vrcx_0_core::vrchat_ids::is_user_id(user_id)
     {
         return false;
     }
@@ -104,7 +111,7 @@ fn fill_missing_avatar(existing: &mut serde_json::Value, incoming: &ScreenshotMe
     else {
         return false;
     };
-    if author.get("id").and_then(serde_json::Value::as_str) != Some(incoming.author.id.as_str())
+    if author.get("id").and_then(serde_json::Value::as_str) != Some(user_id)
         || author.get("avatarId").is_some_and(|value| {
             !value.is_null() && value.as_str().is_none_or(|avatar| !avatar.is_empty())
         })
@@ -112,6 +119,16 @@ fn fill_missing_avatar(existing: &mut serde_json::Value, incoming: &ScreenshotMe
         return false;
     }
     author.insert("avatarId".into(), avatar_id.into());
+    if let Some(players) = existing
+        .get_mut("players")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for player in players {
+            if player["id"].as_str() == Some(user_id) && player["avatarId"].is_null() {
+                player["avatarId"] = avatar_id.into();
+            }
+        }
+    }
     true
 }
 
@@ -120,7 +137,14 @@ pub fn fill_vrcx_screenshot_avatar(path: &str, metadata: &str) -> bool {
     let Ok(incoming) = serde_json::from_str::<ScreenshotMetadata>(metadata) else {
         return true;
     };
-    if incoming.author.avatar_id.is_none() {
+    let Some(avatar_id) = incoming.author.avatar_id.as_deref() else {
+        return true;
+    };
+    fill_capture_avatar(path, &incoming.author.id, avatar_id)
+}
+
+pub fn fill_capture_avatar(path: &str, user_id: &str, avatar_id: &str) -> bool {
+    if native_author_conflicts(path, user_id) {
         return true;
     }
     let Ok(mut source) = png::PngFile::open_read(path) else {
@@ -129,7 +153,7 @@ pub fn fill_vrcx_screenshot_avatar(path: &str, metadata: &str) -> bool {
     let Some((_, mut current)) = vrcx_description(&mut source) else {
         return false;
     };
-    if !fill_missing_avatar(&mut current, &incoming) {
+    if !fill_missing_avatar(&mut current, user_id, avatar_id) {
         return true;
     }
     drop(source);
@@ -138,7 +162,7 @@ pub fn fill_vrcx_screenshot_avatar(path: &str, metadata: &str) -> bool {
         let Some((chunk, mut current)) = vrcx_description(pf) else {
             return Ok(false);
         };
-        if !fill_missing_avatar(&mut current, &incoming) {
+        if !fill_missing_avatar(&mut current, user_id, avatar_id) {
             return Ok(true);
         }
         let description = png::generate_text_chunk("Description", &current.to_string());
@@ -380,7 +404,7 @@ mod tests {
             "application": "VRCX-0",
             "author": {"id": id, "displayName": "Earlier name"},
             "world": {"id": "wrld_before"},
-            "players": [{"id": "usr_friend", "displayName": "Friend"}],
+            "players": [{"id": "usr_friend", "displayName": "Friend"}, {"id": id, "displayName": "Self"}],
             "extra": {"privateNotes": "fixture"}
         });
         let bytes = png_with_pre_idat_text_chunks(&[
@@ -413,6 +437,7 @@ mod tests {
         let chunks = read_text_metadata(name);
         assert_eq!(&chunks[0], xmp);
         old["author"]["avatarId"] = avatar.into();
+        old["players"][1]["avatarId"] = avatar.into();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&chunks[1]).unwrap(),
             old
@@ -424,7 +449,8 @@ mod tests {
             Some("Capture Author")
         );
         assert_eq!(metadata.author.avatar_id.as_deref(), Some(avatar));
-        assert_eq!(metadata.players.len(), 1);
+        assert_eq!(metadata.players.len(), 2);
+        assert_eq!(metadata.players[1].avatar_id.as_deref(), Some(avatar));
         fs::remove_file(path).ok();
     }
 

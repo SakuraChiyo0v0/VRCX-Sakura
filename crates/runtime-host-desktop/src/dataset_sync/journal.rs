@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 use vrcx_0_sync_protocol::dataset::{DatasetKey, DatasetMutation, DatasetRecord, DatasetRow};
 
-use super::{DatasetError, Result};
+use super::{DatasetError, DatasetUploads, Result};
 
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +63,28 @@ impl Journal {
              CREATE TABLE IF NOT EXISTS profile_history_upload (
                  workspace TEXT PRIMARY KEY
              ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS upload_options (
+                 workspace TEXT PRIMARY KEY, assistant INTEGER NOT NULL, memos INTEGER NOT NULL
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS suspended_state (
+                 workspace TEXT NOT NULL, profile_id TEXT NOT NULL, cursor INTEGER NOT NULL,
+                 remaining INTEGER NOT NULL, last_success_at TEXT, pending_merge TEXT,
+                 PRIMARY KEY (workspace,profile_id)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS suspended_baseline (
+                 workspace TEXT NOT NULL, profile_id TEXT NOT NULL,
+                 table_name TEXT NOT NULL, identity TEXT NOT NULL, revision INTEGER NOT NULL, hash BLOB,
+                 PRIMARY KEY (workspace,profile_id,table_name,identity)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS suspended_outbox (
+                 workspace TEXT NOT NULL, profile_id TEXT NOT NULL, id INTEGER NOT NULL, payload TEXT NOT NULL,
+                 PRIMARY KEY (workspace,profile_id,id)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS archived_conflicts (
+                 archive_id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, profile_id TEXT NOT NULL,
+                 saved_at TEXT NOT NULL, table_name TEXT NOT NULL, identity TEXT NOT NULL,
+                 remote_revision INTEGER NOT NULL, remote_row TEXT, local_row TEXT, restored INTEGER NOT NULL DEFAULT 0
+             );
              CREATE TABLE IF NOT EXISTS baseline (
                  table_name TEXT NOT NULL, identity TEXT NOT NULL,
                  revision INTEGER NOT NULL, hash BLOB,
@@ -109,41 +131,89 @@ impl Journal {
             .optional()?)
     }
 
-    pub fn bind(&mut self, workspace: &str, profile_id: &str, encrypted: &str) -> Result<()> {
+    pub fn bind(
+        &mut self,
+        workspace: &str,
+        profile_id: &str,
+        encrypted: &str,
+        uploads: DatasetUploads,
+        drafts: &LocalRows,
+    ) -> Result<()> {
         let current = self.binding()?;
+        let tx = self.0.transaction()?;
         if current
             .as_ref()
             .is_some_and(|value| value.workspace == workspace && value.profile_id == profile_id)
         {
-            self.0.execute(
+            tx.execute(
                 "UPDATE binding SET connection=?1, paused=0 WHERE id=1",
                 [encrypted],
             )?;
         } else {
-            let tx = self.0.transaction()?;
-            tx.execute_batch("DELETE FROM baseline; DELETE FROM outbox; DELETE FROM conflicts; DELETE FROM sync_progress; DELETE FROM pending_merge; DELETE FROM binding;")?;
+            if current.is_some() {
+                // Keep per-space state even if the server has disappeared. Never copy credentials.
+                tx.execute_batch(
+                    "INSERT INTO suspended_state
+                       SELECT workspace, profile_id, cursor, remaining,
+                              (SELECT last_success_at FROM sync_progress),
+                              (SELECT payload FROM pending_merge) FROM binding;
+                     INSERT INTO suspended_baseline SELECT workspace,profile_id,b.* FROM binding CROSS JOIN baseline b;
+                     INSERT INTO suspended_outbox SELECT workspace,profile_id,o.* FROM binding CROSS JOIN outbox o;
+                     INSERT INTO archived_conflicts(workspace,profile_id,saved_at,table_name,identity,remote_revision,remote_row)
+                       SELECT workspace,profile_id,datetime('now'),c.* FROM binding CROSS JOIN conflicts c;")?;
+                let mut save = tx.prepare(
+                    "UPDATE archived_conflicts SET local_row=?1
+                     WHERE (workspace,profile_id)=(SELECT workspace,profile_id FROM binding)
+                       AND restored=0 AND table_name=?2 AND identity=?3",
+                )?;
+                for (key, value) in drafts {
+                    save.execute(params![value, key.table, key.identity])?;
+                }
+                tx.execute_batch("DELETE FROM baseline; DELETE FROM outbox; DELETE FROM conflicts; DELETE FROM sync_progress; DELETE FROM pending_merge; DELETE FROM binding;")?;
+            }
             tx.execute(
                 "INSERT INTO binding(id,workspace,profile_id,connection) VALUES(1,?1,?2,?3)",
                 params![workspace, profile_id, encrypted],
             )?;
-            tx.commit()?;
+            tx.execute_batch(
+                "UPDATE binding SET (cursor, remaining) =
+                    (SELECT cursor,remaining FROM suspended_state s WHERE s.workspace=binding.workspace AND s.profile_id=binding.profile_id)
+                   WHERE EXISTS (SELECT 1 FROM suspended_state s WHERE s.workspace=binding.workspace AND s.profile_id=binding.profile_id);
+                 INSERT INTO baseline SELECT table_name,identity,revision,hash FROM suspended_baseline JOIN binding USING(workspace,profile_id);
+                 INSERT INTO outbox SELECT o.id,o.payload FROM suspended_outbox o JOIN binding USING(workspace,profile_id);
+                 INSERT INTO conflicts SELECT table_name,identity,remote_revision,remote_row FROM archived_conflicts JOIN binding USING(workspace,profile_id) WHERE restored=0;
+                 INSERT INTO pending_merge SELECT 1,pending_merge FROM suspended_state JOIN binding USING(workspace,profile_id) WHERE pending_merge IS NOT NULL;
+                 INSERT INTO sync_progress SELECT 1,last_success_at FROM suspended_state JOIN binding USING(workspace,profile_id) WHERE last_success_at IS NOT NULL;
+                 DELETE FROM suspended_state WHERE (workspace,profile_id)=(SELECT workspace,profile_id FROM binding);
+                 DELETE FROM suspended_baseline WHERE (workspace,profile_id)=(SELECT workspace,profile_id FROM binding);
+                 DELETE FROM suspended_outbox WHERE (workspace,profile_id)=(SELECT workspace,profile_id FROM binding);
+                 UPDATE archived_conflicts SET restored=1 WHERE (workspace,profile_id)=(SELECT workspace,profile_id FROM binding);")?;
         }
+        save_uploads(&tx, workspace, uploads)?;
+        tx.commit()?;
         Ok(())
     }
 
-    pub fn profile_history_upload_enabled(&self, workspace: &str) -> Result<bool> {
+    pub fn uploads(&self, workspace: &str) -> Result<DatasetUploads> {
         Ok(self.0.query_row(
-            "SELECT EXISTS (SELECT 1 FROM profile_history_upload WHERE workspace = ?1)",
+            "SELECT coalesce((SELECT assistant FROM upload_options WHERE workspace=?1),0),
+                    coalesce((SELECT memos FROM upload_options WHERE workspace=?1),1),
+                    EXISTS (SELECT 1 FROM profile_history_upload WHERE workspace=?1)",
             [workspace],
-            |row| row.get(0),
+            |row| {
+                Ok(DatasetUploads {
+                    assistant: row.get(0)?,
+                    memos: row.get(1)?,
+                    profile_history: row.get(2)?,
+                })
+            },
         )?)
     }
 
-    pub fn enable_profile_history_upload(&self, workspace: &str) -> Result<()> {
-        self.0.execute(
-            "INSERT OR IGNORE INTO profile_history_upload (workspace) VALUES (?1)",
-            [workspace],
-        )?;
+    pub fn set_uploads(&mut self, workspace: &str, uploads: DatasetUploads) -> Result<()> {
+        let tx = self.0.transaction()?;
+        save_uploads(&tx, workspace, uploads)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -156,6 +226,24 @@ impl Journal {
     pub fn disconnect(&self) -> Result<()> {
         self.0
             .execute("UPDATE binding SET connection='', paused=1 WHERE id=1", [])?;
+        Ok(())
+    }
+
+    // A fresh visit after a local clear must not overwrite the cloud counter
+    // using the revision from the previous visit history.
+    pub fn forget_local_history(&mut self, keys: &[&DatasetKey]) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let tx = self.0.transaction()?;
+        {
+            let mut remove =
+                tx.prepare_cached("DELETE FROM baseline WHERE table_name=?1 AND identity=?2")?;
+            for key in keys {
+                remove.execute(params![key.table, key.identity])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -206,10 +294,18 @@ impl Journal {
     }
 
     pub fn conflicts(&self) -> Result<BTreeMap<DatasetKey, DatasetRecord>> {
+        self.conflict_page(0, u32::MAX)
+    }
+
+    pub fn conflict_page(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<BTreeMap<DatasetKey, DatasetRecord>> {
         let mut query = self.0.prepare_cached(
-            "SELECT table_name,identity,remote_revision,remote_row FROM conflicts",
+            "SELECT table_name,identity,remote_revision,remote_row FROM conflicts ORDER BY table_name,identity LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = query.query_map([], |row| {
+        let rows = query.query_map([limit, offset], |row| {
             let key = DatasetKey {
                 table: row.get(0)?,
                 identity: row.get(1)?,
@@ -371,6 +467,43 @@ impl Journal {
     }
 }
 
+fn save_uploads(tx: &Transaction<'_>, workspace: &str, uploads: DatasetUploads) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO upload_options(workspace,assistant,memos) VALUES (?1,?2,?3)",
+        params![workspace, uploads.assistant, uploads.memos],
+    )?;
+    if uploads.profile_history {
+        tx.execute(
+            "INSERT OR IGNORE INTO profile_history_upload (workspace) VALUES (?1)",
+            [workspace],
+        )?;
+    } else {
+        tx.execute(
+            "DELETE FROM profile_history_upload WHERE workspace=?1",
+            [workspace],
+        )?;
+    }
+    // Discard old upload intents, never the local data or baseline. A later opt-in recomputes
+    // changes from the current profile rather than replaying a stale draft.
+    let mut query = tx.prepare("SELECT id,payload FROM outbox")?;
+    let entries = query.query_map([], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut removed = Vec::new();
+    for entry in entries {
+        let (id, payload) = entry?;
+        let mutation: DatasetMutation =
+            serde_json::from_str(&payload).map_err(|_| DatasetError::Journal)?;
+        if !uploads.allows(&mutation.row.key.table) {
+            removed.push(id);
+        }
+    }
+    for id in removed {
+        tx.execute("DELETE FROM outbox WHERE id=?1", [id])?;
+    }
+    Ok(())
+}
+
 fn store_records(tx: &Transaction<'_>, records: &[DatasetRecord]) -> Result<()> {
     let mut store = tx.prepare_cached(
         "INSERT INTO baseline(table_name,identity,revision,hash) VALUES(?1,?2,?3,?4)
@@ -418,7 +551,15 @@ mod tests {
     #[test]
     fn synced_count_and_success_time_follow_the_workspace() {
         let mut journal = Journal::open(Path::new(":memory:")).unwrap();
-        journal.bind("first", "profile", "sealed").unwrap();
+        journal
+            .bind(
+                "first",
+                "profile",
+                "sealed",
+                DatasetUploads::default(),
+                &LocalRows::new(),
+            )
+            .unwrap();
         assert_eq!(journal.completed_status().unwrap(), (0, None));
         journal
             .0
@@ -432,10 +573,98 @@ mod tests {
         assert_eq!(count, 1);
         assert!(chrono::DateTime::parse_from_rfc3339(timestamp.as_deref().unwrap()).is_ok());
         journal
-            .bind("first", "profile", "new sealed parameters")
+            .bind(
+                "first",
+                "profile",
+                "new sealed parameters",
+                DatasetUploads::default(),
+                &LocalRows::new(),
+            )
             .unwrap();
         assert_eq!(journal.completed_status().unwrap(), (1, timestamp));
-        journal.bind("second", "profile", "sealed").unwrap();
+        journal
+            .bind(
+                "second",
+                "profile",
+                "sealed",
+                DatasetUploads::default(),
+                &LocalRows::new(),
+            )
+            .unwrap();
         assert_eq!(journal.completed_status().unwrap(), (0, None));
+    }
+
+    #[test]
+    fn switching_without_the_old_server_preserves_drafts_queue_and_cursor() {
+        let mut journal = Journal::open(Path::new(":memory:")).unwrap();
+        let options = DatasetUploads::ALL;
+        journal
+            .bind("source", "device", "sealed", options, &LocalRows::new())
+            .unwrap();
+        let row = DatasetRow {
+            key: DatasetKey {
+                table: "memos".into(),
+                identity: "key-a".into(),
+            },
+            row: Some("remote draft".into()),
+        };
+        let current = DatasetRecord {
+            revision: 4,
+            row: row.clone(),
+        };
+        let mut local = LocalRows::new();
+        local.insert(row.key.clone(), "local draft".into());
+        journal
+            .pulled(4, &[], std::slice::from_ref(&current))
+            .unwrap();
+        let request = DatasetMutation {
+            operation_id: "pending".into(),
+            source_id: None,
+            base_revision: 0,
+            row: DatasetRow {
+                key: DatasetKey {
+                    table: "assistant_message".into(),
+                    identity: "key-b".into(),
+                },
+                row: Some("next draft".into()),
+            },
+        };
+        journal.enqueue(std::slice::from_ref(&request)).unwrap();
+        journal.disconnect().unwrap();
+        journal
+            .bind("target", "device", "new", DatasetUploads::default(), &local)
+            .unwrap();
+        assert_eq!(journal.counts().unwrap(), (0, 0));
+        assert_eq!(journal.binding().unwrap().unwrap().cursor, 0);
+        assert_eq!(
+            journal
+                .0
+                .query_row(
+                    "SELECT local_row,remote_row FROM archived_conflicts",
+                    [],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                )
+                .unwrap(),
+            ("local draft".into(), "remote draft".into())
+        );
+        assert_eq!(journal.uploads("source").unwrap(), options);
+        journal
+            .bind(
+                "source",
+                "device",
+                "reconnected",
+                options,
+                &LocalRows::new(),
+            )
+            .unwrap();
+        assert_eq!(journal.binding().unwrap().unwrap().cursor, 4);
+        assert_eq!(journal.outbox().unwrap(), [request]);
+        assert_eq!(journal.conflicts().unwrap()[&row.key], current);
+        journal
+            .set_uploads("source", DatasetUploads::default())
+            .unwrap();
+        assert!(journal.outbox().unwrap().is_empty());
+        assert_eq!(journal.counts().unwrap(), (0, 1));
+        assert!(!journal.uploads("source").unwrap().profile_history);
     }
 }

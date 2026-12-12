@@ -8,7 +8,7 @@ mod translation;
 use std::{
     io::Write,
     path::PathBuf,
-    sync::{mpsc, Mutex, MutexGuard},
+    sync::{mpsc, Mutex, MutexGuard, OnceLock},
 };
 
 #[cfg(all(windows, feature = "voice-chatbox"))]
@@ -16,9 +16,11 @@ use std::{sync::Arc, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use vrcx_0_application_core::{RuntimeAuthScopeObserver, RuntimeAuthScopeSnapshot};
 #[cfg(all(windows, feature = "voice-chatbox"))]
 use vrcx_0_application_game::chatbox::ChatboxPauseReason;
 use vrcx_0_application_game::chatbox::ChatboxSendOutcome;
+use vrcx_0_host_desktop::tts::{SystemTtsEngine, TtsEngine};
 #[cfg(all(windows, feature = "voice-chatbox"))]
 use vrcx_0_osc::fit_chatbox_text;
 use vrcx_0_outbound_adapters::{open_device_secret, seal_device_secret};
@@ -162,6 +164,7 @@ pub enum VoicePhase {
     #[default]
     Idle,
     Connecting,
+    Reconnecting,
     Listening,
     Translating,
 }
@@ -218,6 +221,8 @@ type SendToChatbox =
 pub struct VoiceChatbox {
     path: PathBuf,
     load_failed: bool,
+    // Tool playback must not purge notifications (or be purged by them).
+    tts: OnceLock<SystemTtsEngine>,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     network_proxy: Box<dyn Fn() -> Option<String> + Send + Sync>,
     #[cfg(all(windows, feature = "voice-chatbox"))]
@@ -231,7 +236,7 @@ pub struct VoiceChatbox {
 struct State {
     settings: VoiceSettings,
     baidu_credentials: Option<String>,
-    #[cfg(all(windows, feature = "voice-chatbox"))]
+    account_generation: Option<u64>,
     closed: bool,
     issue: Option<VoiceIssue>,
     phase: VoicePhase,
@@ -259,6 +264,17 @@ impl State {
         self.phase = VoicePhase::Idle;
         self.partial = None;
         self.issue = None;
+    }
+}
+
+impl RuntimeAuthScopeObserver for VoiceChatbox {
+    fn runtime_auth_scope_changed(&self, snapshot: &RuntimeAuthScopeSnapshot) {
+        let mut state = self.lock();
+        let generation = snapshot.active.then_some(snapshot.generation);
+        if state.account_generation != generation {
+            self.clear_session(&mut state);
+            state.account_generation = generation;
+        }
     }
 }
 
@@ -297,6 +313,7 @@ impl VoiceChatbox {
         Self {
             path,
             load_failed,
+            tts: OnceLock::new(),
             #[cfg(all(windows, feature = "voice-chatbox"))]
             network_proxy: Box::new(network_proxy),
             #[cfg(all(windows, feature = "voice-chatbox"))]
@@ -360,6 +377,9 @@ impl VoiceChatbox {
             .map(VoiceBaiduCredentials::seal)
             .transpose()?;
         let mut state = self.lock();
+        #[cfg(all(windows, feature = "voice-chatbox"))]
+        let changed_provider = settings.translation_provider != state.settings.translation_provider
+            || updated_credentials.is_some();
         let baidu_credentials = updated_credentials.or_else(|| state.baidu_credentials.clone());
         let data = serde_json::to_vec(&StoredSettings {
             settings: settings.clone(),
@@ -375,14 +395,15 @@ impl VoiceChatbox {
         #[cfg(all(windows, feature = "voice-chatbox"))]
         let restart = state.listening
             && (settings.device_id != state.settings.device_id
-                || settings.source_language != state.settings.source_language);
+                || settings.source_language != state.settings.source_language
+                || (state.mode == Some(VoiceListeningMode::Translation) && changed_provider));
         state.settings = settings;
         state.baidu_credentials = baidu_credentials;
         state.issue = None;
         #[cfg(all(windows, feature = "voice-chatbox"))]
         if restart {
             if let Some(mode) = state.mode {
-                self.run_session(&mut state, mode, false);
+                self.run_session(&mut state, mode, changed_provider);
             }
         }
         Ok(())
@@ -402,13 +423,39 @@ impl VoiceChatbox {
         }
     }
 
+    pub fn speak(&self, text: &str, voice_id: Option<&str>, volume: u8) -> Result<(), VoiceIssue> {
+        let state = self.lock();
+        if state.closed || state.account_generation.is_none() {
+            return Err(VoiceIssue::ContextChanged);
+        }
+        self.tts
+            .get_or_init(SystemTtsEngine::new)
+            .speak(text, voice_id, volume)
+            .map_err(|_| VoiceIssue::ServiceUnavailable)
+    }
+
+    pub fn tts_playing(&self) -> bool {
+        self.tts.get().is_some_and(SystemTtsEngine::is_playing)
+    }
+
+    pub(crate) fn clear_account_session(&self) {
+        self.clear_session(&mut self.lock());
+    }
+
+    fn clear_session(&self, state: &mut State) {
+        state.cancel();
+        state.preview = None;
+        state.mode = None;
+        state.issue = self.load_failed.then_some(VoiceIssue::Storage);
+        if let Some(tts) = self.tts.get() {
+            let _ = tts.speak("", None, 0);
+        }
+    }
+
     pub(crate) fn shutdown(&self) {
         let mut state = self.lock();
-        #[cfg(all(windows, feature = "voice-chatbox"))]
-        {
-            state.closed = true;
-        }
-        state.cancel();
+        state.closed = true;
+        self.clear_session(&mut state);
     }
 
     #[cfg(all(windows, feature = "voice-chatbox"))]
@@ -448,6 +495,9 @@ impl VoiceChatbox {
         if state.closed {
             return Err(VoiceIssue::Unsupported);
         }
+        if state.account_generation.is_none() {
+            return Err(VoiceIssue::ContextChanged);
+        }
         if state.listening && state.mode == Some(mode) {
             return Ok(());
         }
@@ -466,7 +516,13 @@ impl VoiceChatbox {
         clear_preview: bool,
     ) {
         let settings = state.settings.clone();
+        let context = (self.context)();
         state.cancel();
+        if state.account_generation != Some(context.login_generation) {
+            state.issue = Some(VoiceIssue::ContextChanged);
+            state.preview = None;
+            return;
+        }
         state.mode = Some(mode);
         if clear_preview
             || state
@@ -484,11 +540,21 @@ impl VoiceChatbox {
         let runtime = self.clone();
         state.job = Some(
             tokio::spawn(async move {
-                if let Err(issue) = kikitan::listen(&runtime, id, settings, mode, end).await {
-                    tracing::error!(?issue, "Kikitan streaming session stopped");
+                if let Err(issue) =
+                    kikitan::listen(&runtime, id, settings, mode, end, context).await
+                {
                     let mut state = runtime.lock();
                     if state.id == id {
-                        state.cancel();
+                        if issue == VoiceIssue::ContextChanged {
+                            // Drop the socket, audio buffers, translations and pending OSC messages together.
+                            runtime.run_session(&mut state, mode, true);
+                            if state.listening {
+                                state.phase = VoicePhase::Reconnecting;
+                            }
+                        } else {
+                            tracing::error!(?issue, "Kikitan streaming session stopped");
+                            state.cancel();
+                        }
                         state.issue = Some(issue);
                     }
                 }
@@ -515,6 +581,15 @@ impl VoiceChatbox {
         let mut state = self.lock();
         if state.id != id {
             return false;
+        }
+        // A queued translation can continue while the recognizer reconnects.
+        if phase == VoicePhase::Translating
+            && matches!(
+                state.phase,
+                VoicePhase::Connecting | VoicePhase::Reconnecting
+            )
+        {
+            return true;
         }
         state.phase = phase;
         true
@@ -548,16 +623,6 @@ impl VoiceChatbox {
     fn target_language(&self, id: u32) -> Option<String> {
         let state = self.lock();
         (state.id == id).then(|| state.settings.target_language.clone())
-    }
-
-    fn translation_provider(&self, id: u32) -> Option<(VoiceTranslationProvider, Option<String>)> {
-        let state = self.lock();
-        (state.id == id).then(|| {
-            (
-                state.settings.translation_provider,
-                state.baidu_credentials.clone(),
-            )
-        })
     }
 
     fn finish_preview(
@@ -643,125 +708,4 @@ impl VoiceChatbox {
 }
 
 #[cfg(all(test, windows, feature = "voice-chatbox"))]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    #[test]
-    fn stores_baidu_credentials_encrypted_without_exposing_them_in_the_snapshot() {
-        use vrcx_0_persistence::secrets;
-
-        if !secrets::is_initialized() {
-            secrets::init_secrets(Some([31; 32]), false);
-        }
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("voice.json");
-        let new_runtime = || {
-            Arc::new(VoiceChatbox::new(
-                path.clone(),
-                VoiceContext::default,
-                |_| unreachable!(),
-                || None,
-            ))
-        };
-        let runtime = new_runtime();
-        let mut settings = runtime.snapshot().settings;
-        assert_eq!(
-            settings.translation_provider,
-            VoiceTranslationProvider::Google
-        );
-        settings.translation_provider = VoiceTranslationProvider::Baidu;
-        let credentials = VoiceBaiduCredentials {
-            app_id: "100200300".into(),
-            secret: "synthetic-test-secret".into(),
-        };
-        runtime.save(settings, Some(credentials)).unwrap();
-        let persisted = std::fs::read_to_string(&path).unwrap();
-        assert!(persisted.contains("enc1:"));
-        assert!(!persisted.contains("synthetic-test-secret"));
-        assert!(!persisted.contains("100200300"));
-
-        let reopened = new_runtime();
-        let snapshot = reopened.snapshot();
-        assert!(snapshot.baidu_configured);
-        assert_eq!(
-            snapshot.settings.translation_provider,
-            VoiceTranslationProvider::Baidu
-        );
-        assert!(!serde_json::to_string(&snapshot)
-            .unwrap()
-            .contains("100200300"));
-        let mut settings = snapshot.settings;
-        settings.translation_provider = VoiceTranslationProvider::Google;
-        reopened.save(settings, None).unwrap();
-        assert!(new_runtime().snapshot().baidu_configured);
-    }
-
-    #[test]
-    fn confirmed_phrases_send_automatically_and_pause_cancels_waiting_messages() {
-        // Enter without polling so no real audio or network tasks start.
-        let executor = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let _guard = executor.enter();
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("voice.json");
-        std::fs::write(&path, r#"{"settings":{"autoSend":false}}"#).unwrap();
-        let sent = Arc::new(AtomicU32::new(0));
-        let counter = sent.clone();
-        let runtime = Arc::new(VoiceChatbox::new(
-            path,
-            VoiceContext::default,
-            move |text| {
-                assert_eq!(text, "こんにちは");
-                counter.fetch_add(1, Ordering::Relaxed);
-                Ok(ChatboxSendOutcome::Sent { text: text.into() })
-            },
-            || None,
-        ));
-        runtime
-            .start_listening(VoiceListeningMode::Translation)
-            .unwrap();
-        let session = runtime.lock().id;
-        let mut settings = runtime.snapshot().settings;
-        settings.target_language = "ja".into();
-        runtime.save(settings.clone(), None).unwrap();
-        assert_eq!(runtime.target_language(session).as_deref(), Some("ja"));
-        runtime.set_partial(session, Some("Hel".into()));
-        assert!(runtime.snapshot().preview.is_none());
-        let preview = runtime.begin_preview(session, "Hello".into()).unwrap();
-        let preview = runtime
-            .finish_preview(session, preview, Ok(Some("こんにちは".into())))
-            .unwrap();
-        assert_eq!(sent.load(Ordering::Relaxed), 0);
-        assert_eq!(
-            runtime.send_queued(session, preview, &VoiceContext::default()),
-            5
-        );
-        assert!(runtime.snapshot().preview.unwrap().sent);
-
-        settings.device_id = Some("mock-device".into());
-        runtime.save(settings, None).unwrap();
-        assert!(runtime.snapshot().listening);
-        assert_ne!(runtime.lock().id, session);
-        assert_eq!(runtime.lock().mode, Some(VoiceListeningMode::Translation));
-        let restarted = runtime.lock().id;
-        runtime
-            .start_listening(VoiceListeningMode::Transcription)
-            .unwrap();
-        assert_ne!(runtime.lock().id, restarted);
-        assert!(runtime.snapshot().preview.is_none());
-        let current = runtime.lock().id;
-        let waiting = runtime
-            .begin_preview(current, "Another phrase".into())
-            .unwrap();
-        let waiting = runtime.finish_preview(current, waiting, Ok(None)).unwrap();
-        runtime.stop_listening();
-        assert!(!runtime.snapshot().listening);
-        assert_eq!(
-            runtime.send_queued(current, waiting, &VoiceContext::default()),
-            0
-        );
-        assert_eq!(sent.load(Ordering::Relaxed), 1);
-    }
-}
+mod tests;

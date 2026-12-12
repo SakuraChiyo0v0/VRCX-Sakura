@@ -1,6 +1,8 @@
 use super::metadata::is_screenshot_content_asset_path;
 use super::paths::{is_png_path, now_rfc3339, option_string, path_string, unix_time_millis};
-use super::thumbnail::delete_thumbnail_cache_for_source_paths;
+use super::thumbnail::{
+    delete_stale_thumbnail_cache_for_source, delete_thumbnail_cache_for_source_paths,
+};
 use super::{
     get_screenshot_metadata, read_png_dimensions, HashSet, MetadataCacheDb, Path, PathBuf,
     PngDimensions, Result, ScreenshotFolderTree, ScreenshotLibraryEntry, ScreenshotLibraryImage,
@@ -13,8 +15,8 @@ use vrcx_0_application_core::{RuntimeEventBus, TaskStopToken, TaskSupervisor};
 fn screenshot_library_entry_from_path(
     scan_root: &str,
     path: &Path,
+    metadata: &std::fs::Metadata,
 ) -> Option<ScreenshotLibraryEntry> {
-    let metadata = std::fs::metadata(path).ok()?;
     let path_value = path_string(path);
     let folder_path = path.parent().map(path_string).unwrap_or_default();
     let file_name = path
@@ -28,6 +30,11 @@ fn screenshot_library_entry_from_path(
     let created_at = metadata.created().ok().map(unix_time_millis);
     let PngDimensions { width, height } = read_png_dimensions(&path_value);
     let screenshot_metadata = get_screenshot_metadata(&path_value);
+    // The directory listing may outlive a network connection. Mark the scan
+    // incomplete if the photo disappeared before we could read either field.
+    if screenshot_metadata.is_none() && width.is_none() && height.is_none() {
+        return None;
+    }
     let error = screenshot_metadata
         .as_ref()
         .and_then(|metadata| metadata.error.clone());
@@ -83,7 +90,8 @@ pub fn index_new_screenshot(root: &str, cache: &MetadataCacheDb, path: &Path) ->
         return Ok(());
     }
     let _index = cache.lock_library_index();
-    let Some(entry) = screenshot_library_entry_from_path(root, path) else {
+    let metadata = std::fs::metadata(path)?;
+    let Some(entry) = screenshot_library_entry_from_path(root, path, &metadata) else {
         return Err(crate::Error::Custom(
             "new screenshot could not be read for indexing".into(),
         ));
@@ -144,7 +152,8 @@ pub(super) fn scan_screenshot_library_in(
         status.scanned += 1;
         let path_value = path_string(path);
         seen.insert(path_value.clone());
-        let Ok(metadata) = std::fs::metadata(path) else {
+        // WalkDir already has the directory enumeration metadata on Windows.
+        let Ok(metadata) = entry.metadata() else {
             file_error_count += 1;
             continue;
         };
@@ -165,7 +174,9 @@ pub(super) fn scan_screenshot_library_in(
             continue;
         }
 
-        if let Some(library_entry) = screenshot_library_entry_from_path(&root_string, path) {
+        if let Some(library_entry) =
+            screenshot_library_entry_from_path(&root_string, path, &metadata)
+        {
             changed_entries.push(library_entry);
             status.changed += 1;
         } else {
@@ -188,8 +199,21 @@ pub(super) fn scan_screenshot_library_in(
     match cache.replace_library_entries(&root_string, &seen, &changed_entries, prune_missing) {
         Ok(deleted) => {
             status.deleted = u32::try_from(deleted).unwrap_or(u32::MAX);
-            if deleted > 0 {
-                if let Some(cache_dir) = thumbnail_cache_dir {
+            if let Some(cache_dir) = thumbnail_cache_dir {
+                for entry in &changed_entries {
+                    if existing.get(&entry.path).is_some_and(|old| {
+                        old.size_bytes != entry.size_bytes || old.modified_at != entry.modified_at
+                    }) {
+                        delete_stale_thumbnail_cache_for_source(
+                            cache_dir,
+                            cache,
+                            &entry.path,
+                            entry.size_bytes,
+                            entry.modified_at,
+                        );
+                    }
+                }
+                if deleted > 0 {
                     delete_thumbnail_cache_for_source_paths(
                         cache_dir,
                         cache,

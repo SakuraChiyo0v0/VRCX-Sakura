@@ -13,8 +13,10 @@ pub use connection::{
     DatabaseConnectionInput, DatabaseEngine, DatabaseParameters, DatabaseTlsMode, SyncError,
 };
 pub use dedup::{DatasetDedupPreview, DatasetDedupResult};
+pub use vrcx_0_outbound_adapters::dataset_replica::{DatasetAccountPreview, DatasetUploads};
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -89,7 +91,7 @@ pub struct DatasetStatus {
     pub last_success_at: Option<String>,
     pub last_error: Option<String>,
     pub applied_local: u32,
-    pub profile_history_upload_enabled: bool,
+    pub uploads: DatasetUploads,
 }
 
 #[derive(Clone, Deserialize, Serialize, Type)]
@@ -99,6 +101,9 @@ pub struct DatasetPreview {
     pub preview_token: String,
     pub local_records: u32,
     pub configured_remote: bool,
+    pub uploads: DatasetUploads,
+    pub accounts: Vec<DatasetAccountPreview>,
+    pub switching_workspace: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize, Type)]
@@ -106,6 +111,8 @@ pub struct DatasetPreview {
 pub struct DatasetConflict {
     pub dataset: String,
     pub key: String,
+    pub label: Option<String>,
+    pub allow_local: bool,
     pub local_preview: Option<String>,
     pub remote_preview: Option<String>,
     pub revision: String,
@@ -134,6 +141,7 @@ pub struct DatasetSyncRuntime {
     app_data: PathBuf,
     journal_path: PathBuf,
     operation: tokio::sync::Mutex<()>,
+    preferences_changed: AtomicBool,
     remote: RwLock<Option<Remote>>,
     preview: Mutex<Option<Preview>>,
     dedup_preview: Mutex<Option<dedup::DedupPreviewState>>,
@@ -155,6 +163,7 @@ impl DatasetSyncRuntime {
             app_data: app_data.to_owned(),
             journal_path,
             operation: tokio::sync::Mutex::new(()),
+            preferences_changed: AtomicBool::new(false),
             remote: RwLock::new(None),
             preview: Mutex::new(None),
             dedup_preview: Mutex::new(None),
@@ -225,7 +234,7 @@ impl DatasetSyncRuntime {
                 last_success_at: None,
                 last_error: None,
                 applied_local,
-                profile_history_upload_enabled: false,
+                uploads: DatasetUploads::default(),
             });
         };
         let journal = Journal::open(&self.journal_path)?;
@@ -266,8 +275,7 @@ impl DatasetSyncRuntime {
             last_success_at,
             last_error,
             applied_local,
-            profile_history_upload_enabled: connected
-                && journal.profile_history_upload_enabled(&binding.workspace)?,
+            uploads: journal.uploads(&binding.workspace)?,
         })
     }
 
@@ -285,14 +293,26 @@ impl DatasetSyncRuntime {
         let encrypted = seal_connection_parameters(&sealed)
             .ok_or_else(|| DatasetError::Context("当前设备无法加密保存数据库连接参数".into()))?;
         let token = uuid::Uuid::new_v4().to_string();
+        let accounts = snapshot
+            .account_preview()
+            .map_err(|_| DatasetError::Local)?;
+        let current = self.binding()?;
+        let switching_workspace = current
+            .as_ref()
+            .is_some_and(|old| workspace.as_deref() != Some(&old.workspace));
+        let uploads = match workspace.as_deref() {
+            Some(id) if self.journal_path.is_file() => {
+                Journal::open(&self.journal_path)?.uploads(id)?
+            }
+            _ => DatasetUploads::default(),
+        };
         let preview = DatasetPreview {
             target: remote.target.clone(),
             preview_token: token.clone(),
-            local_records: snapshot
-                .rows
-                .len()
-                .try_into()
-                .map_err(|_| DatasetError::Local)?,
+            local_records: accounts.iter().map(|group| group.selected(uploads)).sum(),
+            accounts,
+            uploads,
+            switching_workspace,
             configured_remote: workspace.is_some(),
         };
         *self.preview.lock().unwrap_or_else(|e| e.into_inner()) = Some(Preview {
@@ -305,7 +325,11 @@ impl DatasetSyncRuntime {
         Ok(preview)
     }
 
-    pub async fn confirm_connect(&self, preview_token: String) -> Result<DatasetStatus> {
+    pub async fn confirm_connect(
+        &self,
+        preview_token: String,
+        uploads: DatasetUploads,
+    ) -> Result<DatasetStatus> {
         let _operation = self.operation.lock().await;
         let preview = self
             .preview
@@ -331,14 +355,24 @@ impl DatasetSyncRuntime {
             ));
         }
         let mut journal = Journal::open(&self.journal_path)?;
-        if let Some(current) = journal.binding()? {
-            if workspace.as_deref() != Some(current.workspace.as_str()) && journal.counts()?.1 > 0 {
-                return Err(DatasetError::Context(
-                    "请先处理旧同步空间中保留的冲突".into(),
-                ));
-            }
-        }
         let profile_id = self.local(LocalDatasetReplica::ensure_profile_id).await?;
+        let drafts = if journal.binding()?.is_some_and(|current| {
+            current.profile_id == profile_id && workspace.as_deref() != Some(&current.workspace)
+        }) {
+            let conflicts = journal
+                .conflicts()?
+                .into_values()
+                .map(|record| record.row)
+                .collect::<Vec<_>>();
+            if conflicts.is_empty() {
+                LocalRows::new()
+            } else {
+                self.local(move |db| db.lookup_conflicts(&conflicts))
+                    .await?
+            }
+        } else {
+            LocalRows::new()
+        };
         let workspace = match workspace {
             Some(workspace) => workspace,
             None => {
@@ -354,7 +388,7 @@ impl DatasetSyncRuntime {
                 workspace
             }
         };
-        journal.bind(&workspace, &profile_id, &encrypted)?;
+        journal.bind(&workspace, &profile_id, &encrypted, uploads, &drafts)?;
         *self.remote.write().unwrap_or_else(|e| e.into_inner()) = Some(remote);
         if let Some(preview) = self
             .preview
@@ -377,11 +411,12 @@ impl DatasetSyncRuntime {
         self.status_view(0)
     }
 
-    pub async fn enable_profile_history_upload(&self) -> Result<DatasetStatus> {
+    pub async fn set_uploads(&self, uploads: DatasetUploads) -> Result<DatasetStatus> {
         let _operation = self.operation.lock().await;
-        let (journal, binding, _) = self.active()?;
+        let (mut journal, binding, _) = self.active()?;
         self.check_profile(&binding).await?;
-        journal.enable_profile_history_upload(&binding.workspace)?;
+        journal.set_uploads(&binding.workspace, uploads)?;
+        *self.preview.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.status_view(0)
     }
 
@@ -448,8 +483,24 @@ impl DatasetSyncRuntime {
             .collect())
     }
 
+    pub async fn lock_for_migration(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.operation.lock().await
+    }
+
+    pub fn take_preferences_changed(&self) -> bool {
+        self.preferences_changed.swap(false, Ordering::AcqRel)
+    }
+
     async fn apply(&self, before: Vec<DatasetRow>, after: Vec<DatasetRow>) -> Result<ApplyReport> {
-        self.local(move |db| db.apply(&before, &after)).await
+        let config_changed = before
+            .iter()
+            .zip(&after)
+            .any(|(old, new)| new.key.table == "configs" && old.row != new.row);
+        let outcome = self.local(move |db| db.apply(&before, &after)).await?;
+        if config_changed && matches!(outcome, ApplyReport::Applied { .. }) {
+            self.preferences_changed.store(true, Ordering::Release);
+        }
+        Ok(outcome)
     }
 
     fn active(&self) -> Result<(Journal, Binding, Remote)> {

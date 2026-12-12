@@ -18,6 +18,15 @@ const PROFILE_DATABASE_FILE: &str = "VRCX-0.sqlite3";
 const PROFILE_CONFIG_FILE: &str = "VRCX-0.json";
 const METADATA_CACHE_FILE: &str = "metadataCache.db";
 const SCREENSHOT_THUMBS_DIRECTORY: &str = "ScreenshotThumbs";
+const SYNC_DB: &str = "dataset-sync-state.sqlite3";
+const VOICE_SETTINGS: &str = "voice-chatbox-settings.json";
+const DEDUP_BACKUPS: &str = "dedup-backups";
+const SAKURA_DATA: [&str; 3] = [SYNC_DB, VOICE_SETTINGS, DEDUP_BACKUPS];
+const SYNC_SIDECARS: [&str; 3] = [
+    "dataset-sync-state.sqlite3-wal",
+    "dataset-sync-state.sqlite3-shm",
+    "dataset-sync-state.sqlite3-journal",
+];
 const PURE_CACHE_ENTRIES: [&str; 5] = [
     "ImageCache",
     "ws-events.jsonl",
@@ -55,6 +64,10 @@ pub fn data_dir_migration_required_bytes(source_dir: &Path) -> Result<u64> {
         source_dir.join(format!("{METADATA_CACHE_FILE}-wal")),
         source_dir.join(format!("{METADATA_CACHE_FILE}-shm")),
         source_dir.join(SCREENSHOT_THUMBS_DIRECTORY),
+        source_dir.join(SYNC_DB),
+        source_dir.join(SYNC_SIDECARS[0]),
+        source_dir.join(VOICE_SETTINGS),
+        source_dir.join(DEDUP_BACKUPS),
     ] {
         total = total
             .checked_add(path_size(&path)?)
@@ -148,12 +161,53 @@ pub(super) fn copy_frozen_database_to_staging_with_verification_hook(
             ));
         }
     }
+    let source_dir = frozen
+        .db_path
+        .parent()
+        .ok_or_else(|| Error::InvalidData("Invalid source database path.".into()))?;
+    stage_sakura_data(source_dir, &staging)?;
     sync_directory_durable(&staging)?;
     Ok(StagedDataDirMigration {
         db_sha256,
         db_bytes,
         wal_bytes: frozen.wal_bytes,
     })
+}
+
+fn stage_sakura_data(source: &Path, staging: &Path) -> Result<()> {
+    // The sync journal has its own SQLite connection. Copying a live DB file
+    // directly can lose committed WAL entries or the last pending operation.
+    let journal = source.join(SYNC_DB);
+    if journal.try_exists()? {
+        if !fs::symlink_metadata(&journal)?.file_type().is_file() {
+            return Err(Error::InvalidData("Invalid dataset sync journal.".into()));
+        }
+        let db = rusqlite::Connection::open_with_flags(
+            &journal,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(Error::sqlite)?;
+        db.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(Error::sqlite)?;
+        let target = staging.join(SYNC_DB);
+        let file = create_private_file(&target)?;
+        drop(file);
+        let path = target
+            .to_str()
+            .ok_or_else(|| Error::InvalidData("Invalid migration staging path.".into()))?;
+        db.execute("VACUUM INTO ?1", [path])
+            .map_err(Error::sqlite)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&target)?
+            .sync_all()?;
+    }
+    copy_optional_file(&source.join(VOICE_SETTINGS), &staging.join(VOICE_SETTINGS))?;
+    let backups = source.join(DEDUP_BACKUPS);
+    if backups.try_exists()? {
+        copy_directory(&backups, &staging.join(DEDUP_BACKUPS))?;
+    }
+    Ok(())
 }
 
 pub fn install_staged_data_dir_database(
@@ -167,6 +221,15 @@ pub fn install_staged_data_dir_database(
             "Staged data directory database is missing.".into(),
         ));
     }
+    if !replace_existing {
+        for name in SAKURA_DATA.into_iter().chain(SYNC_SIDECARS) {
+            if target_dir.join(name).try_exists()? {
+                return Err(Error::InvalidData(
+                    "Migration target already contains Sakura data.".into(),
+                ));
+            }
+        }
+    }
     let replaced_dir = if replace_existing {
         move_existing_profile_to_replaced_directory(target_dir)?
     } else {
@@ -178,6 +241,12 @@ pub fn install_staged_data_dir_database(
             "Migration target database already exists: {}",
             target_db.display()
         )));
+    }
+    for name in SAKURA_DATA {
+        let path = staging.join(name);
+        if path.try_exists()? {
+            fs::rename(path, target_dir.join(name))?;
+        }
     }
     fs::rename(&staged_db, &target_db)?;
     let staged_wal = staging.join(format!("{PROFILE_DATABASE_FILE}-wal"));
@@ -256,6 +325,9 @@ pub fn cleanup_migrated_data(
         skipped: Vec::new(),
     };
     remove_cleanup_manifest(&old_dir, &mut report)?;
+    // Cleanup requests can predate the migration of Sakura files. A freshly
+    // initialized sync database at the destination does not prove that the
+    // original journal or recovery copies were transferred. Keep those files.
     if let Some(replaced_dir) = pending.replaced_dir.as_deref() {
         remove_replaced_directory(Path::new(replaced_dir), current_dir, &mut report);
     }
@@ -365,7 +437,11 @@ fn move_existing_profile_to_replaced_directory(target_dir: &Path) -> Result<Opti
         "metadataCache.db-wal",
         "metadataCache.db-shm",
         SCREENSHOT_THUMBS_DIRECTORY,
-    ] {
+    ]
+    .into_iter()
+    .chain(SAKURA_DATA)
+    .chain(SYNC_SIDECARS)
+    {
         let path = target_dir.join(name);
         if path.exists() {
             entries.push((path, name));

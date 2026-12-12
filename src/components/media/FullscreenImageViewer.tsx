@@ -46,10 +46,35 @@ export type FullscreenImageNavigation = {
     onNavigateNext(): void;
 };
 
+const PAGE_SETTLE_MS = 100;
+
+function usePagedOriginalUrl(url: string, paging: boolean) {
+    const [requestedUrl, setRequestedUrl] = useState('');
+    useEffect(() => {
+        if (!paging || !requestedUrl) {
+            setRequestedUrl(paging ? url : '');
+            return;
+        }
+        if (!url || url === requestedUrl) {
+            return;
+        }
+
+        // Open immediately, but skip intermediate originals while an arrow key is held.
+        const timer = window.setTimeout(
+            () => setRequestedUrl(url),
+            PAGE_SETTLE_MS
+        );
+        return () => window.clearTimeout(timer);
+    }, [paging, requestedUrl, url]);
+
+    return paging && requestedUrl && requestedUrl !== url ? '' : url;
+}
+
 export function FullscreenImageViewer({
     open,
     url,
     placeholderUrl,
+    originalResolution,
     title,
     fileName,
     sourcePath,
@@ -59,6 +84,7 @@ export function FullscreenImageViewer({
     open: boolean;
     url?: string | null;
     placeholderUrl?: string | null;
+    originalResolution?: string;
     title?: string | null;
     fileName?: string | null;
     sourcePath?: string | null;
@@ -81,19 +107,33 @@ export function FullscreenImageViewer({
         rotateCounterClockwise,
         zoomIn,
         zoomOut
-    } = useFullscreenImageTransform({ open, url });
+    } = useFullscreenImageTransform({ open, url, originalResolution });
 
-    const fullSizeUrl = toFullSizeImageUrl(url);
+    const [failedPlaceholder, setFailedPlaceholder] = useState('');
+    const fullSizeUrl = open ? toFullSizeImageUrl(url) : '';
+    const originalUrl = usePagedOriginalUrl(
+        fullSizeUrl,
+        open && Boolean(navigation)
+    );
+    const waitingToLoad = originalUrl !== fullSizeUrl;
     const {
         isInterim,
-        shownSrc,
+        shownSrc: decodedSrc,
         status: imageStatus
     } = useProgressiveImageSource(
-        fullSizeUrl,
-        placeholderUrl || (url && url !== fullSizeUrl ? url : '')
+        originalUrl,
+        open && !navigation
+            ? placeholderUrl || (url && url !== fullSizeUrl ? url : '')
+            : ''
     );
-    const imageLoading = !shownSrc && imageStatus === 'loading';
-    const imageLoadError = imageStatus === 'error';
+    // When paging, show only this photo's preview, never the previous original.
+    const showingPreview = navigation && decodedSrc !== fullSizeUrl;
+    const shownSrc = showingPreview
+        ? placeholderUrl !== failedPlaceholder && placeholderUrl
+        : decodedSrc;
+    const imageLoading =
+        !shownSrc && (waitingToLoad || imageStatus === 'loading');
+    const imageLoadError = !waitingToLoad && imageStatus === 'error';
     const resolvedTitle = title || t('message.image.preview_title');
     const resolvedFileName = deriveImageFileName({
         fileName,
@@ -506,12 +546,20 @@ export function FullscreenImageViewer({
                             ) : null}
                             {shownSrc && !imageLoadError ? (
                                 <img
+                                    key={navigation ? fullSizeUrl : undefined}
                                     src={shownSrc}
+                                    onError={
+                                        showingPreview
+                                            ? () =>
+                                                  setFailedPlaceholder(shownSrc)
+                                            : undefined
+                                    }
                                     alt={resolvedTitle}
                                     draggable={false}
                                     className={cn(
                                         'relative z-0 max-h-full max-w-full cursor-grab touch-none object-contain select-none active:cursor-grabbing',
-                                        isInterim && 'size-full'
+                                        (isInterim || showingPreview) &&
+                                            'size-full'
                                     )}
                                     style={transformStyle}
                                     onClick={(event) => event.stopPropagation()}

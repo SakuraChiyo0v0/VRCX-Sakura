@@ -29,6 +29,59 @@ pub struct DatasetStore {
     pool: PgPool,
 }
 
+/// Duration is filled in after leaving a room. Keep canonical identity and timestamps,
+/// but take a more complete observation before acknowledging an automatic match.
+fn longer_duration(current: &DatasetRow, incoming: &DatasetRow) -> Option<String> {
+    let table = &current.key.table;
+    if table != &incoming.key.table
+        || !(table.ends_with("_feed_gps") || table.ends_with("_feed_online_offline"))
+    {
+        return None;
+    }
+    let mut row: serde_json::Value = serde_json::from_str(current.row.as_deref()?).ok()?;
+    let source: serde_json::Value = serde_json::from_str(incoming.row.as_deref()?).ok()?;
+    let duration = source["time"].as_i64()?;
+    if duration <= row["time"].as_i64().unwrap_or(0).max(0) {
+        return None;
+    }
+    row["time"] = duration.into();
+    Some(row.to_string())
+}
+
+/// Local retention or clearing and revisiting before the next scan must not
+/// silently replace a shared history. Only an explicit conflict resolution
+/// supplies the resolving profile for these updates. Still require the exact
+/// remote revision, including when the request is replayed.
+fn resets_local_history(current: &DatasetRecord, change: &DatasetMutation) -> bool {
+    let table = change.row.key.table.as_str();
+    let Some(previous) = current.row.row.as_deref() else {
+        return false;
+    };
+    if change.source_id.is_some() {
+        return false;
+    }
+    let Some(next) = change.row.row.as_deref() else {
+        // Also protect deletion requests queued by a previous app version.
+        return table == "browse_history" || table.ends_with("_feed_avatar");
+    };
+    if table != "browse_history" {
+        return false;
+    }
+    let visits = |raw: &str| {
+        let row: serde_json::Value = serde_json::from_str(raw).ok()?;
+        Some((
+            row["first_viewed_at"].as_str()?.to_owned(),
+            row["view_count"].as_i64()?,
+        ))
+    };
+    match (visits(previous), visits(next)) {
+        (Some((first, old_count)), Some((new_first, new_count))) => {
+            first != new_first || new_count < old_count
+        }
+        _ => true,
+    }
+}
+
 impl DatasetStore {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -201,10 +254,20 @@ impl DatasetStore {
                 }
             });
             let outcome = if let Some(key) = matched {
-                let record = latest.get(&key).ok_or(StoreError::DatasetIntegrity)?;
+                let record = latest.get_mut(&key).ok_or(StoreError::DatasetIntegrity)?;
+                if let Some(merged) = longer_duration(&record.row, &change.mutation.row) {
+                    revision = revision
+                        .checked_add(1)
+                        .ok_or(StoreError::DatasetIntegrity)?;
+                    record.revision = revision;
+                    record.row.row = Some(merged);
+                    changes.push((key, record.clone()));
+                }
                 events.remember(change, key);
                 DatasetPushResult::Coalesced(record.clone())
-            } else if prior.map_or(0, |record| record.revision) == change.mutation.base_revision {
+            } else if prior.map_or(0, |record| record.revision) == change.mutation.base_revision
+                && !prior.is_some_and(|record| resets_local_history(record, change.mutation))
+            {
                 revision = revision
                     .checked_add(1)
                     .ok_or(StoreError::DatasetIntegrity)?;
@@ -569,4 +632,42 @@ fn decode_hash(row: &PgRow, column: &str) -> Result<Hash, StoreError> {
     row.try_get::<&[u8], _>(column)?
         .try_into()
         .map_err(|_| StoreError::DatasetIntegrity)
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    #[test]
+    fn browse_resets_and_old_local_deletions_need_explicit_resolution() {
+        let row = |first: &str, count: u32| DatasetRow {
+            key: DatasetKey {
+                table: "browse_history".into(),
+                identity: "shared".into(),
+            },
+            row: Some(serde_json::json!({"first_viewed_at":first, "view_count":count}).to_string()),
+        };
+        let mut prior = DatasetRecord {
+            revision: 4,
+            row: row("first", 5),
+        };
+        let mut update = DatasetMutation {
+            operation_id: "visit".into(),
+            source_id: None,
+            base_revision: 4,
+            row: row("first", 6),
+        };
+        assert!(!resets_local_history(&prior, &update));
+        update.row = row("different", 6);
+        assert!(resets_local_history(&prior, &update));
+        update.row = row("first", 1);
+        assert!(resets_local_history(&prior, &update));
+        update.row.row = None;
+        assert!(resets_local_history(&prior, &update));
+        prior.row.key.table = "usrOwner_feed_avatar".into();
+        update.row.key = prior.row.key.clone();
+        assert!(resets_local_history(&prior, &update));
+        update.source_id = Some("reviewed-on-device".into());
+        assert!(!resets_local_history(&prior, &update));
+    }
 }

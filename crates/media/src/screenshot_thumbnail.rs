@@ -1,10 +1,11 @@
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use fast_image_resize::{
     FilterType as FirFilterType, IntoImageView, IntoImageViewMut, ResizeAlg, ResizeOptions, Resizer,
 };
-use image::{DynamicImage, RgbImage, RgbaImage};
+use image::{codecs::png::PngDecoder, DynamicImage, ImageDecoder, Limits, RgbImage, RgbaImage};
 use sha2::{Digest, Sha256};
 
 use crate::error::Error;
@@ -19,11 +20,26 @@ const THUMBNAIL_SHARPEN_THRESHOLD: i32 = 8;
 const THUMBNAIL_WEBP_QUALITY: f32 = 90.0;
 const THUMBNAIL_MAX_SOURCE_BYTES: i64 = 128 * 1024 * 1024;
 const THUMBNAIL_MAX_SOURCE_PIXELS: u64 = 100_000_000;
-const PREVIEW_MAX_WIDTH: u32 = 1280;
-const PREVIEW_MAX_HEIGHT: u32 = 960;
 const PREVIEW_DIMENSION_KEY: &str = "fit_inside";
-const PREVIEW_WEBP_QUALITY: f32 = 85.0;
 static THUMBNAIL_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy)]
+struct PreviewSpec {
+    max_width: u32,
+    max_height: u32,
+    quality: f32,
+}
+
+const RECAP_PREVIEW: PreviewSpec = PreviewSpec {
+    max_width: 1280,
+    max_height: 960,
+    quality: 85.0,
+};
+const DETAIL_PREVIEW: PreviewSpec = PreviewSpec {
+    max_width: 2048,
+    max_height: 2048,
+    quality: 88.0,
+};
 
 #[derive(Clone, Debug)]
 pub struct ScreenshotThumbnailFile {
@@ -55,22 +71,38 @@ pub fn screenshot_thumbnail_cache_key(path: &str, size_bytes: i64, modified_at: 
 }
 
 pub fn screenshot_preview_cache_key(path: &str, size_bytes: i64, modified_at: i64) -> String {
+    preview_cache_key(path, size_bytes, modified_at, RECAP_PREVIEW)
+}
+
+pub fn screenshot_detail_preview_cache_key(
+    path: &str,
+    size_bytes: i64,
+    modified_at: i64,
+) -> String {
+    preview_cache_key(path, size_bytes, modified_at, DETAIL_PREVIEW)
+}
+
+fn preview_cache_key(path: &str, size_bytes: i64, modified_at: i64, spec: PreviewSpec) -> String {
     let mut hasher = Sha256::new();
     hasher.update(path.as_bytes());
     hasher.update(b"\0");
     hasher.update(size_bytes.to_le_bytes());
     hasher.update(modified_at.to_le_bytes());
     hasher.update(PREVIEW_DIMENSION_KEY.as_bytes());
-    hasher.update(PREVIEW_MAX_WIDTH.to_le_bytes());
-    hasher.update(PREVIEW_MAX_HEIGHT.to_le_bytes());
+    hasher.update(spec.max_width.to_le_bytes());
+    hasher.update(spec.max_height.to_le_bytes());
     hasher.update(THUMBNAIL_RESIZE_FILTER_KEY.as_bytes());
-    hasher.update(PREVIEW_WEBP_QUALITY.to_le_bytes());
+    hasher.update(spec.quality.to_le_bytes());
     hasher.update(b"webp");
     hex::encode(hasher.finalize())
 }
 
 pub fn screenshot_thumbnail_source_state(path: &Path) -> Result<(i64, i64), Error> {
     let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(Error::Custom("Screenshot source is not a file.".into()));
+    }
+    validate_source_size(metadata.len() as i64)?;
     let modified_at = metadata
         .modified()
         .map(unix_time_millis)
@@ -85,21 +117,24 @@ pub fn screenshot_thumbnail_files(cache_dir: &Path) -> Vec<ScreenshotThumbnailFi
 
     entries
         .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .filter(|path| {
-            path.extension()
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
                 .and_then(|extension| extension.to_str())
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("webp"))
         })
-        .filter_map(|path| {
-            let metadata = std::fs::metadata(&path).ok()?;
+        .filter_map(|entry| {
+            let metadata = entry.metadata().ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
             let modified_at = metadata
                 .modified()
                 .map(unix_time_millis)
                 .unwrap_or_default();
             Some(ScreenshotThumbnailFile {
-                path,
+                path: entry.path(),
                 size_bytes: metadata.len(),
                 modified_at,
             })
@@ -118,14 +153,24 @@ pub fn validate_screenshot_thumbnail_source(
     path: &Path,
     size_bytes: i64,
 ) -> Result<(u32, u32), Error> {
+    validate_source_size(size_bytes)?;
+    let dimensions = image::image_dimensions(path)
+        .map_err(|error| Error::Custom(format!("read screenshot dimensions: {error}")))?;
+    validate_source_dimensions(dimensions)?;
+    Ok(dimensions)
+}
+
+fn validate_source_size(size_bytes: i64) -> Result<(), Error> {
     if size_bytes > THUMBNAIL_MAX_SOURCE_BYTES {
         return Err(Error::Custom(
             "Screenshot image is too large for thumbnailing.".into(),
         ));
     }
 
-    let (width, height) = image::image_dimensions(path)
-        .map_err(|error| Error::Custom(format!("read screenshot dimensions: {error}")))?;
+    Ok(())
+}
+
+fn validate_source_dimensions((width, height): (u32, u32)) -> Result<(), Error> {
     let pixels = u64::from(width) * u64::from(height);
     if pixels > THUMBNAIL_MAX_SOURCE_PIXELS {
         return Err(Error::Custom(
@@ -133,12 +178,28 @@ pub fn validate_screenshot_thumbnail_source(
         ));
     }
 
-    Ok((width, height))
+    Ok(())
+}
+
+fn decode_screenshot_png(source_path: &Path) -> Result<DynamicImage, Error> {
+    // Reuse the same buffered file for PNG validation and decoding on network shares.
+    let file = std::fs::File::open(source_path)?;
+    validate_source_size(file.metadata()?.len() as i64)?;
+    let reader = BufReader::with_capacity(256 * 1024, file);
+    let mut limits = Limits::default();
+    let decode_error = |error| Error::Custom(format!("decode screenshot PNG: {error}"));
+    let mut decoder = PngDecoder::with_limits(reader, limits.clone()).map_err(decode_error)?;
+    validate_source_dimensions(decoder.dimensions())?;
+    // Keep ImageReader::decode's allocation guard before allocating the pixel buffer.
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(decode_error)?;
+    decoder.set_limits(limits).map_err(decode_error)?;
+    DynamicImage::from_decoder(decoder).map_err(decode_error)
 }
 
 pub fn encode_screenshot_thumbnail_webp(source_path: &Path) -> Result<Vec<u8>, Error> {
-    let image = image::open(source_path)
-        .map_err(|error| Error::Custom(format!("decode screenshot thumbnail: {error}")))?;
+    let image = decode_screenshot_png(source_path)?;
 
     let thumbnail = resize_screenshot_thumbnail(image)?
         .unsharpen(THUMBNAIL_SHARPEN_SIGMA, THUMBNAIL_SHARPEN_THRESHOLD);
@@ -149,9 +210,16 @@ pub fn encode_screenshot_thumbnail_webp(source_path: &Path) -> Result<Vec<u8>, E
 }
 
 pub fn encode_screenshot_preview_webp(source_path: &Path) -> Result<Vec<u8>, Error> {
-    let image = image::open(source_path)
-        .map_err(|error| Error::Custom(format!("decode screenshot preview: {error}")))?;
-    let (width, height) = preview_size(image.width(), image.height());
+    encode_preview_webp(source_path, RECAP_PREVIEW)
+}
+
+pub fn encode_screenshot_detail_preview_webp(source_path: &Path) -> Result<Vec<u8>, Error> {
+    encode_preview_webp(source_path, DETAIL_PREVIEW)
+}
+
+fn encode_preview_webp(source_path: &Path, spec: PreviewSpec) -> Result<Vec<u8>, Error> {
+    let image = decode_screenshot_png(source_path)?;
+    let (width, height) = preview_size(image.width(), image.height(), spec);
     let preview = match image {
         DynamicImage::ImageRgb8(source) => {
             let mut preview = RgbImage::new(width, height);
@@ -168,12 +236,12 @@ pub fn encode_screenshot_preview_webp(source_path: &Path) -> Result<Vec<u8>, Err
     };
     let encoder = webp::Encoder::from_image(&preview)
         .map_err(|error| Error::Custom(format!("prepare WebP preview: {error}")))?;
-    Ok(encoder.encode(PREVIEW_WEBP_QUALITY).as_ref().to_vec())
+    Ok(encoder.encode(spec.quality).as_ref().to_vec())
 }
 
-fn preview_size(width: u32, height: u32) -> (u32, u32) {
-    let scale = (f64::from(PREVIEW_MAX_WIDTH) / f64::from(width.max(1)))
-        .min(f64::from(PREVIEW_MAX_HEIGHT) / f64::from(height.max(1)))
+fn preview_size(width: u32, height: u32, spec: PreviewSpec) -> (u32, u32) {
+    let scale = (f64::from(spec.max_width) / f64::from(width.max(1)))
+        .min(f64::from(spec.max_height) / f64::from(height.max(1)))
         .min(1.0);
     let fit = |value: u32| ((f64::from(value) * scale).round() as u32).max(1);
     (fit(width), fit(height))

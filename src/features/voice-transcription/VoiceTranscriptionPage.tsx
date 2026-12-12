@@ -1,6 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { onlineManager, useMutation, useQuery } from '@tanstack/react-query';
 import { MicIcon, PauseIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PageBody, PageScaffold } from '@/components/layout/PageScaffold';
@@ -12,6 +12,7 @@ import {
     type VoiceLanguage,
     type VoiceSettings
 } from '@/platform/tauri/bindings';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { Button } from '@/ui/shadcn/button';
 import { Card, CardContent, CardHeader } from '@/ui/shadcn/card';
 import { FieldLabel } from '@/ui/shadcn/field';
@@ -38,6 +39,7 @@ const issueLabels: Record<string, string> = {
     processing_overload: scope + '.issue.processing_overload',
     storage: scope + '.issue.storage',
     invalid_settings: scope + '.issue.invalid_settings',
+    offline: 'voice_tool.offline',
     context_changed: 'voice_tool.result_changed',
     mic_permission: 'voice_tool.mic_permission',
     mic_busy: 'voice_tool.mic_busy',
@@ -68,40 +70,66 @@ export function VoiceTranscriptionPage() {
     const id = useId();
     const label = (key: string) => t('voice_tool.' + key);
     const [selectedMode, setSelectedMode] = useState<Mode | null>(null);
-    const [showResult, setShowResult] = useState(true);
+    const owner = useRuntimeStore((state) => state.auth.currentUserId);
+    const stopRequested = useRef(false);
     const [savingBaidu, setSavingBaidu] = useState(false);
     const [baiduError, setBaiduError] = useState<unknown>(null);
 
     const state = useQuery({
-        queryKey: ['voice-chatbox', 'snapshot'],
+        queryKey: ['voice-chatbox', 'snapshot', owner],
         queryFn: commands.appVoiceChatboxSnapshot,
+        networkMode: 'always',
         gcTime: 0,
         retry: false,
-        refetchInterval: (query) => (query.state.data?.listening ? 250 : false)
+        refetchInterval: (query) =>
+            query.state.status === 'error'
+                ? 1000
+                : query.state.data?.listening
+                  ? 250
+                  : false
     });
     const snapshot = state.data;
-    const mode =
-        selectedMode ??
-        (snapshot?.mode === 'transcription' ? 'transcribe' : 'translate');
     const listening = snapshot?.listening ?? false;
+    const activeMode =
+        snapshot?.mode === 'transcription' ? 'transcribe' : 'translate';
+    const mode =
+        listening && selectedMode !== 'tts'
+            ? activeMode
+            : (selectedMode ?? activeMode);
     const translating = mode === 'translate';
     const provider = snapshot?.settings.translationProvider ?? 'google';
-    const preview = showResult ? snapshot?.preview : null;
-    const partial = showResult ? snapshot?.partial : null;
+    const partial = listening ? snapshot?.partial : null;
+    const preview = mode === activeMode && !partial ? snapshot?.preview : null;
+    const shortened =
+        preview?.sendText &&
+        preview.sendText !== (preview.translation ?? preview.transcript);
 
     const listeningAction = useMutation({
+        networkMode: 'always',
         mutationFn: async (next: ListeningTab | null) => {
             if (next === null) {
+                stopRequested.current = true;
                 await commands.appVoiceChatboxStop();
             } else {
+                if (!onlineManager.isOnline() || !navigator.onLine)
+                    throw new Error('offline');
+                stopRequested.current = false;
                 await commands.appVoiceChatboxStart(listeningMode(next));
-                setShowResult(true);
+                if (useRuntimeStore.getState().auth.currentUserId !== owner)
+                    return;
+                // A stop can reach the desktop before a pending start completes.
+                if (stopRequested.current) {
+                    await commands.appVoiceChatboxStop();
+                } else {
+                    setSelectedMode(null);
+                }
             }
             await state.refetch();
         }
     });
 
     const saveAction = useMutation({
+        networkMode: 'always',
         mutationFn: async (settings: VoiceSettings) => {
             await commands.appVoiceChatboxSave(settings, null);
             await state.refetch();
@@ -135,8 +163,16 @@ export function VoiceTranscriptionPage() {
     }
 
     const controlsBusy =
-        listeningAction.isPending || saveAction.isPending || savingBaidu;
-    const phase = snapshot?.phase ?? 'idle';
+        !snapshot ||
+        state.isError ||
+        listeningAction.isPending ||
+        saveAction.isPending ||
+        savingBaidu;
+    const starting =
+        listeningAction.isPending && listeningAction.variables !== null;
+    const canStop = listening || starting;
+    const phase =
+        starting && !listening ? 'connecting' : (snapshot?.phase ?? 'idle');
     const issue =
         listeningAction.error ??
         baiduError ??
@@ -144,18 +180,57 @@ export function VoiceTranscriptionPage() {
         snapshot?.issue;
 
     function changeMode(next: Mode) {
-        setSelectedMode(next);
+        if (controlsBusy) return;
         listeningAction.reset();
         setBaiduError(null);
-        if (next === 'tts' || snapshot?.mode === listeningMode(next)) return;
-        setShowResult(false);
-        if (listening) listeningAction.mutate(next);
+        if (next !== 'tts' && listening && next !== activeMode) {
+            listeningAction.mutate(next);
+        } else {
+            setSelectedMode(next);
+        }
     }
 
     return (
         <PageScaffold>
             <ToolPageHeader toolKey="voice-transcription" />
             <PageBody>
+                {state.isError && (
+                    <div
+                        className="flex flex-wrap items-center gap-2 text-sm"
+                        role="alert"
+                    >
+                        {label('status_unknown')}
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => listeningAction.mutate(null)}
+                        >
+                            {label('force_stop')}
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void state.refetch()}
+                        >
+                            {t('common.action.retry')}
+                        </Button>
+                    </div>
+                )}
+                {mode === 'tts' && listening && !state.isError && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        {label(activeMode)} · {label('phase.' + phase)}
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => listeningAction.mutate(null)}
+                        >
+                            {label('stop_listening')}
+                        </Button>
+                    </div>
+                )}
                 <Tabs
                     className="min-h-0 flex-1"
                     value={mode}
@@ -303,24 +378,29 @@ export function VoiceTranscriptionPage() {
                                             type="button"
                                             size="sm"
                                             variant={
-                                                listening
+                                                canStop
                                                     ? 'secondary'
                                                     : 'default'
                                             }
-                                            disabled={controlsBusy}
+                                            disabled={
+                                                canStop
+                                                    ? listeningAction.isPending &&
+                                                      !starting
+                                                    : controlsBusy
+                                            }
                                             onClick={() =>
                                                 listeningAction.mutate(
-                                                    listening ? null : mode
+                                                    canStop ? null : mode
                                                 )
                                             }
                                         >
-                                            {listening ? (
+                                            {canStop ? (
                                                 <PauseIcon />
                                             ) : (
                                                 <MicIcon />
                                             )}
                                             {label(
-                                                listening
+                                                canStop
                                                     ? 'stop_listening'
                                                     : 'start_listening'
                                             )}
@@ -347,10 +427,28 @@ export function VoiceTranscriptionPage() {
                                         role="status"
                                         className="text-muted-foreground text-sm"
                                     >
-                                        {preview?.sent
-                                            ? label('chatbox_sent')
-                                            : label('send_on_phrase_end')}
+                                        {canStop && !state.isError && (
+                                            <>
+                                                <span>
+                                                    {label('phase.' + phase)}
+                                                </span>{' '}
+                                                ·{' '}
+                                            </>
+                                        )}
+                                        <span>
+                                            {preview?.sent
+                                                ? label('chatbox_sent')
+                                                : label('send_on_phrase_end')}
+                                        </span>
                                     </p>
+                                    {shortened && (
+                                        <div className="text-sm">
+                                            <p>{label('truncated')}</p>
+                                            <p className="break-words whitespace-pre-wrap">
+                                                {preview.sendText}
+                                            </p>
+                                        </div>
+                                    )}
                                     <p className="text-muted-foreground text-xs">
                                         {label('kikitan_notice')}
                                         {translating && (
@@ -370,27 +468,16 @@ export function VoiceTranscriptionPage() {
                                     </p>
                                 </>
                             )}
-                            {!snapshot?.supported &&
-                                (state.isError ? (
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="self-start"
-                                        onClick={() => void state.refetch()}
-                                    >
-                                        {t('common.action.retry')}
-                                    </Button>
-                                ) : (
-                                    <p
-                                        role="status"
-                                        className="text-muted-foreground text-sm"
-                                    >
-                                        {snapshot
-                                            ? t(scope + '.issue.unsupported')
-                                            : label('loading')}
-                                    </p>
-                                ))}
+                            {!snapshot?.supported && !state.isError && (
+                                <p
+                                    role="status"
+                                    className="text-muted-foreground text-sm"
+                                >
+                                    {snapshot
+                                        ? t(scope + '.issue.unsupported')
+                                        : label('loading')}
+                                </p>
+                            )}
                             {issue && (
                                 <p
                                     role="alert"

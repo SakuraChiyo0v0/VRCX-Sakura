@@ -327,7 +327,7 @@ function EntityMemoTextarea({
                             disabled={saving}
                             onClick={() => void saveDraft(normalizedValue)}
                         >
-                            {t(`${syncLabels}.keep_editing`)}
+                            {t(`${syncLabels}.overwrite`)}
                         </Button>
                         <Button
                             type="button"

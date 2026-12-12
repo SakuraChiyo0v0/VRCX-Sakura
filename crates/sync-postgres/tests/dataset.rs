@@ -263,10 +263,22 @@ async fn assert_event_observations(store: &DatasetStore, pool: &PgPool, workspac
     raw["time"] = 8_000.into();
     let updated = raw.to_string();
     original.row.row = Some(updated.clone());
+    let refreshed = store
+        .push(workspace, std::slice::from_ref(&original))
+        .await
+        .unwrap();
+    let [DatasetPushResult::Coalesced(improved)] = refreshed.as_slice() else {
+        panic!("expected a duration update")
+    };
+    assert_eq!(improved.row.key, canonical.row.key);
+    assert_eq!(improved.revision, canonical.revision + 1);
     assert_eq!(
-        store.push(workspace, &[original]).await.unwrap(),
-        [DatasetPushResult::Coalesced(canonical.clone())]
+        serde_json::from_str::<serde_json::Value>(improved.row.row.as_deref().unwrap()).unwrap()
+            ["time"],
+        8000
     );
+    assert_eq!(store.push(workspace, &[original]).await.unwrap(), refreshed);
+    let canonical = improved;
     let source_rows: Vec<String> = sqlx::query_scalar(
         "SELECT source_row FROM vrcx_sakura_dataset.event_observations
          WHERE source_id = $1 AND source_row = $2",

@@ -183,6 +183,7 @@ pub fn add_screenshot_metadata(
         return String::new();
     }
 
+    let incoming = serde_json::from_str::<super::ScreenshotMetadata>(metadata_string).ok();
     let mut current_path = original_path;
     let mut renamed = false;
 
@@ -193,6 +194,14 @@ pub fn add_screenshot_metadata(
             continue;
         }
 
+        if incoming.as_ref().is_some_and(|metadata| {
+            vrcx_0_media::screenshot_metadata::native_author_conflicts(
+                &current_path_string,
+                &metadata.author.id,
+            )
+        }) {
+            return current_path_string;
+        }
         if has_vrcx_metadata(&current_path_string) {
             if vrcx_0_media::screenshot_metadata::fill_vrcx_screenshot_avatar(
                 &current_path_string,

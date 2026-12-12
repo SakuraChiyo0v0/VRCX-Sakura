@@ -1034,6 +1034,12 @@ fn ipc_commands_that_take_paths_declare_where_the_path_is_checked() {
             "ensure_host_read_allowed",
         ),
         (
+            "app__ensure_screenshot_detail_preview",
+            SCREENSHOTS,
+            "app__ensure_screenshot_detail_preview",
+            "ensure_screenshot_read_allowed",
+        ),
+        (
             "app__ensure_screenshot_thumbnail",
             SCREENSHOTS,
             "app__ensure_screenshot_thumbnail",

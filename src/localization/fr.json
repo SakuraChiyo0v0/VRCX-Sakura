@@ -28,16 +28,23 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "Connexion en cours. Attendez avant de parler…",
             "idle": "Listening stopped",
-            "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "listening": "Écoute en cours. Vous pouvez parler.",
+            "translating": "Traduction en cours…",
+            "reconnecting": "Reconnexion en cours. Des mots peuvent être perdus…"
         },
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "result_changed": "La salle ou le compte a changé. Les phrases en attente ont été supprimées.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "Hors ligne. Reconnectez-vous et relancez l’écoute.",
+        "status_unknown": "État du micro inconnu.",
+        "force_stop": "Arrêter le micro maintenant",
+        "send_on_phrase_end": "Chaque phrase est envoyée automatiquement par OSC.",
+        "chatbox_sent": "Envoi local par OSC. VRChat ne confirme pas la réception.",
+        "truncated": "Limite de 144 caractères ou 9 lignes atteinte. Texte destiné au Chatbox ci-dessous.",
+        "translation_notice": "Le texte reconnu est envoyé à {provider}. Changer de service efface les phrases en attente."
     },
     "empty_state": {
         "dashboard_title": "Configurer le tableau de bord",
@@ -151,12 +158,12 @@
         },
         "actions": {
             "clear_all": "Tout effacer",
-            "clear_kind": "Effacer le filtre",
+            "clear_kind": "Effacer les résultats filtrés",
             "remove": "Retirer de l’historique"
         },
         "confirmation": {
             "title": "Effacer l’historique ?",
-            "description": "L’historique actuellement filtré sera supprimé de cet appareil."
+            "description": "Effacer les résultats filtrés sur cet appareil, même ceux qui ne sont pas encore chargés. Les autres appareils et le cloud conservent leurs copies."
         },
         "clear_failed": "Impossible d’effacer l’historique.",
         "remove_failed": "Impossible de retirer cet élément de l’historique."
@@ -479,6 +486,11 @@
         "first_byte": "Temps jusqu’au premier octet",
         "downloaded": "Téléchargé",
         "verdict_title": "Évaluation",
+        "resource_excellent": "Très rapide",
+        "resource_good": "Rapide",
+        "resource_fair": "Moyenne",
+        "resource_poor": "Lente",
+        "resource_bad": "Très lente",
         "verdict_excellent": "Très rapide. Les grands mondes et avatars se chargent rapidement.",
         "verdict_good": "Bonne. La plupart des mondes et avatars se chargent en un temps acceptable.",
         "verdict_fair": "Moyenne. Les petits avatars ne posent pas de problème, mais les grands mondes prennent du temps.",
@@ -488,7 +500,9 @@
         "overall_title": "Évaluation globale",
         "overall_pending": "L’évaluation globale apparaît lorsqu’un test est terminé.",
         "error": "Le test de vitesse a échoué : {message}",
-        "note": "Seul le téléchargement est mesuré, jamais l’envoi. Chaque test télécharge au maximum {size} d’une ressource réelle pendant au maximum {seconds} secondes. Le résultat reflète la connexion actuelle de ce PC aux serveurs de ressources de VRChat. La vitesse en jeu dépend aussi des accélérateurs, des nœuds et de l’état du réseau à ce moment-là."
+        "note": "Téléchargement uniquement. Jusqu’à 3 fichiers par test. Chaque essai attend le premier octet pendant 15 s maximum, puis mesure jusqu’à {seconds} s ou {size}.",
+        "stopping": "Arrêt en cours…",
+        "overall_incomplete": "Les deux tests doivent être valides pour obtenir une évaluation globale."
     },
     "offline_record": {
         "header": "Self-hosted Recorder (experimental)",
@@ -2611,6 +2625,9 @@
                     "too_many_favorites_event": "La suppression automatique n'a pas pu redescendre sous la limite configurée car les imprimés favoris remplissent la liste. {remaining} imprimé(s) restant(s)."
                 }
             },
+            "screenshot_share": {
+                "metadata_hint": "Le fichier peut contenir des informations sur le monde, l’instance et les joueurs, ainsi que l’ID de votre avatar."
+            },
             "gallery_selection": {
                 "count": "{count} sélectionné(s)",
                 "select_all": "Tout sélectionner",
@@ -2829,7 +2846,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "Dernière note locale",
+                    "deleted": "Note supprimée",
+                    "keep_editing": "Continuer à modifier le brouillon",
+                    "use_latest": "Utiliser la dernière note",
+                    "operation_failed": "Impossible de charger la dernière note. Réessayez.",
+                    "stale_editor": "La note a été modifiée ailleurs. Choisissez la version à conserver.",
+                    "overwrite": "Remplacer par mon brouillon"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "Envois de cet appareil",
+                        "description": "Désactiver une option exclut ces données des futurs envois et sauvegardes en ligne. Les copies existantes sont conservées et les mises à jour restent reçues.",
+                        "assistant": "Conversations et messages complets de l’assistant",
+                        "memos": "Notes sur les utilisateurs, mondes et avatars",
+                        "disable": "Arrêter les envois",
+                        "shared": "Partagé ou sans compte",
+                        "sessions": "Conversations",
+                        "messages": "Messages",
+                        "browsing": "Historique de navigation",
+                        "logs": "Journaux de jeu",
+                        "other": "Autres",
+                        "scope": "Inclut les activités des amis et l’historique de tous les comptes de la base locale. Les textes sélectionnés sont envoyés en entier. Les chiffres barrés sont exclus.",
+                        "switching": "Les modifications en attente et les conflits de l’ancien espace restent sur cet appareil. Reconnectez-le pour continuer.",
+                        "backup": "La sauvegarde en ligne inclut aussi les statistiques d’activité et les données en cache des mondes, avatars et fichiers, dont les auteurs, noms, descriptions et liens d’images. Les identifiants et fichiers image sont exclus.",
+                        "stopped": "Activez les envois de cette catégorie pour conserver la version locale."
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -3366,6 +3409,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura n’envoie aucune statistique, même lors de l’installation, du démarrage ou des mises à jour.",
                         "header": "Données d’utilisation",
                         "share": "Partager des données d’utilisation anonymes",
                         "description": "Partager uniquement les informations anonymes nécessaires pour améliorer VRCX-0."
@@ -3438,7 +3482,7 @@
                     },
                     "screenshot_helper": {
                         "header": "Aide pour les captures d'écran",
-                        "description": "Stocke l'ID du monde, le nom du monde et les utilisateurs dans l'instance, dans les métadonnées du fichier de toutes les photos que vous prenez dans le jeu.",
+                        "description": "Enregistre dans le PNG original les informations sur le monde, l’instance et les joueurs, ainsi que l’ID de votre avatar si disponible. Partager l’original peut révéler ces données. Si vous désactivez cette option, seules les données existantes sont indexées localement sans modifier le fichier.",
                         "description_tooltip": "Malheureusement, Windows ne permet pas de visualiser les metadonnées des images PNG (peu de choses le font) en mode natif, mais vous pouvez les visualiser à l'aide d'un outil en ligne de commande comme exiftool, d'un inspecteur de metadonnées d'images ou d'un éditeur hexadécimal.",
                         "enable": "Activé",
                         "modify_filename": "Modifier le nom du fichier",
@@ -4317,7 +4361,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "Contrôle l’envoi et la sauvegarde en ligne des champs supplémentaires de cet appareil. Les filtres du profil ne changent que l’affichage.",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -5793,6 +5837,7 @@
             "delete_file_confirm_title": "Supprimer cette capture d'écran ?",
             "delete_file_confirm_title_bulk": "Supprimer {count} capture(s) d'écran ?",
             "delete_file_confirm_description": "Le fichier sera déplacé dans la corbeille.",
+            "original_metadata_warning": "Les originaux peuvent contenir des informations sur le monde, l’instance et les joueurs, ainsi que l’ID de votre avatar. Les destinataires peuvent les lire. Pour les garder confidentielles, supprimez d’abord les métadonnées d’une copie.",
             "upload": "Mettre en ligne dans la galerie",
             "search_placeholder": "Rechercher",
             "search_type_placeholder": "Type de recherche",

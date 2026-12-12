@@ -289,6 +289,7 @@ export function BrowseHistoryPage() {
         if (!ownerUserId || !items.length) {
             return;
         }
+        const version = requestVersionRef.current;
         const result = await confirm({
             title: t('browse_history.confirmation.title'),
             description: t('browse_history.confirmation.description'),
@@ -296,20 +297,45 @@ export function BrowseHistoryPage() {
             cancelText: t('common.actions.cancel'),
             destructive: true
         });
-        if (!result.ok) {
+        if (
+            !result.ok ||
+            version !== requestVersionRef.current ||
+            useRuntimeStore.getState().auth.currentUserId !== ownerUserId
+        ) {
             return;
         }
         try {
-            await commands.appBrowseHistoryClear(ownerUserId, entityKind);
-            setItems([]);
-            setCursor(null);
+            await commands.appBrowseHistoryClear({
+                ownerUserId,
+                entityKind,
+                search: deferredSearch,
+                dateFrom,
+                dateTo,
+                cursor: null,
+                limit: 0
+            });
+            if (version === requestVersionRef.current) {
+                requestVersionRef.current++;
+                setItems([]);
+                setCursor(null);
+                setReloadNonce((value) => value + 1);
+            }
         } catch {
             toast.add({
                 type: 'error',
                 title: t('browse_history.clear_failed')
             });
         }
-    }, [confirm, entityKind, items.length, ownerUserId, t]);
+    }, [
+        confirm,
+        dateFrom,
+        dateTo,
+        deferredSearch,
+        entityKind,
+        items.length,
+        ownerUserId,
+        t
+    ]);
 
     const todayKey = browseHistoryDayKey(todayDate.toISOString());
     const yesterdayKey = useMemo(() => {
@@ -394,12 +420,17 @@ export function BrowseHistoryPage() {
                                 <DropdownMenuGroup>
                                     <DropdownMenuItem
                                         variant="destructive"
-                                        disabled={!items.length}
+                                        disabled={
+                                            !items.length ||
+                                            loading ||
+                                            refreshing ||
+                                            search.trim() !== deferredSearch
+                                        }
                                         onClick={() => void clearHistory()}
                                     >
                                         <Trash2Icon data-icon="inline-start" />
                                         {t(
-                                            filter === 'all'
+                                            filter === 'all' && !isFiltered
                                                 ? 'browse_history.actions.clear_all'
                                                 : 'browse_history.actions.clear_kind'
                                         )}

@@ -25,6 +25,7 @@ type Preview = {
     key: string;
     source: string;
     image?: Blob;
+    directUrl?: string;
     status: 'image' | 'direct' | 'missing';
 };
 
@@ -98,7 +99,10 @@ export function useUgcThumbnailSource(
         const identity = { key: request.key, source: request.source.url };
         const unsubscribe = subscribeToUgcThumbnailInvalidation(
             request.key,
-            () => {
+            (source) => {
+                if (source && source !== identity.source) {
+                    return;
+                }
                 invalidated = true;
                 setPreview({ ...identity, status: 'missing' });
             }
@@ -127,7 +131,14 @@ export function useUgcThumbnailSource(
                 setPreview(
                     result.kind === 'image'
                         ? { ...identity, image: result.image, status: 'image' }
-                        : { ...identity, status: result.kind }
+                        : {
+                              ...identity,
+                              status: result.kind,
+                              directUrl:
+                                  result.kind === 'direct'
+                                      ? result.url
+                                      : undefined
+                          }
                 );
             }
         };
@@ -159,14 +170,15 @@ export function useUgcThumbnailSource(
         activePreview?.status === 'direct' &&
         activePreview.source === request?.source.url;
     return {
-        src:
-            !request || direct
-                ? rawSrc
-                : image &&
-                    objectUrl?.key === request.key &&
-                    objectUrl.image === image
-                  ? objectUrl.url
-                  : '',
+        src: !request
+            ? rawSrc
+            : direct
+              ? (activePreview.directUrl ?? rawSrc)
+              : image &&
+                  objectUrl?.key === request.key &&
+                  objectUrl.image === image
+                ? objectUrl.url
+                : '',
         managed: Boolean(request && !direct),
         missing:
             activePreview?.status === 'missing' &&

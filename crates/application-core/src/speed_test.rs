@@ -67,12 +67,14 @@ pub struct DownloadSpeedSample {
 #[derive(Debug, Default)]
 pub struct DownloadSpeedTracker {
     cancelled: AtomicBool,
+    cancel_signal: tokio::sync::Notify,
     samples: Mutex<Vec<DownloadSpeedSample>>,
 }
 
 impl DownloadSpeedTracker {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
+        self.cancel_signal.notify_one();
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -218,9 +220,23 @@ pub async fn run_download_speed_test(
     tracker: Arc<DownloadSpeedTracker>,
 ) -> Result<DownloadSpeedReport, Error> {
     let timeout = probe.max_duration + GRACE_PERIOD;
-    let transfer = tokio::time::timeout(timeout, port.measure(probe, Arc::clone(&tracker)))
-        .await
-        .map_err(|_| Error::Custom("Speed test timed out.".into()))??;
+    // Drop the entire HTTP future, including any pending connect, redirect or body read.
+    let transfer = tokio::select! {
+        biased;
+        _ = tracker.cancel_signal.notified() => {
+            return Ok(DownloadSpeedReport {
+                bytes: tracker.progress().bytes,
+                time_to_first_byte: Duration::ZERO,
+                elapsed: Duration::ZERO,
+                average_bps: 0.0,
+                peak_bps: 0.0,
+                end: DownloadSpeedEnd::Cancelled,
+            });
+        }
+        result = tokio::time::timeout(timeout, port.measure(probe, Arc::clone(&tracker))) => {
+            result.map_err(|_| Error::Custom("Speed test timed out.".into()))??
+        }
+    };
     if !(200..300).contains(&transfer.status) && transfer.end != DownloadSpeedEnd::Cancelled {
         return Err(Error::VrchatApi {
             status_code: transfer.status.into(),
@@ -300,6 +316,45 @@ mod tests {
         assert_eq!(report.average_bps, 2500.0);
         assert_eq!(report.peak_bps, 2500.0);
         assert_eq!(report.end, DownloadSpeedEnd::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_connection_and_mid_stream_waits() {
+        struct StalledPort(bool);
+        #[async_trait]
+        impl DownloadSpeedPort for StalledPort {
+            async fn measure(
+                &self,
+                _probe: DownloadSpeedProbe,
+                tracker: Arc<DownloadSpeedTracker>,
+            ) -> Result<DownloadSpeedTransfer, crate::Error> {
+                if self.0 {
+                    tracker.record(Duration::from_millis(300), 512, true);
+                }
+                std::future::pending().await
+            }
+        }
+        for after_first_byte in [false, true] {
+            let tracker = Arc::new(DownloadSpeedTracker::default());
+            let port = StalledPort(after_first_byte);
+            let request = run_download_speed_test(
+                &port,
+                DownloadSpeedProbe::new("https://files.vrchat.cloud/probe"),
+                tracker.clone(),
+            );
+            tokio::pin!(request);
+            tokio::select! {
+                biased;
+                _ = &mut request => panic!("stalled transfer should still be pending"),
+                _ = tokio::task::yield_now() => tracker.cancel(),
+            }
+            let report = tokio::time::timeout(Duration::from_millis(100), request)
+                .await
+                .expect("cancel did not wake a blocked request")
+                .unwrap();
+            assert_eq!(report.end, DownloadSpeedEnd::Cancelled);
+            assert_eq!(report.bytes, if after_first_byte { 512 } else { 0 });
+        }
     }
 
     #[tokio::test]

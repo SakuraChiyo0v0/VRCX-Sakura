@@ -36,6 +36,7 @@ import {
     datasetSyncBackupsKey,
     type RunDatasetSyncAction
 } from './dataset-sync/DatasetSyncDialogs';
+import { DatasetUploadOptions } from './dataset-sync/DatasetUploadOptions';
 
 const scope = 'view.settings.integrations.dataset_sync';
 const statusKey = ['dataset-sync', 'status'] as const;
@@ -280,17 +281,55 @@ export function DatasetSyncSettingsGroup() {
                     ) : null}
                 </div>
             </Field>
-            {connected ? <DatasetSyncDedup busy={busy} run={run} /> : null}
+            {status && <DatasetSyncDedup busy={busy || !connected} run={run} />}
+            {status && connected && (
+                <Field
+                    settingId="integrations.dataset-sync.uploads"
+                    label={t(`${scope}.uploads.title`)}
+                    description={t(`${scope}.uploads.description`)}
+                >
+                    <DatasetUploadOptions
+                        uploads={status.uploads}
+                        busy={busy}
+                        onChange={(uploads) =>
+                            run(
+                                () => datasetSyncService.setUploads(uploads),
+                                setStatus
+                            )
+                        }
+                    />
+                </Field>
+            )}
             {connected ? (
                 <Field
                     settingId="integrations.dataset-sync.profile-history"
                     label={t(`${historyScope}.sync_title`)}
                     description={t(`${historyScope}.sync_description`)}
                 >
-                    {status?.profileHistoryUploadEnabled ? (
-                        <Badge variant="secondary">
-                            {t(`${historyScope}.enabled`)}
-                        </Badge>
+                    {status?.uploads.profileHistory ? (
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                            <Badge variant="secondary">
+                                {t(`${historyScope}.enabled`)}
+                            </Badge>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                    run(
+                                        () =>
+                                            datasetSyncService.setUploads({
+                                                ...status.uploads,
+                                                profileHistory: false
+                                            }),
+                                        setStatus
+                                    )
+                                }
+                            >
+                                {t(`${scope}.uploads.disable`)}
+                            </Button>
+                        </div>
                     ) : (
                         <Button
                             type="button"
@@ -312,6 +351,8 @@ export function DatasetSyncSettingsGroup() {
                     controlClassName="lg:justify-start"
                 >
                     <DatasetSyncConflicts
+                        key={status?.target}
+                        count={conflicts}
                         busy={busy || !connected}
                         onStatus={setStatus}
                         run={run}
@@ -321,7 +362,12 @@ export function DatasetSyncSettingsGroup() {
             <Field
                 settingId="integrations.dataset-sync.backups"
                 label={t(`${scope}.backups`)}
-                description={t(`${scope}.backups_description`)}
+                description={
+                    <span className="flex flex-col gap-1">
+                        <span>{t(`${scope}.backups_description`)}</span>
+                        <span>{t(`${scope}.uploads.backup`)}</span>
+                    </span>
+                }
             >
                 <div className="flex flex-wrap justify-end gap-2">
                     <Button
@@ -425,9 +471,14 @@ export function DatasetSyncSettingsGroup() {
                             }
                             disabled={busy}
                             onClick={() => {
+                                if (!status) return;
                                 const action =
                                     dialog === 'profile-history'
-                                        ? datasetSyncService.enableProfileHistory
+                                        ? () =>
+                                              datasetSyncService.setUploads({
+                                                  ...status.uploads,
+                                                  profileHistory: true
+                                              })
                                         : datasetSyncService.disconnect;
                                 run(action, (next) => {
                                     setStatus(next);

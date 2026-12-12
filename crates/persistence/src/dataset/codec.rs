@@ -78,6 +78,14 @@ impl CanonicalRow {
         Ok(row)
     }
 
+    pub(super) fn owner_prefix(&self) -> Result<Option<String>> {
+        match self.get("owner_id")? {
+            Cell::Null => Ok(None),
+            Cell::Text(user) => crate::realtime::normalize_user_table_prefix(user).map(Some),
+            _ => Err(invalid("同步记录的账号格式无效。")),
+        }
+    }
+
     fn get(&self, column: &str) -> Result<&Cell> {
         self.0
             .get(column)

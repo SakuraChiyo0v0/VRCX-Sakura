@@ -118,6 +118,8 @@ fn thumbnail_validation_rejects_byte_pixel_and_decode_limits() {
 
     let corrupt = dir.path.join("corrupt.png");
     std::fs::write(&corrupt, b"not an image").unwrap();
+    assert!(encode_screenshot_detail_preview_webp(&corrupt).is_err());
+    assert!(validate_source_dimensions((10_001, 10_000)).is_err());
     assert!(validate_screenshot_thumbnail_source(
         &corrupt,
         std::fs::metadata(&corrupt).unwrap().len() as i64
@@ -199,6 +201,34 @@ fn preview_fits_inside_the_box_and_keeps_the_aspect_ratio() {
     let preview = image::load_from_memory_with_format(&bytes, ImageFormat::WebP).unwrap();
 
     assert_eq!(preview.dimensions(), (1280, 720));
-    assert_eq!(preview_size(1000, 2000), (480, 960));
-    assert_eq!(preview_size(800, 600), (800, 600));
+    assert_eq!(preview_size(1000, 2000, RECAP_PREVIEW), (480, 960));
+    assert_eq!(preview_size(800, 600, RECAP_PREVIEW), (800, 600));
+}
+
+#[test]
+fn detail_preview_fits_large_photos_without_cropping_or_upscaling() {
+    assert_eq!(preview_size(7680, 4320, DETAIL_PREVIEW), (2048, 1152));
+    assert_eq!(preview_size(4320, 7680, DETAIL_PREVIEW), (1152, 2048));
+    assert_eq!(preview_size(800, 600, DETAIL_PREVIEW), (800, 600));
+    let dir = TestDir::new("detail-preview");
+    let source = dir.path.join("portrait.png");
+    write_png(&source, 720, 2880);
+    let bytes = encode_screenshot_detail_preview_webp(&source).unwrap();
+    let preview = image::load_from_memory_with_format(&bytes, ImageFormat::WebP).unwrap();
+    assert_eq!(preview.dimensions(), (512, 2048));
+}
+
+#[test]
+fn detail_preview_key_is_versioned_independently_of_the_grid_and_recap() {
+    let key = screenshot_detail_preview_cache_key("p.png", 42, 5);
+    assert_ne!(key, screenshot_thumbnail_cache_key("p.png", 42, 5));
+    assert_ne!(key, screenshot_preview_cache_key("p.png", 42, 5));
+    assert_ne!(key, screenshot_detail_preview_cache_key("q.png", 42, 5));
+    assert_ne!(key, screenshot_detail_preview_cache_key("p.png", 43, 5));
+    assert_ne!(key, screenshot_detail_preview_cache_key("p.png", 42, 6));
+    let low_quality = PreviewSpec {
+        quality: 80.0,
+        ..DETAIL_PREVIEW
+    };
+    assert_ne!(key, preview_cache_key("p.png", 42, 5, low_quality));
 }

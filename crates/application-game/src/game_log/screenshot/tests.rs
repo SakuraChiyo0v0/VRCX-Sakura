@@ -49,6 +49,7 @@ fn write_visited_location(store: &TestGameStateStore, join_leave: Vec<GameLogJoi
 
 fn context_at(store: &TestGameStateStore, created_at: &str) -> Option<ScreenshotContext> {
     let input = ScreenshotInput {
+        game_user_id: Some("usr_self".into()),
         created_at: created_at.to_string(),
         path: "screenshot.png".to_string(),
         snapshot: RuntimeSnapshot::default(),
@@ -60,6 +61,7 @@ fn context_at(store: &TestGameStateStore, created_at: &str) -> Option<Screenshot
 fn snapshot_location_short_circuits_the_database_lookup() {
     let store = test_store("screenshot-snapshot-shortcircuit");
     let input = ScreenshotInput {
+        game_user_id: Some("usr_self".into()),
         created_at: SHOT_AT.to_string(),
         path: "screenshot.png".to_string(),
         snapshot: RuntimeSnapshot {
@@ -243,6 +245,7 @@ struct WinePathHostActions {
     metadata: std::sync::Mutex<Vec<serde_json::Value>>,
     indexed_paths: std::sync::Mutex<Vec<String>>,
     clipboard_paths: std::sync::Mutex<Vec<String>>,
+    operations: std::sync::Mutex<Vec<&'static str>>,
 }
 
 impl GameLogHostActions for WinePathHostActions {
@@ -251,6 +254,7 @@ impl GameLogHostActions for WinePathHostActions {
     }
 
     fn copy_image_to_clipboard(&self, path: &str) -> Result<()> {
+        self.operations.lock().unwrap().push("copy");
         self.clipboard_paths.lock().unwrap().push(path.to_string());
         Ok(())
     }
@@ -275,6 +279,7 @@ impl GameLogHostActions for WinePathHostActions {
     }
 
     fn index_new_screenshot(&self, path: &str) -> Result<()> {
+        self.operations.lock().unwrap().push("index");
         self.indexed_paths.lock().unwrap().push(path.to_string());
         Ok(())
     }
@@ -321,6 +326,7 @@ fn screenshot_side_effects_use_the_host_path_of_a_logged_wine_path() {
         display_name: "Self".to_string(),
     };
     let input = ScreenshotInput {
+        game_user_id: Some("usr_self".into()),
         created_at: SHOT_AT.to_string(),
         path: format!("{WINE_SCREENSHOT_PATH}\r\n"),
         snapshot: RuntimeSnapshot {
@@ -355,6 +361,7 @@ fn screenshot_side_effects_use_the_host_path_of_a_logged_wine_path() {
         [HOST_SCREENSHOT_PATH]
     );
     assert_eq!(*processed.0.lock().unwrap(), [HOST_SCREENSHOT_PATH]);
+    assert_eq!(*host_actions.operations.lock().unwrap(), ["copy", "index"]);
     assert_eq!(
         host_actions.metadata.lock().unwrap()[0]["author"]["avatarId"],
         "avtr_12345678-1234-1234-1234-1234567890ab"
@@ -371,6 +378,7 @@ async fn screenshot_model_belongs_to_the_author_and_is_only_written_for_live_cap
         display_name: "Self".into(),
     };
     let input = ScreenshotInput {
+        game_user_id: Some("usr_self".into()),
         created_at: SHOT_AT.into(),
         path: WINE_SCREENSHOT_PATH.into(),
         snapshot: RuntimeSnapshot {
@@ -413,6 +421,62 @@ async fn screenshot_model_belongs_to_the_author_and_is_only_written_for_live_cap
     assert!(metadata[1]["author"].get("avatarId").is_none());
     assert!(metadata[1]["players"][0].get("avatarId").is_none());
     assert_eq!(*host.indexed_paths.lock().unwrap(), [HOST_SCREENSHOT_PATH]);
+}
+
+#[tokio::test]
+async fn an_unverified_account_or_disabled_helper_only_indexes_and_copies_the_original() {
+    let store = test_store("screenshot-account");
+    store
+        .config
+        .set_bool("screenshotHelperCopyToClipboard", true)
+        .unwrap();
+    store
+        .config
+        .set_bool("screenshotHelperModifyFilename", true)
+        .unwrap();
+    let sink = GameLogSideEffectSink::new(crate::RuntimeEventBus::new(), None);
+    let author = RuntimeAuthIdentity {
+        user_id: "usr_self".into(),
+        display_name: "Self".into(),
+    };
+    for (account, enabled) in [
+        (None, true),
+        (Some("usr_other"), true),
+        (Some("usr_self"), false),
+    ] {
+        store.config.set_bool("screenshotHelper", enabled).unwrap();
+        let host = std::sync::Arc::new(WinePathHostActions::default());
+        let input = ScreenshotInput {
+            game_user_id: account.map(str::to_owned),
+            created_at: SHOT_AT.into(),
+            path: WINE_SCREENSHOT_PATH.into(),
+            snapshot: RuntimeSnapshot {
+                location: LOCATION.into(),
+                ..Default::default()
+            },
+        };
+        handle_screenshot(
+            &store,
+            &store.config,
+            host.clone(),
+            &sink,
+            &author,
+            input,
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(host.metadata_paths.lock().unwrap().is_empty());
+        assert_eq!(*host.operations.lock().unwrap(), ["copy", "index"]);
+        assert_eq!(*host.indexed_paths.lock().unwrap(), [HOST_SCREENSHOT_PATH]);
+    }
+}
+
+#[test]
+fn avatar_grace_is_measured_from_capture_and_never_waits_on_old_logs() {
+    assert_eq!(avatar_settle_delay(Some(1000), 2000).as_millis(), 2000);
+    assert_eq!(avatar_settle_delay(Some(1000), 5000).as_millis(), 0);
+    assert_eq!(avatar_settle_delay(None, 5000).as_millis(), 0);
 }
 
 #[test]

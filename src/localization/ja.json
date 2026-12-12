@@ -28,16 +28,23 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "接続中です。発話はお待ちください…",
             "idle": "Listening stopped",
-            "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "listening": "認識中です。お話しください。",
+            "translating": "翻訳中…",
+            "reconnecting": "再接続中です。音声が途切れる場合があります…"
         },
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "result_changed": "ルームまたはログイン状態が変わったため、未送信の文を破棄しました。",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "オフラインです。接続後に再度開始してください。",
+        "status_unknown": "マイクの状態を確認できません。",
+        "force_stop": "マイクを今すぐ停止",
+        "send_on_phrase_end": "文ごとに OSC で自動送信します。",
+        "chatbox_sent": "この端末から OSC で送信しました。VRChat の受信は確認できません。",
+        "truncated": "144 文字または 9 行の上限に達しました。送信内容は以下のとおりです。",
+        "translation_notice": "認識した原文を {provider} に送信します。翻訳サービスを変更すると未送信の文は破棄されます。"
     },
     "empty_state": {
         "dashboard_title": "自分用のダッシュボードを作りましょう",
@@ -153,7 +160,7 @@
         },
         "confirmation": {
             "title": "閲覧履歴を削除しますか？",
-            "description": "現在絞り込まれている履歴をこのデバイスから削除します。"
+            "description": "未読み込みの結果を含め、この端末で条件に一致する閲覧履歴をすべて削除します。他の端末とクラウドの履歴は残ります。"
         },
         "clear_failed": "閲覧履歴を削除できませんでした。",
         "remove_failed": "履歴から項目を削除できませんでした。"
@@ -613,6 +620,11 @@
         "first_byte": "初回バイトまでの時間",
         "downloaded": "ダウンロード量",
         "verdict_title": "評価",
+        "resource_excellent": "非常に速い",
+        "resource_good": "速い",
+        "resource_fair": "普通",
+        "resource_poor": "遅い",
+        "resource_bad": "非常に遅い",
         "verdict_excellent": "とても速く、大きいワールドやアバターもすばやく読み込めます。",
         "verdict_good": "良好で、ほとんどのワールドやアバターを許容できる時間で読み込めます。",
         "verdict_fair": "普通です。小さいアバターは問題ありませんが、大きいワールドは時間がかかります。",
@@ -622,7 +634,9 @@
         "overall_title": "総合評価",
         "overall_pending": "測定が完了すると総合評価が表示されます。",
         "error": "測定に失敗しました：{message}",
-        "note": "ダウンロードのみを測定し、アップロードは行いません。各項目は実際のリソースを最大 {size}、最長 {seconds} 秒ダウンロードします。結果はこの PC から VRChat のリソースサーバーへの現在の速度を示します。ゲーム内の実際の速度は、アクセラレーターやノード、その時のネットワーク状況にも影響されます。"
+        "note": "ダウンロードのみ。各項目は最大 3 ファイルを試行します。1 回あたり最初のデータを最大 15 秒待ち、その後は最大 {seconds} 秒または {size} まで測定します。",
+        "stopping": "停止中…",
+        "overall_incomplete": "総合評価にはワールドとアバターの両方の有効な結果が必要です。"
     },
     "offline_record": {
         "header": "セルフホストレコーダー（試験的）",
@@ -2844,7 +2858,7 @@
                 "print_hint": "白いフレームと撮影情報を付けます。",
                 "spoiler": "ネタバレとして送信",
                 "metadata": "スクリーンショットのメタデータを含める",
-                "metadata_hint": "VRCX がファイルに書き込んだワールドやプレイヤーの情報を残します。",
+                "metadata_hint": "送信するファイルにはワールド、インスタンス、プレイヤーの情報や自分のアバター ID が含まれる場合があります。",
                 "embed": {
                     "player_count": "人数",
                     "people": "一緒にいた人",
@@ -3334,7 +3348,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "最新のローカルメモ",
+                    "deleted": "メモは削除されました",
+                    "keep_editing": "下書きの編集を続ける",
+                    "use_latest": "最新のメモを使う",
+                    "operation_failed": "最新のメモを読み込めません。再試行してください。",
+                    "stale_editor": "別の場所でメモが変更されました。残す内容を選んでください。",
+                    "overwrite": "下書きで上書きする"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "この端末からのアップロード",
+                        "description": "オフにした項目は以降の送信とクラウドバックアップから除外されます。既存のクラウドデータは残り、他の端末の更新は引き続き受信します。",
+                        "assistant": "アシスタントの会話とメッセージ本文",
+                        "memos": "ユーザー、ワールド、アバターのメモ",
+                        "disable": "送信を停止",
+                        "shared": "共通または未割り当て",
+                        "sessions": "会話",
+                        "messages": "メッセージ本文",
+                        "browsing": "閲覧履歴",
+                        "logs": "ゲームログ",
+                        "other": "その他",
+                        "scope": "このデータベース内の全アカウントのフレンドの動向や閲覧履歴が対象です。選択項目は全文を送信します。取り消し線の件数は含みません。",
+                        "switching": "以前のスペースの送信待ちの変更と競合はこの端末に残ります。再接続すると処理を続行できます。",
+                        "backup": "通常の同期に加え、クラウドバックアップには活動統計とワールド、アバター、ファイルのキャッシュ情報（作者、名前、説明、画像リンクなど）も含まれます。認証情報と画像ファイルは除外されます。",
+                        "stopped": "この項目の送信は停止中です。ローカル版を残すには有効にしてください。"
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -3896,6 +3936,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura はインストール、起動、更新を含む利用統計を送信しません。",
                         "header": "使用状況データ",
                         "share": "匿名の使用状況データを共有",
                         "description": "VRCX-0 の改善に必要な匿名情報のみを共有します。"
@@ -3968,7 +4009,7 @@
                     },
                     "screenshot_helper": {
                         "header": "スクリーンショット ヘルパー",
-                        "description": "VRChat 内で撮影した写真のメタデータにワールドとインスタンスの情報を保存します。",
+                        "description": "元の PNG にワールド、インスタンス、プレイヤーの情報を保存します。確認できた場合は自分のアバター ID も保存します。原本を共有するとこれらの情報が伝わる可能性があります。オフにするとファイルを変更せず、既存の情報をローカルで索引化します。",
                         "description_tooltip": "残念ながら、Windows は PNG メタデータの表示をサポートしていません。表示するには ExifTool や、PNG インスペクター等を使用してください。",
                         "enable": "メタデータを追加する",
                         "modify_filename": "ファイル名を変更",
@@ -4861,7 +4902,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "この端末から追加のプロフィール履歴をアップロードし、クラウドにバックアップします。プロフィールの絞り込みは表示にのみ影響します。",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -6459,6 +6500,7 @@
             "delete_file_confirm_title": "このスクリーンショットを削除しますか？",
             "delete_file_confirm_title_bulk": "{count} 件のスクリーンショットを削除しますか？",
             "delete_file_confirm_description": "ファイルはごみ箱に移動されます。",
+            "original_metadata_warning": "元の画像にはワールド、インスタンス、プレイヤーの情報や自分のアバター ID が含まれる場合があります。受信者も読み取れるため、共有したくない場合は先にコピーからメタデータを削除してください。",
             "upload": "ギャラリーにアップロード",
             "search_placeholder": "人物、ワールド、ファイル名",
             "no_results": "結果が見つかりません",

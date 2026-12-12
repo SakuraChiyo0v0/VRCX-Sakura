@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const transform = vi.hoisted(() => ({
@@ -25,9 +25,12 @@ vi.mock('./useFullscreenImageTransform', () => ({
 }));
 
 import { FullscreenImageViewer } from './FullscreenImageViewer';
+import * as imageCache from './imageDecodeCache';
 
 afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
     Object.values(transform).forEach((spy) => spy.mockReset());
 });
 
@@ -142,4 +145,58 @@ describe('FullscreenImageViewer keyboard shortcuts', () => {
 
         expect(press({ key: 'ArrowRight' }).defaultPrevented).toBe(false);
     });
+});
+
+it('opens immediately, skips intermediate originals during rapid paging and cancels on close', async () => {
+    vi.useFakeTimers();
+    const decode = vi
+        .spyOn(imageCache, 'decodeImage')
+        .mockResolvedValueOnce(undefined)
+        .mockImplementation(() => new Promise(() => {}));
+    const viewer = (open: boolean, url: string) => (
+        <FullscreenImageViewer
+            open={open}
+            url={url}
+            placeholderUrl={url + '.preview'}
+            title="Photo"
+            navigation={{
+                canNavigatePrev: true,
+                canNavigateNext: true,
+                onNavigatePrev: vi.fn(),
+                onNavigateNext: vi.fn()
+            }}
+            onClose={vi.fn()}
+        />
+    );
+    const view = render(viewer(false, 'a.png'));
+    expect(decode).not.toHaveBeenCalled();
+    await act(async () => view.rerender(viewer(true, 'a.png')));
+    expect(screen.getByAltText('Photo').getAttribute('src')).toBe('a.png');
+
+    view.rerender(viewer(true, 'b.png'));
+    expect(screen.getByAltText('Photo').getAttribute('src')).toBe(
+        'b.png.preview'
+    );
+    act(() => {
+        vi.advanceTimersByTime(60);
+    });
+    view.rerender(viewer(true, 'c.png'));
+    expect(screen.getByAltText('Photo').getAttribute('src')).toBe(
+        'c.png.preview'
+    );
+    act(() => {
+        vi.advanceTimersByTime(60);
+    });
+    expect(decode.mock.calls).toEqual([['a.png']]);
+    act(() => {
+        vi.advanceTimersByTime(40);
+    });
+    expect(decode.mock.calls).toEqual([['a.png'], ['c.png']]);
+
+    view.rerender(viewer(true, 'd.png'));
+    view.rerender(viewer(false, 'd.png'));
+    act(() => {
+        vi.advanceTimersByTime(200);
+    });
+    expect(decode.mock.calls).toEqual([['a.png'], ['c.png']]);
 });

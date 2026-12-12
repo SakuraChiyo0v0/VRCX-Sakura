@@ -272,6 +272,21 @@ pub async fn app__get_screenshots_in_windows(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__ensure_screenshot_detail_preview(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<String, AppError> {
+    require_host_capability(HostCapability::ScreenshotCache)?;
+    ensure_screenshot_read_allowed(&state, &path)?;
+    let screenshots = state.runtime_host().screenshots().clone();
+    run_blocking("screenshot detail preview", move || {
+        screenshots.ensure_detail_preview(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__ensure_screenshot_thumbnail(
     state: State<'_, AppState>,
     path: String,

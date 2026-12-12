@@ -169,7 +169,7 @@ impl DatasetSyncRuntime {
         remote: &dyn DatasetBackend,
     ) -> Result<(i64, Vec<Candidate>, bool)> {
         self.check_profile(binding).await?;
-        let allow_profile_history = journal.profile_history_upload_enabled(&binding.workspace)?;
+        let allow_profile_history = journal.uploads(&binding.workspace)?.profile_history;
         let local = self.collect_rows().await?;
         let snapshot = remote.dedup_snapshot(&binding.workspace).await?;
         if snapshot.head < binding.cursor {
@@ -216,7 +216,7 @@ impl DatasetSyncRuntime {
                 &archive,
                 version,
                 now.to_rfc3339(),
-                true,
+                super::DatasetUploads::ALL,
             )?;
             std::fs::rename(archive, directory.join(name))?;
             Ok(())

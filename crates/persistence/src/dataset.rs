@@ -10,6 +10,9 @@ mod codec;
 mod policy;
 mod profile;
 mod schema;
+mod scope;
+
+pub use scope::{lookup_conflicts, DatasetAccountPreview, DatasetUploads};
 
 pub use policy::portable_config_key;
 pub use profile::{ensure_profile_id, profile_id, renew_profile_id, sanitize_backup_snapshot};
@@ -261,6 +264,7 @@ fn apply_rows(
                 .checked_add(1)
                 .ok_or_else(|| invalid("同步批次记录数溢出。"))?;
         }
+        invalidate_location_caches(connection, &changes)?;
         connection
             .execute_batch("RELEASE dataset_sync_apply")
             .map_err(Error::sqlite)?;
@@ -279,6 +283,60 @@ fn apply_rows(
         db.bump_config_generation();
     }
     Ok(outcome)
+}
+
+// Older visits and remote deletes fall outside incremental activity cursors.
+// Invalidate the affected account in the same transaction. Owner 0 is shared.
+fn invalidate_location_caches(
+    connection: &Connection,
+    changes: &[PlannedChange<'_>],
+) -> Result<()> {
+    let mut owners = BTreeSet::new();
+    let mut shared = false;
+    for change in changes {
+        if change.after.key.table != "gamelog_location" || change.before.row == change.after.row {
+            continue;
+        }
+        if let Some(row) = change.write.as_ref().or(change.deleted.as_ref()) {
+            if let Some(prefix) = row.owner_prefix()? {
+                owners.insert(prefix);
+            } else {
+                shared = true;
+                break;
+            }
+        }
+    }
+    if !shared && owners.is_empty() {
+        return Ok(());
+    }
+    for table in schema::installed_tables(connection)? {
+        if !matches!(classify(&table), TableClass::LocalOnly(_)) {
+            continue;
+        }
+        for suffix in [
+            "_activity_sync_state_v2",
+            "_activity_bucket_cache_v2",
+            "_activity_page_cache",
+        ] {
+            let Some(prefix) = table.strip_suffix(suffix) else {
+                continue;
+            };
+            if shared || owners.contains(prefix) {
+                let filter = if suffix == "_activity_sync_state_v2" {
+                    " WHERE is_self=1"
+                } else {
+                    ""
+                };
+                connection
+                    .execute(
+                        &format!("DELETE FROM {}{filter}", policy::quote(&table)?),
+                        [],
+                    )
+                    .map_err(Error::sqlite)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Preserve favorite parent existence in the change log, even when a device pulls one page at a time.

@@ -98,6 +98,11 @@ impl DesktopRuntimeHostState {
         &self,
         input: LoginSessionEnd,
     ) -> Result<Option<SavedAuthSnapshot>> {
+        // Manual logout can wait for an in-flight login. Stop recording immediately.
+        // Invalidation events must first pass the runtime's session-generation check.
+        if matches!(input, LoginSessionEnd::Logout) {
+            self.voice_chatbox.clear_account_session();
+        }
         self.runtime.end_login_session(input).await
     }
 

@@ -28,16 +28,23 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "연결 중입니다. 잠시 후 말씀하세요…",
             "idle": "Listening stopped",
-            "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "listening": "듣고 있습니다. 말씀하세요.",
+            "translating": "번역 중…",
+            "reconnecting": "다시 연결하는 동안 음성이 누락될 수 있습니다…"
         },
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "result_changed": "방 또는 로그인 상태가 바뀌어 대기 중인 문장을 삭제했습니다.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "오프라인입니다. 연결 후 다시 시작하세요.",
+        "status_unknown": "마이크 상태를 확인할 수 없습니다.",
+        "force_stop": "지금 마이크 중지",
+        "send_on_phrase_end": "문장이 끝날 때마다 OSC로 자동 전송합니다.",
+        "chatbox_sent": "이 기기에서 OSC로 전송했습니다. VRChat 수신 여부는 확인할 수 없습니다.",
+        "truncated": "144자 또는 9줄 제한에 도달했습니다. 전송할 내용은 다음과 같습니다.",
+        "translation_notice": "원문을 {provider}에 보냅니다. 번역 서비스를 변경하면 대기 중인 문장이 삭제됩니다."
     },
     "empty_state": {
         "dashboard_title": "나만의 대시보드를 만들어 보세요",
@@ -148,12 +155,12 @@
         },
         "actions": {
             "clear_all": "모두 지우기",
-            "clear_kind": "표시된 항목 지우기",
+            "clear_kind": "필터 결과 삭제",
             "remove": "기록에서 삭제"
         },
         "confirmation": {
             "title": "조회 기록을 지울까요?",
-            "description": "현재 필터링된 기록을 이 기기에서 삭제합니다."
+            "description": "이 기기에서 아직 로드되지 않은 결과를 포함하여 조건에 맞는 모든 방문 기록을 삭제합니다. 다른 기기와 클라우드의 기록은 유지됩니다."
         },
         "clear_failed": "조회 기록을 지우지 못했습니다.",
         "remove_failed": "기록에서 항목을 삭제하지 못했습니다."
@@ -613,6 +620,11 @@
         "first_byte": "첫 바이트까지 시간",
         "downloaded": "다운로드량",
         "verdict_title": "평가",
+        "resource_excellent": "매우 빠름",
+        "resource_good": "빠름",
+        "resource_fair": "보통",
+        "resource_poor": "느림",
+        "resource_bad": "매우 느림",
         "verdict_excellent": "매우 빠르며 큰 월드와 아바타도 빠르게 불러옵니다.",
         "verdict_good": "좋으며 대부분의 월드와 아바타를 허용 가능한 시간 안에 불러옵니다.",
         "verdict_fair": "보통입니다. 작은 아바타는 문제없지만 큰 월드는 오래 걸립니다.",
@@ -622,7 +634,9 @@
         "overall_title": "종합 평가",
         "overall_pending": "측정이 완료되면 종합 평가가 표시됩니다.",
         "error": "측정 실패: {message}",
-        "note": "다운로드만 측정하며 업로드는 하지 않습니다. 각 항목은 실제 리소스를 최대 {size}, 최장 {seconds}초 동안 다운로드합니다. 결과는 이 PC에서 VRChat 리소스 서버까지의 현재 속도이며, 게임 내 실제 속도는 가속기, 노드, 당시의 네트워크 상황의 영향도 받습니다."
+        "note": "다운로드만 측정합니다. 항목별 최대 3개 파일을 시도하며 매번 첫 바이트를 최대 15초 기다린 후 최대 {seconds}초 또는 {size}까지 측정합니다.",
+        "stopping": "중지 중…",
+        "overall_incomplete": "월드와 아바타의 측정 결과가 모두 유효해야 종합 평가를 표시할 수 있습니다."
     },
     "offline_record": {
         "header": "자체 호스팅 기록기 (실험적)",
@@ -2785,7 +2799,7 @@
                 "print_hint": "흰 테두리와 촬영 정보를 넣습니다.",
                 "spoiler": "스포일러로 표시",
                 "metadata": "스크린샷 메타데이터 포함",
-                "metadata_hint": "VRCX가 파일에 기록한 월드와 플레이어 정보를 남깁니다.",
+                "metadata_hint": "전송할 파일에 월드, 인스턴스, 플레이어 정보와 내 아바타 ID가 포함될 수 있습니다.",
                 "embed": {
                     "player_count": "인원",
                     "people": "함께한 사람",
@@ -3275,7 +3289,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "최신 로컬 메모",
+                    "deleted": "삭제된 메모",
+                    "keep_editing": "초안 계속 편집",
+                    "use_latest": "최신 메모 사용",
+                    "operation_failed": "최신 메모를 불러올 수 없습니다. 다시 시도하세요.",
+                    "stale_editor": "다른 곳에서 메모가 변경되었습니다. 유지할 버전을 선택하세요.",
+                    "overwrite": "내 초안으로 덮어쓰기"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "이 기기의 업로드 범위",
+                        "description": "끄면 이후 업로드 및 클라우드 백업에서 제외됩니다. 기존 클라우드 사본은 유지되고 다른 기기의 변경 사항은 계속 받습니다.",
+                        "assistant": "어시스턴트 대화와 메시지 본문",
+                        "memos": "사용자, 월드 및 아바타 메모",
+                        "disable": "업로드 중지",
+                        "shared": "공유 또는 계정 미지정",
+                        "sessions": "대화",
+                        "messages": "메시지 본문",
+                        "browsing": "열람 기록",
+                        "logs": "게임 로그",
+                        "other": "기타",
+                        "scope": "이 데이터베이스에 저장된 모든 계정의 친구 활동 및 열람 기록을 포함합니다. 선택 항목은 전체 내용을 업로드하며 취소선이 있는 수는 제외합니다.",
+                        "switching": "기존 공간의 대기 중인 변경 사항과 충돌은 이 기기에 보관됩니다. 다시 연결하면 이어서 처리할 수 있습니다.",
+                        "backup": "클라우드 백업은 일반 동기화와 달리 활동 통계 및 월드, 아바타, 파일 캐시 정보(제작자, 이름, 설명, 이미지 링크 등)도 포함합니다. 로그인 정보와 이미지 파일은 제외합니다.",
+                        "stopped": "이 항목의 업로드가 꺼져 있습니다. 로컬 버전을 유지하려면 켜세요."
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -3837,6 +3877,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura는 설치, 시작 및 업데이트 통계를 포함한 사용 정보를 전송하지 않습니다.",
                         "header": "사용 데이터",
                         "share": "익명 사용 데이터 공유",
                         "description": "VRCX-0 개선에 필요한 익명 정보만 공유합니다."
@@ -3909,7 +3950,7 @@
                     },
                     "screenshot_helper": {
                         "header": "스크린샷 도우미",
-                        "description": "VRChat 스크린샷에 월드와 인스턴스 정보를 PNG 메타데이터로 저장합니다.",
+                        "description": "원본 PNG에 월드, 인스턴스, 플레이어 정보와 확인된 내 아바타 ID를 기록합니다. 원본을 공유하면 이 정보가 노출될 수 있습니다. 끄면 파일을 변경하지 않고 기존 정보만 로컬에서 색인화합니다.",
                         "description_tooltip": "Windows는 PNG 텍스트 메타데이터를 기본으로 표시하지 않습니다. ExifTool이나 PNG 검사 도구로 확인하세요.",
                         "enable": "스크린샷 메타데이터 사용",
                         "modify_filename": "파일 이름 수정",
@@ -4802,7 +4843,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "이 기기의 추가 프로필 기록 업로드 및 클라우드 백업을 설정합니다. 프로필 필터는 표시에만 적용됩니다.",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -6401,6 +6442,7 @@
             "delete_file_confirm_title": "이 스크린샷을 삭제할까요?",
             "delete_file_confirm_title_bulk": "스크린샷 {count}개를 삭제할까요?",
             "delete_file_confirm_description": "파일은 휴지통으로 이동됩니다.",
+            "original_metadata_warning": "원본 이미지에는 월드, 인스턴스, 플레이어 정보와 내 아바타 ID가 포함될 수 있습니다. 받는 사람도 이 정보를 읽을 수 있습니다. 공유하지 않으려면 먼저 사본에서 메타데이터를 삭제하세요.",
             "upload": "갤러리에 업로드",
             "search_placeholder": "사람, 월드, 파일 이름",
             "no_results": "검색결과가 없습니다",

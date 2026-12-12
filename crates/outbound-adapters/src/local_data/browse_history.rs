@@ -39,15 +39,10 @@ impl LocalDataStore {
         )?)
     }
 
-    pub fn browse_history_clear(
-        &self,
-        owner_user_id: OwnerId,
-        entity_kind: Option<BrowseHistoryEntityKind>,
-    ) -> Result<i64> {
+    pub fn browse_history_clear(&self, input: BrowseHistoryQueryInput) -> Result<i64> {
         Ok(vrcx_0_persistence::browse_history::browse_history_clear(
             self.db.as_ref(),
-            owner_user_id,
-            entity_kind,
+            input,
         )?)
     }
 

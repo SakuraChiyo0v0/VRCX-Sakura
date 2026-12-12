@@ -1362,6 +1362,18 @@ defineCard(
             labelKey: 'view.settings.integrations.dataset_sync.status_label'
         },
         {
+            key: 'dedup',
+            labelKey: 'view.settings.integrations.dataset_sync.dedup.scan',
+            descriptionKey:
+                'view.settings.integrations.dataset_sync.dedup.title'
+        },
+        {
+            key: 'uploads',
+            labelKey: 'view.settings.integrations.dataset_sync.uploads.title',
+            descriptionKey:
+                'view.settings.integrations.dataset_sync.uploads.description'
+        },
+        {
             key: 'profile-history',
             labelKey: 'dialog.user.profile_history.sync_title',
             descriptionKey: 'dialog.user.profile_history.sync_description'

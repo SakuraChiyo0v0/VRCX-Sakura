@@ -124,13 +124,13 @@ async fn enroll(runtime: &DatasetSyncRuntime, url: &str) -> DatasetPreview {
         .await
         .unwrap();
     runtime
-        .confirm_connect(preview.preview_token.clone())
+        .confirm_connect(preview.preview_token.clone(), preview.uploads)
         .await
         .unwrap();
     // A duplicated confirmation, for example after a lost IPC reply, is safe.
     assert!(matches!(
         runtime
-            .confirm_connect(preview.preview_token.clone())
+            .confirm_connect(preview.preview_token.clone(), preview.uploads)
             .await
             .unwrap()
             .phase,
@@ -183,6 +183,7 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
     }
     friend_location(&first_sql, "2026-12-18T10:00:00.000Z");
     friend_location(&second_sql, "2026-12-18T10:00:08.000Z");
+    second_sql.execute("UPDATE usrSyncfixture_feed_gps SET time=1800000 WHERE created_at='2026-12-18T10:00:08.000Z'",[]).unwrap();
     profile_changes(&first_sql, "2026-12-18T10:00:00.100Z", "Current name");
     profile_changes(&second_sql, "2026-12-18T10:00:00.160Z", "Earlier name");
 
@@ -215,13 +216,13 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
     std::fs::create_dir(&first.journal_path).unwrap();
     assert!(matches!(
         first
-            .confirm_connect(first_preview.preview_token.clone())
+            .confirm_connect(first_preview.preview_token.clone(), first_preview.uploads)
             .await,
         Err(DatasetError::Journal)
     ));
     std::fs::remove_dir(&first.journal_path).unwrap();
     first
-        .confirm_connect(first_preview.preview_token.clone())
+        .confirm_connect(first_preview.preview_token.clone(), first_preview.uploads)
         .await
         .unwrap();
     assert!(first_preview.local_records >= original_locations + 2);
@@ -312,6 +313,7 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
             ["2026-12-18T10:00:00.000Z", "2026-12-18T10:00:08.000000001Z"]
         );
         assert_eq!(count(db, TEST_FEED), 2);
+        assert_eq!(db.query_row("SELECT time FROM usrSyncfixture_feed_gps WHERE created_at='2026-12-18T10:00:00.000Z'",[],|r|r.get::<_,i64>(0)).unwrap(), 1800000);
         for table in [
             TEST_FRIEND_LOG,
             TEST_BIO_FEED,
@@ -322,7 +324,10 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
         }
     }
 
-    let left_snapshot = dataset::scan(&first_db).unwrap();
+    let mut left_snapshot = dataset::scan(&first_db).unwrap();
+    left_snapshot
+        .rows
+        .retain(|row| first_preview.uploads.allows(&row.key.table));
     let right_snapshot = dataset::scan(&second_db).unwrap();
     assert_same_rows(&left_snapshot.rows, &right_snapshot.rows);
 
@@ -346,7 +351,7 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
     ));
     enroll(&first, &url).await;
     assert_eq!(settle(&first).await.conflicts, 1);
-    let conflict = first.conflicts().await.unwrap().pop().unwrap();
+    let conflict = first.conflicts(0).await.unwrap().pop().unwrap();
     first
         .resolve(
             conflict.dataset,
@@ -414,7 +419,10 @@ async fn two_desktop_profiles_sync_all_data_and_restore_a_full_backup() {
     assert_eq!(count(&restored, "cookies"), 0);
     assert!(count(&first_sql, "cookies") > 0);
     let snapshot = dataset::scan_path(&db_path).unwrap();
-    let current = dataset::scan(&first_db).unwrap();
+    let mut current = dataset::scan(&first_db).unwrap();
+    current
+        .rows
+        .retain(|row| first_preview.uploads.allows(&row.key.table));
     assert_same_rows(&current.rows, &snapshot.rows);
     eprintln!("Original SQLite had {} portable rows and {} game locations; verified second profile and restore",
         pre_remote.rows.len(), original_locations);
@@ -454,9 +462,45 @@ async fn profile_history_cloud_is_opt_in_and_preserves_real_rollbacks() {
         .unwrap();
     };
 
+    use vrcx_0_persistence::assistant::{
+        assistant_message_insert, assistant_session_messages_load, assistant_session_upsert,
+    };
+    let other_account = OwnerId::new("usr_AnotherAccount");
+    assistant_session_upsert(
+        &left_db,
+        &other_account,
+        "session",
+        "private title",
+        "t0",
+        "t1",
+    )
+    .unwrap();
+    assistant_message_insert(
+        &left_db,
+        "msg1",
+        "session",
+        1,
+        "user",
+        "private message",
+        "t1",
+    )
+    .unwrap();
     record(&left_db, "00.000", "A");
     record(&left_db, "10.000", "B");
-    enroll(&left, &url).await;
+    let preview = enroll(&left, &url).await;
+    let other = preview
+        .accounts
+        .iter()
+        .find(|r| r.account.as_deref() == Some("usr_AnotherAccount"))
+        .unwrap();
+    assert_eq!(
+        (
+            other.sessions,
+            other.messages,
+            other.selected(preview.uploads)
+        ),
+        (1, 1, 0)
+    );
     enroll(&right, &url).await;
     settle(&left).await;
     settle(&right).await;
@@ -469,22 +513,56 @@ async fn profile_history_cloud_is_opt_in_and_preserves_real_rollbacks() {
         )
         .unwrap();
     assert!(!history_exists);
+    let messages =
+        || assistant_session_messages_load(&right_db, &other_account, "session").unwrap();
+    assert!(messages().is_empty());
+    left.set_uploads(DatasetUploads {
+        assistant: true,
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    settle(&left).await;
+    settle(&right).await;
+    assert_eq!(messages()[0].content, "private message");
+    left.set_uploads(DatasetUploads::default()).await.unwrap();
+    assistant_message_insert(
+        &left_db,
+        "msg2",
+        "session",
+        2,
+        "assistant",
+        "do not send",
+        "t2",
+    )
+    .unwrap();
+    settle(&left).await;
+    settle(&right).await;
+    assert_eq!(messages().len(), 1);
 
     record(&right_db, "01.000", "A");
     record(&right_db, "11.000", "B");
     assert!(
-        left.enable_profile_history_upload()
-            .await
-            .unwrap()
-            .profile_history_upload_enabled
+        left.set_uploads(DatasetUploads {
+            profile_history: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .uploads
+        .profile_history
     );
     settle(&left).await;
     assert!(
         right
-            .enable_profile_history_upload()
+            .set_uploads(DatasetUploads {
+                profile_history: true,
+                ..Default::default()
+            })
             .await
             .unwrap()
-            .profile_history_upload_enabled
+            .uploads
+            .profile_history
     );
     settle(&right).await;
     settle(&left).await;
@@ -501,6 +579,14 @@ async fn profile_history_cloud_is_opt_in_and_preserves_real_rollbacks() {
     settle(&left).await;
     settle(&right).await;
     assert_eq!(count(&left_sql, TABLE), 3);
+    assert_eq!(count(&right_sql, TABLE), 3);
+    left.set_uploads(DatasetUploads::default()).await.unwrap();
+    left.disconnect().await.unwrap();
+    assert!(!enroll(&left, &url).await.uploads.profile_history);
+    record(&left_db, "14.000", "C");
+    settle(&left).await;
+    settle(&right).await;
+    assert_eq!(count(&left_sql, TABLE), 4);
     assert_eq!(count(&right_sql, TABLE), 3);
 }
 
@@ -775,8 +861,8 @@ async fn browse_merge_recovery_keeps_new_clicks_and_applies_each_increment_once(
         assert_eq!(expires_at, "2020-01-01T00:00:01Z");
     }
 
-    // A delete and re-create ends the common history, even if both surviving rows
-    // happen to have the same first timestamp and their counters grew.
+    // Clearing a device doesn't delete a remote counter. A fresh local
+    // history has no common baseline, even if its first timestamp matches.
     browser(&second_sql, 21, "2026-12-10T16:00:00Z");
     first_sql
         .execute("DELETE FROM browse_history WHERE entity_id='shared'", [])
@@ -786,7 +872,127 @@ async fn browse_merge_recovery_keeps_new_clicks_and_applies_each_increment_once(
         "INSERT INTO browse_history (owner_user_id,entity_kind,entity_id,title,image_url,first_viewed_at,last_viewed_at,view_count)
          VALUES ('owner','user','shared','Profile','image','2026-12-09T10:00:00Z','2026-12-10T17:00:00Z',22)", [],
     ).unwrap();
-    settle(&first).await;
-    assert_eq!(settle(&second).await.conflicts, 2);
+    assert!(settle(&first).await.conflicts > 0);
+    assert_eq!(settle(&second).await.conflicts, 1);
+    assert_eq!(visits(&first_sql), 22);
     assert_eq!(visits(&second_sql), 21);
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL test database on localhost"]
+async fn filtered_clear_and_retention_are_local() {
+    use vrcx_0_persistence::browse_history::{browse_history_clear, browse_history_record};
+    let url = std::env::var("VRCX_DATASET_DATABASE_URL").unwrap();
+    let parsed = url::Url::parse(&url).unwrap();
+    assert_eq!(parsed.host_str(), Some("127.0.0.1"));
+    assert!(parsed.path().starts_with("/vrcx_dataset_desktop_test"));
+    secrets::init_secrets(Some([82; 32]), false);
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let (db, first) = new_profile(a.path());
+    let (_, second) = new_profile(b.path());
+    for name in ["alpha", "beta", "gamma"] {
+        browse_history_record(
+            &db,
+            serde_json::from_value(serde_json::json!({
+                "ownerUserId":"usr_owner","entityKind":"world","entityId":name,"title":name
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    vrcx_0_persistence::realtime::ensure_realtime_tables(&db, "usrowner").unwrap();
+    let sql = open(a.path());
+    sql.execute_batch("INSERT INTO usrowner_feed_avatar(created_at,user_id,current_avatar_image_url) VALUES ('2001-01-01T00:00:00Z','usr_friend','image')").unwrap();
+    enroll(&first, &url).await;
+    settle(&first).await;
+    enroll(&second, &url).await;
+    settle(&second).await;
+    let remote = open(b.path());
+    assert_eq!(count(&remote, "browse_history"), 3);
+    assert_eq!(count(&remote, "usrowner_feed_avatar"), 1);
+    assert_eq!(
+        browse_history_clear(
+            &db,
+            serde_json::from_value(serde_json::json!({
+              "ownerUserId":"usr_owner","entityKind":"world","search":"alpha"
+            }))
+            .unwrap()
+        )
+        .unwrap(),
+        1
+    );
+    sql.execute("DELETE FROM usrowner_feed_avatar", []).unwrap();
+    settle(&first).await;
+    settle(&second).await;
+    settle(&first).await;
+    assert_eq!(count(&sql, "browse_history"), 2);
+    assert_eq!(count(&remote, "browse_history"), 3);
+    assert_eq!(count(&sql, "usrowner_feed_avatar"), 0);
+    assert_eq!(count(&remote, "usrowner_feed_avatar"), 1);
+
+    // A changed copy on the other device still arrives after a local purge.
+    remote
+        .execute(
+            "UPDATE browse_history SET view_count=5 WHERE entity_id IN ('alpha','beta','gamma')",
+            [],
+        )
+        .unwrap();
+    settle(&second).await;
+    settle(&first).await;
+    let visits = |db: &Connection, id: &str| {
+        db.query_row(
+            "SELECT view_count FROM browse_history WHERE entity_id=?1",
+            [id],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(visits(&sql, "alpha"), 5);
+
+    // No scan between the local clear and the next visit. Beta has no
+    // concurrent edit. Gamma also gets another visit from the other device.
+    for name in ["beta", "gamma"] {
+        sql.execute("DELETE FROM browse_history WHERE entity_id=?1", [name])
+            .unwrap();
+        browse_history_record(
+            &db,
+            serde_json::from_value(serde_json::json!({
+                "ownerUserId":"usr_owner","entityKind":"world","entityId":name,"title":name
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(visits(&sql, name), 1);
+    }
+    remote
+        .execute(
+            "UPDATE browse_history SET view_count=6 WHERE entity_id='gamma'",
+            [],
+        )
+        .unwrap();
+    settle(&second).await;
+    assert_eq!(settle(&first).await.conflicts, 2);
+    settle(&second).await;
+    assert_eq!(visits(&remote, "beta"), 5);
+    assert_eq!(visits(&remote, "gamma"), 6);
+    let beta = first
+        .conflicts(0)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.label.as_deref() == Some("beta"))
+        .unwrap();
+    first
+        .resolve(
+            beta.dataset,
+            beta.key,
+            beta.revision,
+            DatasetResolution::Local,
+        )
+        .await
+        .unwrap();
+    settle(&second).await;
+    assert_eq!(visits(&remote, "beta"), 1);
+    assert_eq!(visits(&remote, "gamma"), 6);
 }

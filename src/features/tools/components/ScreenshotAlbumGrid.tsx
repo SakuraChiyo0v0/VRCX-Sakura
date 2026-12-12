@@ -22,9 +22,8 @@ function ScreenshotAlbumCard({
     onOpen: (facet: ScreenshotFacet) => void;
 }) {
     const { t } = useTranslation();
-    const { thumbnailUrl, loadState } = useScreenshotThumbnailUrl(
-        facet.coverPath
-    );
+    const { thumbnailUrl, loadState, onThumbnailError } =
+        useScreenshotThumbnailUrl(facet.coverPath);
     const name = facet.name || facet.id;
 
     return (
@@ -42,6 +41,7 @@ function ScreenshotAlbumCard({
                 {thumbnailUrl ? (
                     <img
                         src={thumbnailUrl}
+                        onError={onThumbnailError}
                         alt=""
                         loading="lazy"
                         draggable={false}

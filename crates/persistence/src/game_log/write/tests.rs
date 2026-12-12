@@ -938,3 +938,39 @@ fn replay_checkpoint_commits_atomically_with_its_rows() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn recent_logs_limit_by_event_time_after_backfill() -> Result<(), Error> {
+    let fixture = test_db("recent-after-backfill")?;
+    for day in [3, 1, 2] {
+        insert_location(
+            &fixture.db,
+            &GameLogLocationEntry {
+                created_at: format!("2026-05-0{day}T08:00:00.000Z"),
+                location: format!("wrld_limit:{day}"),
+                world_id: "wrld_limit".into(),
+                world_name: "Limit".into(),
+                time: 0,
+                group_name: "".into(),
+            },
+        )?;
+    }
+    let result = game_log_query(
+        &fixture.db,
+        &OwnerId::new("usr_test"),
+        GameLogQuery::RecentDatabase {
+            date_offset: "2026-05-01".into(),
+            max_table_size: Some(2),
+        },
+    )?;
+    let GameLogQueryOutput::RecentDatabase(rows) = result else {
+        panic!()
+    };
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.created_at.as_str())
+            .collect::<Vec<_>>(),
+        ["2026-05-02T08:00:00.000Z", "2026-05-03T08:00:00.000Z"]
+    );
+    Ok(())
+}

@@ -6,6 +6,17 @@ const VRC_STATUS_TEST_URL: &str = "https://status.vrchat.com/api/v2/status.json"
 
 pub struct ProxyConnectivityAdapter;
 
+impl ProxyConnectivityAdapter {
+    /// Open the transport for a speech WebSocket using the application proxy.
+    pub async fn connect_speech_stream(
+        proxy: Option<&str>,
+    ) -> Result<tokio::net::TcpStream, Error> {
+        vrcx_0_vrchat_client::realtime::resolve_tcp_stream("speech.platform.bing.com", 443, proxy)
+            .await
+            .map_err(|_| Error::WebClient("Speech connection failed".into()))
+    }
+}
+
 #[async_trait]
 impl ProxyConnectivityPort for ProxyConnectivityAdapter {
     async fn execute(

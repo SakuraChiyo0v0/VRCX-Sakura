@@ -58,3 +58,23 @@ pub async fn app__voice_chatbox_start(
 pub fn app__voice_chatbox_stop(state: State<'_, AppState>) {
     state.runtime_host().voice_chatbox().stop_listening();
 }
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn app__voice_tts_speak(
+    state: State<'_, AppState>,
+    text: String,
+    voice_id: Option<String>,
+    volume: u8,
+) -> Result<(), VoiceIssue> {
+    state
+        .runtime_host()
+        .voice_chatbox()
+        .speak(&text, voice_id.as_deref(), volume)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn app__voice_tts_playing(state: State<'_, AppState>) -> bool {
+    state.runtime_host().voice_chatbox().tts_playing()
+}

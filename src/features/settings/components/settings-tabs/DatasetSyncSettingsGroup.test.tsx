@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
     status: vi.fn(),
     connect: vi.fn(),
     confirmConnect: vi.fn(),
-    enableProfileHistory: vi.fn(),
+    setUploads: vi.fn(),
     previewDedup: vi.fn(),
     confirmDedup: vi.fn(),
     conflicts: vi.fn(),
@@ -46,7 +46,7 @@ const localStatus: DatasetSyncStatus = {
     lastSuccessAt: null,
     lastError: null,
     appliedLocal: 0,
-    profileHistoryUploadEnabled: false
+    uploads: { assistant: false, memos: true, profileHistory: false }
 };
 const connectedStatus: DatasetSyncStatus = {
     ...localStatus,
@@ -118,10 +118,10 @@ describe('DatasetSyncSettingsGroup', () => {
     it('requires explicit confirmation before enabling profile history uploads', async () => {
         const history = 'dialog.user.profile_history';
         mocks.status.mockResolvedValue(connectedStatus);
-        mocks.enableProfileHistory.mockImplementation(async () => {
+        mocks.setUploads.mockImplementation(async () => {
             const enabled = {
                 ...connectedStatus,
-                profileHistoryUploadEnabled: true
+                uploads: { ...localStatus.uploads, profileHistory: true }
             };
             mocks.status.mockResolvedValue(enabled);
             return enabled;
@@ -133,12 +133,12 @@ describe('DatasetSyncSettingsGroup', () => {
         fireEvent.click(open);
         const confirmation = within(screen.getByRole('alertdialog'));
         expect(confirmation.getByText(`${history}.sync_confirm`)).toBeTruthy();
-        expect(mocks.enableProfileHistory).not.toHaveBeenCalled();
+        expect(mocks.setUploads).not.toHaveBeenCalled();
         fireEvent.click(
             confirmation.getByRole('button', { name: `${history}.sync_enable` })
         );
         await screen.findByText(`${history}.enabled`);
-        expect(mocks.enableProfileHistory).toHaveBeenCalledOnce();
+        expect(mocks.setUploads).toHaveBeenCalledOnce();
     });
 
     it('previews the filtered dataset and confirms the exact connection preview', async () => {
@@ -146,6 +146,20 @@ describe('DatasetSyncSettingsGroup', () => {
             target: connectedStatus.target,
             previewToken: 'full-dataset-preview',
             localRecords: 36,
+            uploads: localStatus.uploads,
+            accounts: [
+                {
+                    account: 'usr_remote',
+                    sessions: 1,
+                    messages: 4,
+                    memos: 2,
+                    profileHistory: 3,
+                    browsing: 4,
+                    logs: 10,
+                    other: 20
+                }
+            ],
+            switchingWorkspace: true,
             configuredRemote: false
         });
         mocks.confirmConnect.mockImplementation(async () => {
@@ -195,10 +209,24 @@ describe('DatasetSyncSettingsGroup', () => {
             ).disabled
         ).toBe(false);
         expect(dialog.queryByLabelText(`${fields}.password`)).toBeNull();
+        expect(dialog.getByText('usr_remote')).toBeTruthy();
+        expect(dialog.getByText(`${labels}.uploads.switching`)).toBeTruthy();
+        expect(dialog.getByText('36')).toBeTruthy();
+        fireEvent.click(
+            dialog.getByRole('checkbox', {
+                name: `${labels}.uploads.assistant`
+            })
+        );
+        expect(dialog.getByText('41')).toBeTruthy();
+        fireEvent.click(
+            dialog.getByRole('checkbox', { name: `${labels}.uploads.memos` })
+        );
+        expect(dialog.getByText('39')).toBeTruthy();
         fireEvent.submit(form);
         await waitFor(() =>
             expect(mocks.confirmConnect).toHaveBeenCalledWith(
-                'full-dataset-preview'
+                'full-dataset-preview',
+                { assistant: true, memos: false, profileHistory: false }
             )
         );
         expect(await screen.findByText(`${labels}.status.ready`)).toBeTruthy();
@@ -215,7 +243,9 @@ describe('DatasetSyncSettingsGroup', () => {
     it('uses the exact conflict revision shown in the full data panel', async () => {
         const conflict = {
             dataset: 'world_memos',
-            key: 'wrld_test',
+            key: 'hashed-key',
+            label: 'wrld_test',
+            allowLocal: true,
             localPreview: 'local world memo',
             remotePreview: null,
             revision: 'reviewed-revision'
@@ -225,7 +255,13 @@ describe('DatasetSyncSettingsGroup', () => {
         mocks.resolve.mockResolvedValue(connectedStatus);
         renderSettings();
 
+        const open = await screen.findByRole('button', {
+            name: `${labels}.conflicts_title`
+        });
+        expect(mocks.conflicts).not.toHaveBeenCalled();
+        fireEvent.click(open);
         fireEvent.click(await screen.findByText('world_memos · wrld_test'));
+        expect(mocks.conflicts).toHaveBeenCalledWith(0);
         expect(screen.getByText('local world memo')).toBeTruthy();
         expect(screen.getByText(`${labels}.deleted`)).toBeTruthy();
         fireEvent.click(
@@ -233,6 +269,71 @@ describe('DatasetSyncSettingsGroup', () => {
         );
         await waitFor(() =>
             expect(mocks.resolve).toHaveBeenCalledWith(conflict, 'remote')
+        );
+    });
+
+    it('lets users revoke profile uploads separately without disabling other uploads', async () => {
+        mocks.status.mockResolvedValue({
+            ...connectedStatus,
+            uploads: { ...localStatus.uploads, profileHistory: true }
+        });
+        mocks.setUploads.mockResolvedValue(connectedStatus);
+        renderSettings();
+        fireEvent.click(
+            await screen.findByRole('button', {
+                name: `${labels}.uploads.disable`
+            })
+        );
+        await waitFor(() =>
+            expect(mocks.setUploads).toHaveBeenCalledWith(localStatus.uploads)
+        );
+    });
+
+    it('loads conflicts on demand and displays readable setting names and full note differences', async () => {
+        mocks.status.mockResolvedValue({ ...connectedStatus, conflicts: 21 });
+        const prefix = 'a'.repeat(700);
+        mocks.conflicts
+            .mockResolvedValueOnce([
+                {
+                    dataset: 'configs',
+                    key: 'opaque',
+                    label: 'config:vrcx_applanguage',
+                    allowLocal: true,
+                    localPreview: 'zh_CN',
+                    remotePreview: 'en'
+                },
+                {
+                    dataset: 'memos',
+                    key: 'opaque2',
+                    label: 'usr_test',
+                    allowLocal: false,
+                    localPreview: prefix + 'first',
+                    remotePreview: prefix + 'second'
+                }
+            ])
+            .mockResolvedValueOnce([]);
+        renderSettings();
+        fireEvent.click(
+            await screen.findByRole('button', {
+                name: `${labels}.conflicts_title`
+            })
+        );
+        fireEvent.click(
+            await screen.findByText(
+                'view.settings.appearance.appearance.language'
+            )
+        );
+        expect(screen.getByText('zh_CN')).toBeTruthy();
+        expect(screen.getByText('en')).toBeTruthy();
+        fireEvent.click(screen.getByText('memos · usr_test'));
+        expect(screen.getByText('first')).toBeTruthy();
+        expect(screen.getByText('second')).toBeTruthy();
+        expect(screen.getByText(`${labels}.uploads.stopped`)).toBeTruthy();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'table.pagination.next' })
+        );
+        await waitFor(() =>
+            expect(mocks.conflicts).toHaveBeenLastCalledWith(20)
         );
     });
 

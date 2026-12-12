@@ -222,7 +222,10 @@ pub fn memo_save_user_checked(
         let current = rows.first();
         let timestamp = current.map(|row| row_string(row, 0));
         let text = current.map(|row| row_string(row, 1)).unwrap_or_default();
-        if timestamp.as_deref() != expected_edited_at
+        // The editor sends null for both missing and empty legacy timestamps.
+        let expected_edited_at = expected_edited_at.filter(|time| !time.is_empty());
+        if timestamp.as_deref().filter(|time| !time.is_empty()) != expected_edited_at
+            || (current.is_some() && expected_edited_at.is_none() && expected_memo.is_none())
             || expected_memo.is_some_and(|expected| expected != text)
         {
             return Err(Error::MemoEditConflict);

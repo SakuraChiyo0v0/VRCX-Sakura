@@ -57,12 +57,11 @@ pub fn app__browse_history_delete(
 #[specta::specta]
 pub async fn app__browse_history_clear(
     state: State<'_, AppState>,
-    owner_user_id: OwnerId,
-    entity_kind: Option<BrowseHistoryEntityKind>,
+    input: BrowseHistoryQueryInput,
 ) -> Result<i64, AppError> {
     let local_data = state.runtime_host().local_data().clone();
     run_blocking("browse history clear", move || {
-        local_data.browse_history_clear(owner_user_id, entity_kind)
+        local_data.browse_history_clear(input)
     })
     .await
 }

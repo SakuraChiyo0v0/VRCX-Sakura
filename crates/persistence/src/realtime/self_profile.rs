@@ -13,7 +13,7 @@ pub(crate) fn observe_self_profile_field(
     let previous_value = tx
         .execute(
             &format!(
-                "SELECT value FROM {user_prefix}_self_profile_log WHERE field = @field ORDER BY id DESC LIMIT 1"
+                "SELECT value FROM {user_prefix}_self_profile_log WHERE field = @field ORDER BY created_at DESC, id DESC LIMIT 1"
             ),
             &ParamsBuilder::new().set("field", field).build(),
         )?

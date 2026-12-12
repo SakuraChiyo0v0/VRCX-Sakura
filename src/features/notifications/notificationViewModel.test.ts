@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
 import type { NotificationRow } from '@/repositories/notificationPersistenceRepository';
+import { vrchatDefaultEmojis } from '@/shared/constants/vrchatDefaultEmojis';
 
 import {
     toNotificationViewModel,
@@ -295,6 +296,25 @@ describe('notification view model', () => {
             imageUrl: 'https://wiki-files.vrchat.com/Winter_Mistletoe.webp'
         });
     });
+
+    it.each(vrchatDefaultEmojis)(
+        'recognizes the legacy boop suffix for $id',
+        ({ id, previewUrl }) => {
+            const message = 'Pine Booped You! ' + id.slice('default_'.length);
+            const view = viewModel(row({ type: 'boop', message }));
+            expect(view.body).toBe('Pine Booped You!');
+            expect(view.emoji).toMatchObject({ id, imageUrl: previewUrl });
+        }
+    );
+
+    it.each(['Pine Booped You! unknown', "Pine can't_see"])(
+        'leaves non-catalog text intact: %s',
+        (message) => {
+            const view = viewModel(row({ type: 'boop', message }));
+            expect(view.emoji).toBeNull();
+            expect(view.body).toBe(message);
+        }
+    );
 
     it('maps custom boop files to media without using them as the actor avatar', () => {
         const view = viewModel(

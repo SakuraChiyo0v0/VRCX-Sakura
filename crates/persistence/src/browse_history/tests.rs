@@ -143,7 +143,11 @@ fn queries_and_clear_are_scoped_to_owner() {
     other.owner_user_id = OwnerId::new("usr_other");
     browse_history_record(&test.db, other).unwrap();
 
-    browse_history_clear(&test.db, OwnerId::new("usr_owner"), None).unwrap();
+    browse_history_clear(
+        &test.db,
+        serde_json::from_value(serde_json::json!({"ownerUserId":"usr_owner"})).unwrap(),
+    )
+    .unwrap();
     assert!(query(&test.db, None, 10).items.is_empty());
     let other_page = browse_history_query(
         &test.db,
@@ -296,4 +300,30 @@ fn shorter_retention_prunes_expired_rows_for_every_account() {
         .execute("SELECT entity_id FROM browse_history", &Default::default())
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn local_clear_respects_query_dates_and_kind_across_pages() {
+    let test = test_db("filtered-clear");
+    for id in ["a1", "a2", "b", "a3"] {
+        browse_history_record(&test.db, record_input(id)).unwrap();
+    }
+    let mut other = record_input("a4");
+    other.entity_kind = BrowseHistoryEntityKind::Avatar;
+    browse_history_record(&test.db, other).unwrap();
+    test.db
+        .execute_non_query(
+            "UPDATE browse_history SET last_viewed_at='2099-01-01T00:00:00Z' WHERE entity_id='a3'",
+            &Default::default(),
+        )
+        .unwrap();
+    let filter=serde_json::from_value(serde_json::json!({"ownerUserId":"usr_owner","entityKind":"world","search":"a","dateFrom":"2000","dateTo":"2090","limit":1})).unwrap();
+    assert_eq!(browse_history_clear(&test.db, filter).unwrap(), 2);
+    let mut ids = query(&test.db, None, 10)
+        .items
+        .into_iter()
+        .map(|r| r.entity_id)
+        .collect::<Vec<_>>();
+    ids.sort();
+    assert_eq!(ids, ["a3", "a4", "b"]);
 }

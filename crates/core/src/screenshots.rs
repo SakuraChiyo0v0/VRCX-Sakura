@@ -4,6 +4,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+/// Avatar changes are timestamped on receipt, not at the instant the outfit changed.
+pub const SCREENSHOT_AVATAR_GRACE_MS: i64 = 3_000;
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenshotMetadata {

@@ -3,6 +3,7 @@ import { commands } from '@/platform/tauri/bindings';
 const MAX_ACTIVE_THUMBNAIL_REQUESTS = 2;
 
 interface ThumbnailTask {
+    key: string;
     path: string;
     resolve: ((value: string | PromiseLike<string>) => void) | null;
     reject: ((reason?: unknown) => void) | null;
@@ -10,24 +11,16 @@ interface ThumbnailTask {
     subscribers: number;
     started: boolean;
     cancelled: boolean;
-    sequence: number;
 }
 
 let activeRequests = 0;
-let requestSequence = 0;
 const queue: ThumbnailTask[] = [];
-const inFlightByPath = new Map<string, ThumbnailTask>();
+const inFlight = new Map<string, ThumbnailTask>();
 
 function runNextThumbnailRequest() {
     while (activeRequests < MAX_ACTIVE_THUMBNAIL_REQUESTS && queue.length) {
         const task = queue.shift();
         if (!task) {
-            continue;
-        }
-        if (task.cancelled) {
-            if (inFlightByPath.get(task.path) === task) {
-                inFlightByPath.delete(task.path);
-            }
             continue;
         }
         task.started = true;
@@ -37,24 +30,25 @@ function runNextThumbnailRequest() {
             .then(task.resolve, task.reject)
             .finally(() => {
                 activeRequests -= 1;
-                if (inFlightByPath.get(task.path) === task) {
-                    inFlightByPath.delete(task.path);
-                }
+                inFlight.delete(task.key);
                 runNextThumbnailRequest();
             });
     }
 }
 
-export function requestScreenshotThumbnail(path: string) {
-    const filePath = path;
-    if (!filePath) {
+export function requestScreenshotThumbnail(
+    path: string,
+    revision: string | number = ''
+) {
+    if (!path) {
         return {
             promise: Promise.reject(new Error('Screenshot path is empty.')),
             cancel: () => {}
         };
     }
 
-    const existing = inFlightByPath.get(filePath);
+    const key = JSON.stringify([path, revision]);
+    const existing = inFlight.get(key);
     if (existing && existing.promise) {
         existing.subscribers += 1;
         return {
@@ -64,24 +58,23 @@ export function requestScreenshotThumbnail(path: string) {
     }
 
     const task: ThumbnailTask = {
-        path: filePath,
+        key,
+        path,
         resolve: null,
         reject: null,
         promise: null,
         subscribers: 1,
         started: false,
-        cancelled: false,
-        sequence: (requestSequence += 1)
+        cancelled: false
     };
     const promise = new Promise<string>((resolve, reject) => {
         task.resolve = resolve;
         task.reject = reject;
         queue.push(task);
-        queue.sort((left, right) => left.sequence - right.sequence);
         runNextThumbnailRequest();
     });
     task.promise = promise;
-    inFlightByPath.set(filePath, task);
+    inFlight.set(key, task);
     return {
         promise,
         cancel: () => cancelThumbnailRequest(task)
@@ -97,7 +90,8 @@ function cancelThumbnailRequest(task: ThumbnailTask) {
         return;
     }
     task.cancelled = true;
-    inFlightByPath.delete(task.path);
+    inFlight.delete(task.key);
+    queue.splice(queue.indexOf(task), 1);
     if (typeof task.reject === 'function') {
         task.reject(new Error('Thumbnail request cancelled.'));
     }

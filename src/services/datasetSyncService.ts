@@ -1,5 +1,10 @@
 import type {
     DatabaseConnectionInput,
+    DatasetStatus as DatasetSyncStatus,
+    DatasetPreview as DatasetSyncPreview,
+    DatasetConflict as DatasetSyncConflict,
+    DatasetBackup as DatasetSyncBackup,
+    DatasetUploads,
     DatasetDedupPreview,
     DatasetDedupResult,
     ProfileRestoreValidationOutcome
@@ -7,38 +12,13 @@ import type {
 import { normalizePlatformError } from '@/platform/tauri/errors';
 import { invokeTauri } from '@/platform/tauri/invoke';
 
-export interface DatasetSyncStatus {
-    target: string | null;
-    phase: 'unconfigured' | 'ready' | 'paused' | 'error';
-    pending: number;
-    conflicts: number;
-    syncedRecords: number;
-    lastSuccessAt: string | null;
-    lastError: string | null;
-    appliedLocal: number;
-    profileHistoryUploadEnabled: boolean;
-}
-
-export interface DatasetSyncPreview {
-    target: string;
-    previewToken: string;
-    localRecords: number;
-    configuredRemote: boolean;
-}
-
-export interface DatasetSyncConflict {
-    dataset: string;
-    key: string;
-    localPreview: string | null;
-    remotePreview: string | null;
-    revision: string;
-}
-
-export interface DatasetSyncBackup {
-    id: string;
-    createdAt: string;
-    byteLen: string;
-}
+export type {
+    DatasetSyncStatus,
+    DatasetSyncPreview,
+    DatasetSyncConflict,
+    DatasetSyncBackup,
+    DatasetUploads
+};
 
 async function invoke<T>(
     name: string,
@@ -53,9 +33,10 @@ export const datasetSyncService = {
     status: () => invoke<DatasetSyncStatus>('app__dataset_sync_status'),
     connect: (input: DatabaseConnectionInput) =>
         invoke<DatasetSyncPreview>('app__dataset_sync_connect', { input }),
-    confirmConnect: (previewToken: string) =>
+    confirmConnect: (previewToken: string, uploads: DatasetUploads) =>
         invoke<DatasetSyncStatus>('app__dataset_sync_confirm_connect', {
-            previewToken
+            previewToken,
+            uploads
         }),
     sync: () => invoke<DatasetSyncStatus>('app__dataset_sync_sync_now'),
     previewDedup: () =>
@@ -66,11 +47,13 @@ export const datasetSyncService = {
         }),
     pause: (paused: boolean) =>
         invoke<DatasetSyncStatus>('app__dataset_sync_pause', { paused }),
-    enableProfileHistory: () =>
-        invoke<DatasetSyncStatus>('app__dataset_sync_enable_profile_history'),
+    setUploads: (uploads: DatasetUploads) =>
+        invoke<DatasetSyncStatus>('app__dataset_sync_set_uploads', { uploads }),
     disconnect: () => invoke<DatasetSyncStatus>('app__dataset_sync_disconnect'),
-    conflicts: () =>
-        invoke<DatasetSyncConflict[]>('app__dataset_sync_conflicts'),
+    conflicts: (offset: number) =>
+        invoke<DatasetSyncConflict[]>('app__dataset_sync_conflicts', {
+            offset
+        }),
     resolve: (conflict: DatasetSyncConflict, choice: 'local' | 'remote') =>
         invoke<DatasetSyncStatus>('app__dataset_sync_resolve', {
             dataset: conflict.dataset,

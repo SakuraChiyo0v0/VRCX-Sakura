@@ -28,16 +28,23 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "Подключение. Подождите, прежде чем говорить…",
             "idle": "Listening stopped",
-            "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "listening": "Слушаю. Можно говорить.",
+            "translating": "Перевод…",
+            "reconnecting": "Повторное подключение. Часть речи может потеряться…"
         },
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "result_changed": "Комната или сеанс изменились. Фразы в очереди удалены.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "Нет сети. Подключитесь и запустите прослушивание снова.",
+        "status_unknown": "Не удалось проверить состояние микрофона.",
+        "force_stop": "Остановить микрофон сейчас",
+        "send_on_phrase_end": "Каждая фраза автоматически отправляется по OSC.",
+        "chatbox_sent": "Отправлено по OSC с этого устройства. VRChat не подтверждает получение.",
+        "truncated": "Достигнут предел в 144 символа или 9 строк. Ниже приведён текст для Chatbox.",
+        "translation_notice": "Текст отправляется в {provider}. При смене сервиса фразы в очереди удаляются."
     },
     "empty_state": {
         "dashboard_title": "Настройте свой дашборд",
@@ -148,12 +155,12 @@
         },
         "actions": {
             "clear_all": "Очистить всё",
-            "clear_kind": "Очистить выбранное",
+            "clear_kind": "Очистить результаты",
             "remove": "Удалить из истории"
         },
         "confirmation": {
             "title": "Очистить историю?",
-            "description": "Отфильтрованная история будет удалена с этого устройства."
+            "description": "Удалить на этом устройстве все подходящие записи, включая ещё не загруженные. Копии в облаке и на других устройствах останутся."
         },
         "clear_failed": "Не удалось очистить историю.",
         "remove_failed": "Не удалось удалить элемент из истории."
@@ -616,6 +623,11 @@
         "first_byte": "Время до первого байта",
         "downloaded": "Загружено",
         "verdict_title": "Оценка",
+        "resource_excellent": "Очень высокая",
+        "resource_good": "Высокая",
+        "resource_fair": "Средняя",
+        "resource_poor": "Низкая",
+        "resource_bad": "Очень низкая",
         "verdict_excellent": "Очень быстро. Большие миры и аватары загружаются быстро.",
         "verdict_good": "Хорошо. Большинство миров и аватаров загружаются за приемлемое время.",
         "verdict_fair": "Средне. Небольшие аватары загружаются нормально, но большие миры требуют много времени.",
@@ -625,7 +637,9 @@
         "overall_title": "Общая оценка",
         "overall_pending": "Общая оценка появится после завершения теста.",
         "error": "Тест скорости не удался: {message}",
-        "note": "Измеряется только загрузка, выгрузка не выполняется. Каждый тест загружает не более {size} реального ресурса не дольше {seconds} секунд. Результат отражает текущее соединение этого ПК с серверами ресурсов VRChat. Скорость в игре также зависит от ускорителей, узлов и состояния сети в данный момент."
+        "note": "Только загрузка. До 3 файлов на тест. Для каждой попытки ожидание первого байта занимает до 15 с, затем измерение длится до {seconds} с или {size}.",
+        "stopping": "Остановка…",
+        "overall_incomplete": "Для общей оценки нужны корректные результаты обоих тестов."
     },
     "offline_record": {
         "header": "Собственный регистратор (экспериментально)",
@@ -2878,7 +2892,7 @@
                 "print_hint": "Добавляет белую рамку со сведениями о фото.",
                 "spoiler": "Отметить как спойлер",
                 "metadata": "Добавить метаданные скриншота",
-                "metadata_hint": "Сохраняет сведения о мире и игроках, которые VRCX записал в файл.",
+                "metadata_hint": "Файл может содержать сведения о мире, инстансе и игроках, а также ID вашего аватара.",
                 "embed": {
                     "player_count": "Игроков",
                     "people": "Рядом были",
@@ -3371,7 +3385,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "Последняя локальная заметка",
+                    "deleted": "Заметка удалена",
+                    "keep_editing": "Продолжить редактирование",
+                    "use_latest": "Использовать последнюю заметку",
+                    "operation_failed": "Не удалось загрузить заметку. Повторите попытку.",
+                    "stale_editor": "Заметка изменена в другом месте. Выберите версию для сохранения.",
+                    "overwrite": "Заменить моим черновиком"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "Загрузка с этого устройства",
+                        "description": "Отключённые данные не попадут в новые отправки и облачные копии. Старые копии сохранятся. Изменения с других устройств продолжат поступать.",
+                        "assistant": "Диалоги помощника и тексты сообщений",
+                        "memos": "Заметки об игроках, мирах и аватарах",
+                        "disable": "Остановить отправку",
+                        "shared": "Общие или без аккаунта",
+                        "sessions": "Диалоги",
+                        "messages": "Тексты сообщений",
+                        "browsing": "История просмотров",
+                        "logs": "Журналы игры",
+                        "other": "Прочее",
+                        "scope": "Охватывает активность друзей и историю просмотров всех аккаунтов этой базы. Текст выбранных записей отправляется целиком. Зачёркнутые числа не учитываются.",
+                        "switching": "Изменения в очереди и конфликты старого пространства сохранятся локально. Подключитесь к нему снова, чтобы продолжить.",
+                        "backup": "В облачную копию также входят статистика активности и кэш сведений о мирах, аватарах и файлах, включая авторов, названия, описания и ссылки на изображения. Данные входа и файлы изображений исключены.",
+                        "stopped": "Включите отправку этой категории, чтобы сохранить локальный вариант."
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -3933,6 +3973,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura не отправляет статистику использования, установки, запуска и обновлений.",
                         "header": "Данные об использовании",
                         "share": "Делиться анонимными данными об использовании",
                         "description": "Передавать только анонимные сведения, необходимые для улучшения VRCX-0."
@@ -4005,7 +4046,7 @@
                     },
                     "screenshot_helper": {
                         "header": "Справка",
-                        "description": "Введем данные о мире и примерах VRChat Скриншоты как метаданные PNG.",
+                        "description": "Записывает в исходный PNG сведения о мире, инстансе и игроках, а также ID вашего аватара, если он известен. При отправке оригинала эти данные могут стать доступны другим. Если отключить функцию, существующие данные будут индексироваться локально без изменения файла.",
                         "description_tooltip": "Windows Не отображает текстовые метаданные PNG на местах. Используйте инструменты, такие, как ExifTool или инспектор PNG, для просмотра.",
                         "enable": "Включить метаданные скриншота",
                         "modify_filename": "Изменить имя файла",
@@ -4910,7 +4951,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "Управляет выгрузкой и облачным копированием истории дополнительных полей с этого устройства. Фильтры профиля меняют только отображение.",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -6474,6 +6515,7 @@
             "delete_file_confirm_title": "Удалить этот скриншот?",
             "delete_file_confirm_title_bulk": "Удалить скриншотов: {count}?",
             "delete_file_confirm_description": "Файл будет перемещён в корзину.",
+            "original_metadata_warning": "Оригиналы могут содержать сведения о мире, инстансе и игроках, а также ID вашего аватара. Получатели смогут их прочитать. Чтобы не раскрывать их, сначала удалите метаданные из копии.",
             "upload": "Загрузить",
             "search_placeholder": "Люди, миры или имена файлов",
             "no_results": "Ничего не найдено",

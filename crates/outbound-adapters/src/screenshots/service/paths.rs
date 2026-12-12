@@ -5,6 +5,8 @@ pub(super) const SCREENSHOT_READY_RETRY_DELAY: Duration = Duration::from_secs(1)
 pub(super) const SCREENSHOT_CONTENT_FOLDERS: [&str; 3] = ["Prints", "Stickers", "Emoji"];
 pub(super) const SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES: u64 = 500 * 1024 * 1024;
 pub(super) const SCREENSHOT_THUMBNAIL_TARGET_BYTES: u64 = 256 * 1024 * 1024;
+pub(super) const SCREENSHOT_DETAIL_HARD_LIMIT_BYTES: u64 = 1024 * 1024 * 1024;
+pub(super) const SCREENSHOT_DETAIL_TARGET_BYTES: u64 = 800 * 1024 * 1024;
 pub(super) const SCREENSHOT_THUMBNAIL_CLEANUP_INTERVAL_SECONDS: i64 = 60;
 
 pub(super) static SCREENSHOT_THUMBNAIL_LAST_CLEANUP_AT: AtomicI64 = AtomicI64::new(0);

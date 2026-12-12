@@ -137,14 +137,38 @@ pub fn query_profile_history(
             "SELECT id, created_at, 5, field,
                 CASE WHEN previous_value <> '' OR EXISTS (
                     SELECT 1 FROM {prefix}_self_profile_log older
-                    WHERE older.field = log.field AND older.id < log.id
+                    WHERE older.field = log.field AND (older.created_at,older.id) < (log.created_at,log.id)
                 ) THEN json_quote(previous_value) END, json_quote(value), NULL
              FROM {prefix}_self_profile_log log"
         ));
     } else {
+        // Upstream v18 also stored links on bio rows. Do not reference
+        // absent columns or let invalid legacy JSON break the entire page.
+        if query.fields.contains(&vrcx_0_contracts::profile_history::ProfileHistoryField::BioLinks)
+            && !db.execute(
+                "SELECT 1 FROM pragma_table_info(@table) WHERE name IN ('bio_links','previous_bio_links') GROUP BY 1 HAVING COUNT(*)=2",
+                &ParamsBuilder::new().set("table",format!("{prefix}_feed_bio")).build(),
+            )?.is_empty()
+        {
+            sources.push(format!(
+                "SELECT id, created_at, 7, 'bioLinks', old_links, links, NULL FROM (
+                    SELECT id,created_at,
+                        CASE WHEN json_valid(previous_bio_links) THEN json(previous_bio_links) END AS old_links,
+                        CASE WHEN json_valid(bio_links) THEN json(bio_links) END AS links
+                    FROM {prefix}_feed_bio WHERE user_id = @user
+                ) legacy
+                WHERE json_type(links)='array' AND json_type(old_links)='array'
+                  AND old_links <> links AND NOT EXISTS (
+                    SELECT 1 FROM {TABLE_PREFIX}{prefix}{HISTORY_SUFFIX} recent
+                    WHERE recent.user_id=@user AND recent.field='bioLinks'
+                      AND julianday(recent.created_at)=julianday(legacy.created_at)
+                      AND recent.value=legacy.links AND recent.previous_value=legacy.old_links
+                )"
+            ));
+        }
         sources.extend([
             format!("SELECT id, created_at, 4, 'bio', json_quote(previous_bio), json_quote(bio), NULL
-                FROM {prefix}_feed_bio WHERE user_id = @user AND bio IS NOT NULL"),
+                FROM {prefix}_feed_bio WHERE user_id = @user AND bio IS NOT NULL AND previous_bio IS NOT bio"),
             format!("SELECT id, created_at, 3, 'displayName', json_quote(previous_display_name), json_quote(display_name), NULL
                 FROM {prefix}_friend_log_history WHERE user_id = @user AND type = 'DisplayName'
                 AND display_name IS NOT previous_display_name"),

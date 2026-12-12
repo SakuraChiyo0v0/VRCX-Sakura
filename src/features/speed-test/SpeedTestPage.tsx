@@ -139,6 +139,8 @@ export function SpeedTestPage() {
         null
     );
     const runToken = useRef(0);
+    const activeRequest = useRef<Promise<SpeedTestReport> | null>(null);
+    const [stopping, setStopping] = useState(false);
     const targetLoads = useRef<Slots<number>>({ world: 0, avatar: 0 });
     const currentUserId = useRuntimeStore((state) => state.auth.currentUserId);
     const describeError = useCallback(
@@ -180,8 +182,11 @@ export function SpeedTestPage() {
     const loadTargets = useCallback(
         async (kind: SpeedTestTargetKind) => {
             const token = ++targetLoads.current[kind];
+            updateResult(kind, createSlotResult);
             updateTargets(kind, (slot) => ({
                 ...slot,
+                targets: [],
+                index: 0,
                 loading: true,
                 error: null
             }));
@@ -211,12 +216,13 @@ export function SpeedTestPage() {
                 }));
             }
         },
-        [describeError, updateTargets]
+        [describeError, updateTargets, updateResult]
     );
 
     useEffect(() => {
         const loads = targetLoads.current;
         setActiveKind(null);
+        setStopping(false);
         for (const kind of TARGET_KINDS) {
             void loadTargets(kind);
         }
@@ -226,7 +232,8 @@ export function SpeedTestPage() {
             for (const kind of TARGET_KINDS) {
                 loads[kind] += 1;
             }
-            void commands.appSpeedTestCancel();
+            if (activeRequest.current)
+                void commands.appSpeedTestCancel().catch(() => undefined);
         };
     }, [currentUserId, loadTargets]);
 
@@ -242,11 +249,13 @@ export function SpeedTestPage() {
                 report: null,
                 error: null
             }));
+            let attempt = 0;
             const timer = window.setInterval(() => {
+                const current = attempt;
                 void commands
                     .appSpeedTestProgress()
                     .then((progress) => {
-                        if (runToken.current !== token) {
+                        if (runToken.current !== token || current !== attempt) {
                             return;
                         }
                         updateResult(kind, (slot) => ({
@@ -266,10 +275,12 @@ export function SpeedTestPage() {
             try {
                 for (const [index, target] of candidates.entries()) {
                     if (runToken.current !== token) return null;
+                    attempt++;
                     try {
-                        const report = await commands.appSpeedTestRun({
+                        activeRequest.current = commands.appSpeedTestRun({
                             url: target.url
                         });
+                        const report = await activeRequest.current;
                         if (runToken.current === token) {
                             updateResult(kind, (slot) => ({
                                 ...slot,
@@ -305,6 +316,8 @@ export function SpeedTestPage() {
                 }
                 return null;
             } finally {
+                attempt++;
+                if (runToken.current === token) activeRequest.current = null;
                 window.clearInterval(timer);
             }
         },
@@ -312,6 +325,8 @@ export function SpeedTestPage() {
     );
 
     const start = useCallback(async () => {
+        if (TARGET_KINDS.some((kind) => targets[kind].loading)) return;
+        setResults(createResultSlots());
         const token = runToken.current + 1;
         runToken.current = token;
         // 两项依次进行，避免同时下载互相抢带宽。
@@ -327,16 +342,22 @@ export function SpeedTestPage() {
             if (!candidates.length) continue;
             setActiveKind(kind);
             const report = await measure(kind, candidates, token);
-            if (runToken.current !== token || report?.end === 'cancelled') {
-                return;
-            }
+            if (runToken.current !== token) return;
+            if (report?.end === 'cancelled') break;
         }
         setActiveKind(null);
     }, [measure, targets]);
 
-    const stop = useCallback(() => {
-        runToken.current += 1;
-        // 令牌失效后，正在运行的测速不会再回写状态，这里直接标记为已停止。
+    const stop = useCallback(async () => {
+        const token = ++runToken.current;
+        setStopping(true);
+        // Wait for the pending request to unwind before allowing another run.
+        await Promise.allSettled([
+            commands.appSpeedTestCancel(),
+            activeRequest.current
+        ]);
+        if (runToken.current !== token) return;
+        activeRequest.current = null;
         for (const kind of TARGET_KINDS) {
             updateResult(kind, (slot) =>
                 slot.status === 'running'
@@ -345,30 +366,36 @@ export function SpeedTestPage() {
             );
         }
         setActiveKind(null);
-        void commands.appSpeedTestCancel();
+        setStopping(false);
     }, [updateResult]);
 
     function cycleTarget(kind: SpeedTestTargetKind) {
+        updateResult(kind, createSlotResult);
         updateTargets(kind, (current) => ({
             ...current,
             index: (current.index + 1) % Math.max(current.targets.length, 1)
         }));
     }
 
-    const hasTarget = TARGET_KINDS.some((kind) => currentTarget(targets[kind]));
+    const hasTarget =
+        TARGET_KINDS.every((kind) => !targets[kind].loading) &&
+        TARGET_KINDS.some((kind) => currentTarget(targets[kind]));
     const hasResult = TARGET_KINDS.some(
-        (kind) => results[kind].samples.length > 0
+        (kind) => results[kind].status !== 'idle'
     );
     const measuredRates = TARGET_KINDS.flatMap((kind) => {
         const report = results[kind].report;
-        return report &&
+        return results[kind].status === 'done' &&
+            report &&
             report.bytes >= MIN_EVALUABLE_BYTES &&
             report.averageBytesPerSecond !== null
             ? [report.averageBytesPerSecond]
             : [];
     });
     const overallVerdict = evaluateSpeedTest(
-        measuredRates.length ? Math.min(...measuredRates) : null
+        measuredRates.length === TARGET_KINDS.length
+            ? Math.min(...measuredRates)
+            : null
     );
 
     function renderSlot(kind: SpeedTestTargetKind) {
@@ -431,7 +458,7 @@ export function SpeedTestPage() {
                             <RefreshCwIcon />
                             {slot.targets.length > 1
                                 ? t(`${I18N_PREFIX}.change_target`)
-                                : t('common.action.refresh')}
+                                : t('common.actions.refresh')}
                         </Button>
                     </CardTitle>
                     <CardDescription>
@@ -486,13 +513,21 @@ export function SpeedTestPage() {
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                             <Stat
                                 label={t(`${I18N_PREFIX}.average_speed`)}
-                                value={formatSpeed(
-                                    report?.averageBytesPerSecond
-                                )}
+                                value={
+                                    report?.averageBytesPerSecond == null
+                                        ? '—'
+                                        : formatSpeed(
+                                              report.averageBytesPerSecond
+                                          )
+                                }
                             />
                             <Stat
                                 label={t(`${I18N_PREFIX}.peak_speed`)}
-                                value={formatSpeed(report?.peakBytesPerSecond)}
+                                value={
+                                    report?.peakBytesPerSecond == null
+                                        ? '—'
+                                        : formatSpeed(report.peakBytesPerSecond)
+                                }
                             />
                             <Stat
                                 label={t(`${I18N_PREFIX}.first_byte`)}
@@ -516,7 +551,14 @@ export function SpeedTestPage() {
                                 <span className="font-medium">
                                     {t(`${I18N_PREFIX}.verdict_title`)}
                                 </span>
-                                <span>{t(verdict.key)}</span>
+                                <span>
+                                    {t(
+                                        verdict.level === 'unknown'
+                                            ? verdict.key
+                                            : 'speed_test.resource_' +
+                                                  verdict.level
+                                    )}
+                                </span>
                             </p>
                         ) : null}
                     </CardContent>
@@ -532,12 +574,15 @@ export function SpeedTestPage() {
                     activeKind ? (
                         <Button
                             type="button"
-                            onClick={stop}
+                            onClick={() => void stop()}
+                            disabled={stopping}
                             size="sm"
                             variant="destructive"
                         >
                             <SquareIcon />
-                            {t(`${I18N_PREFIX}.stop`)}
+                            {t(
+                                `${I18N_PREFIX}.${stopping ? 'stopping' : 'stop'}`
+                            )}
                         </Button>
                     ) : (
                         <Button
@@ -566,9 +611,11 @@ export function SpeedTestPage() {
                                 {t(`${I18N_PREFIX}.overall_title`)}
                             </span>
                             <span className="text-sm">
-                                {measuredRates.length > 0
+                                {measuredRates.length === TARGET_KINDS.length
                                     ? t(overallVerdict.key)
-                                    : t(`${I18N_PREFIX}.overall_pending`)}
+                                    : hasResult && !activeKind
+                                      ? t(`${I18N_PREFIX}.overall_incomplete`)
+                                      : t(`${I18N_PREFIX}.overall_pending`)}
                             </span>
                             <p className="text-muted-foreground mt-2 text-xs">
                                 {t(`${I18N_PREFIX}.note`, {

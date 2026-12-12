@@ -1,4 +1,4 @@
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -36,10 +36,12 @@ struct TtsRequest {
     text: String,
     voice_id: Option<String>,
     volume: u8,
+    playback: Option<Arc<()>>,
 }
 
 pub struct SystemTtsEngine {
     sender: Mutex<mpsc::Sender<TtsRequest>>,
+    playback: Arc<()>,
 }
 
 impl Default for SystemTtsEngine {
@@ -59,7 +61,13 @@ impl SystemTtsEngine {
         }
         Self {
             sender: Mutex::new(sender),
+            playback: Arc::new(()),
         }
+    }
+
+    // A non-empty request owns a token from queueing until native playback ends.
+    pub fn is_playing(&self) -> bool {
+        Arc::strong_count(&self.playback) > 1
     }
 }
 
@@ -76,6 +84,7 @@ impl TtsEngine for SystemTtsEngine {
                 .filter(|value| !value.is_empty())
                 .map(ToString::to_string),
             volume: volume.min(DEFAULT_TTS_VOLUME),
+            playback: (!text.trim().is_empty() && volume > 0).then(|| Arc::clone(&self.playback)),
         };
         let sender = self
             .sender
@@ -90,6 +99,7 @@ impl TtsEngine for SystemTtsEngine {
 #[cfg(all(not(windows), not(target_os = "macos")))]
 fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
     let mut child = None;
+    let mut _playback = None;
     loop {
         let request = if child.is_some() {
             match receiver.try_recv() {
@@ -98,6 +108,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
                 Err(mpsc::TryRecvError::Disconnected) => break,
             }
         } else {
+            _playback = None;
             match receiver.recv() {
                 Ok(request) => Some(request),
                 Err(_) => break,
@@ -105,6 +116,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
         };
 
         if let Some(request) = request {
+            _playback = request.playback;
             stop_child(&mut child);
             if !request.text.trim().is_empty() && request.volume > 0 {
                 match spawn_tts_child(&request.text, request.voice_id.as_deref(), request.volume) {
@@ -138,6 +150,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
         }
     };
 
+    let mut _playback = None;
     loop {
         let speaking = match synthesizer.is_speaking() {
             Ok(speaking) => speaking,
@@ -153,6 +166,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
                 Err(mpsc::TryRecvError::Disconnected) => break,
             }
         } else {
+            _playback = None;
             match receiver.recv() {
                 Ok(request) => Some(request),
                 Err(_) => break,
@@ -160,6 +174,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
         };
 
         if let Some(request) = request {
+            _playback = request.playback;
             if let Err(error) = synthesizer.stop() {
                 warn_windows_tts_stop_once(&error);
             }
@@ -188,6 +203,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
     use objc2_foundation::NSString;
 
     let synthesizer = autoreleasepool(|_| unsafe { AVSpeechSynthesizer::new() });
+    let mut _playback = None;
     loop {
         let request = if unsafe { synthesizer.isSpeaking() } {
             match receiver.try_recv() {
@@ -196,6 +212,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
                 Err(mpsc::TryRecvError::Disconnected) => break,
             }
         } else {
+            _playback = None;
             match receiver.recv() {
                 Ok(request) => Some(request),
                 Err(_) => break,
@@ -203,6 +220,7 @@ fn run_tts_worker(receiver: mpsc::Receiver<TtsRequest>) {
         };
 
         if let Some(request) = request {
+            _playback = request.playback;
             unsafe {
                 synthesizer.stopSpeakingAtBoundary(AVSpeechBoundary::Immediate);
             }
@@ -607,6 +625,35 @@ fn platform_voices() -> Vec<TtsVoice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_tracks_queued_and_active_speech_per_engine() {
+        let engine = || {
+            let (sender, receiver) = mpsc::channel();
+            (
+                SystemTtsEngine {
+                    sender: Mutex::new(sender),
+                    playback: Arc::new(()),
+                },
+                receiver,
+            )
+        };
+        let (tool, requests) = engine();
+        let (notifications, alerts) = engine();
+        tool.speak("first", None, 100).unwrap();
+        assert!(tool.is_playing());
+        assert!(!notifications.is_playing());
+        let playing = requests.try_recv().unwrap();
+        assert!(tool.is_playing());
+        notifications.speak("alert", None, 100).unwrap();
+        drop(playing);
+        assert!(!tool.is_playing());
+        tool.speak("", None, 0).unwrap();
+        assert!(!tool.is_playing());
+        assert!(notifications.is_playing());
+        drop(alerts.try_recv().unwrap());
+        assert!(!notifications.is_playing());
+    }
 
     #[cfg(windows)]
     #[test]

@@ -449,12 +449,8 @@ impl LocalDataRuntime {
             .browse_history_delete(owner_user_id, entity_kind, entity_id)
     }
 
-    pub fn browse_history_clear(
-        &self,
-        owner_user_id: OwnerId,
-        entity_kind: Option<BrowseHistoryEntityKind>,
-    ) -> Result<i64> {
-        self.store.browse_history_clear(owner_user_id, entity_kind)
+    pub fn browse_history_clear(&self, input: BrowseHistoryQueryInput) -> Result<i64> {
+        self.store.browse_history_clear(input)
     }
 
     pub fn browse_history_retention_days_get(&self) -> Result<i64> {

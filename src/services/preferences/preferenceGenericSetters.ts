@@ -78,9 +78,15 @@ import type {
 
 export async function setAppLanguagePreference(language: string | null) {
     const nextLanguage = normalizeLanguageCode(language);
+    await configRepository.setString('appLanguage', nextLanguage);
+    await applyAppLanguage(nextLanguage);
+}
+
+// Sync has already persisted the selected language. Reapplying it must not
+// turn a remote change into another write or overwrite a newer local edit.
+export async function applyAppLanguage(nextLanguage: string) {
     useShellStore.getState().setLocale(nextLanguage);
     setDocumentLanguage(nextLanguage);
-    await configRepository.setString('appLanguage', nextLanguage);
     const [fontFamily, cjkFontPack, customFontFamily] = await Promise.all([
         configRepository.getString('VRCX_fontFamily', APP_FONT_DEFAULT_KEY),
         configRepository.getString(

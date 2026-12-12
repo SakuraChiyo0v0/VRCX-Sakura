@@ -27,6 +27,7 @@ pub struct GameLogProcessEvent {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenshotInput {
+    pub game_user_id: Option<String>,
     pub created_at: String,
     pub path: String,
     pub snapshot: RuntimeSnapshot,
@@ -315,10 +316,11 @@ impl GameLogIngestEngine {
                         .side_effects
                         .push(GameLogSideEffect::ApiRequest { url: url.clone() });
                 }
-                GameLogEventKind::Screenshot { path } => {
+                GameLogEventKind::Screenshot { path, game_user_id } => {
                     output
                         .side_effects
                         .push(GameLogSideEffect::Screenshot(ScreenshotInput {
+                            game_user_id: game_user_id.clone(),
                             created_at: event.created_at.clone(),
                             path: path.clone(),
                             snapshot: self.state.snapshot(),

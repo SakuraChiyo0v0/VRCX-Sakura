@@ -4,9 +4,9 @@ mod share;
 pub use share::{print_file_stem, ScreenshotShareService};
 
 pub use service::{
-    add_screenshot_metadata, can_decode_image, ensure_screenshot_preview,
-    ensure_screenshot_thumbnail, extra_screenshot_data, forget_screenshot_file,
-    get_screenshot_metadata, has_vrcx_metadata, index_new_screenshot,
+    add_screenshot_metadata, can_decode_image, ensure_screenshot_detail_preview,
+    ensure_screenshot_preview, ensure_screenshot_thumbnail, extra_screenshot_data,
+    forget_screenshot_file, get_screenshot_metadata, has_vrcx_metadata, index_new_screenshot,
     is_managed_screenshot_file_path, is_path_inside_directory, is_png_file,
     is_screenshot_library_file_path, is_vrchat_screenshot_file_path, last_screenshot,
     list_screenshot_folder_images, list_screenshots_in_windows, list_world_screenshots,

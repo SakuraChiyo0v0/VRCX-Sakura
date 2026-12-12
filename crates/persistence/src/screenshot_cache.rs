@@ -16,7 +16,8 @@ use crate::{Error, Result};
 const TAKEN_BY: &str = "(CASE WHEN json_valid(metadata_json)
     THEN COALESCE(json_extract(metadata_json, '$.author.id'), '') ELSE '' END)";
 
-pub const SCREENSHOT_LIBRARY_INDEX_VERSION: i64 = 2;
+// Re-read v2 entries so a native author without an ID can inherit the VRCX avatar.
+pub const SCREENSHOT_LIBRARY_INDEX_VERSION: i64 = 3;
 
 #[derive(Clone, Debug)]
 pub struct ScreenshotLibraryEntry {
@@ -335,7 +336,7 @@ impl MetadataCacheDb {
     pub fn mark_library_entry_stale_for_test(&self, path: &str) -> Result<()> {
         self.with_conn(|conn| {
             conn.execute(
-            "UPDATE screenshot_files SET index_version = 0, metadata_json = NULL WHERE path = ?1",
+            "UPDATE screenshot_files SET index_version = 2, metadata_json = NULL WHERE path = ?1",
             [path],
         )
         .map_err(|error| Error::sqlite_with_context("mark screenshot row stale", error))?;

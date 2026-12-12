@@ -1,7 +1,7 @@
 {
     "voice_tool": {
         "kikitan_notice": "监听时，麦克风音频会发送给 Bing，切换页面后仍会继续监听。",
-        "translation_notice": "翻译模式下，识别原文会发送给 {provider}。",
+        "translation_notice": "原文会发送给 {provider}。切换翻译通道将丢弃尚未发送的语句。",
         "translation_provider": "翻译通道",
         "provider_google": "Google 翻译",
         "provider_baidu": "百度翻译",
@@ -39,17 +39,22 @@
         "no_voices": "没有可用的系统语音，请在系统语言设置中安装语音。",
         "loading": "正在读取语音设置…",
         "phase": {
-            "connecting": "正在连接 Kikitan 语音服务…",
+            "connecting": "正在连接，请稍后再说话…",
             "idle": "已暂停监听",
-            "listening": "正在监听语音…",
-            "translating": "正在翻译…"
+            "listening": "正在监听，可以说话了。",
+            "translating": "正在翻译…",
+            "reconnecting": "正在重新连接，期间可能漏掉语音…"
         },
-        "send_on_phrase_end": "一句话说完后自动发送到 VRChat",
-        "chatbox_sent": "已发送到 VRChat",
-        "result_changed": "VRChat 房间或登录状态已变更，本句未发送。",
+        "send_on_phrase_end": "每句话说完后通过 OSC 自动发送。",
+        "chatbox_sent": "已在本机提交 OSC 消息。无法确认 VRChat 是否收到。",
+        "result_changed": "房间或登录状态已变更，已丢弃待发送的语句。",
         "chatbox_isolated": "游戏隔离已开启。关闭后即可发到 VRChat Chatbox。",
         "chatbox_send_failed": "无法发到 VRChat 的 OSC 地址。请检查 Chatbox 设置中的 OSC 主机和端口。",
-        "streaming_failed": "无法连接 Kikitan 语音服务，请检查网络后重试。"
+        "streaming_failed": "无法连接 Kikitan 语音服务，请检查网络后重试。",
+        "offline": "网络已断开。请联网后重新点击开始监听。",
+        "status_unknown": "暂时无法确认麦克风状态。",
+        "force_stop": "立即停止监听",
+        "truncated": "已达到 144 字符或 9 行上限。发送内容如下。"
     },
     "empty_state": {
         "dashboard_title": "搭建你的仪表板",
@@ -160,12 +165,12 @@
         },
         "actions": {
             "clear_all": "清空全部",
-            "clear_kind": "清空当前显示的项目",
+            "clear_kind": "清空筛选结果",
             "remove": "从记录中移除"
         },
         "confirmation": {
             "title": "清空浏览记录？",
-            "description": "这会从此设备删除当前筛选范围内的浏览记录。"
+            "description": "从本机清空所有符合当前筛选条件的浏览记录，包括尚未加载的记录。其他设备和云端已有记录会保留。"
         },
         "clear_failed": "无法清空浏览记录。",
         "remove_failed": "无法从浏览记录中移除此项目。"
@@ -625,6 +630,11 @@
         "first_byte": "首字节延迟",
         "downloaded": "已下载",
         "verdict_title": "评估结果",
+        "resource_excellent": "很快",
+        "resource_good": "较快",
+        "resource_fair": "一般",
+        "resource_poor": "较慢",
+        "resource_bad": "很慢",
         "verdict_excellent": "很快，大型世界和模型都能较快加载。",
         "verdict_good": "良好，多数世界和模型都能在可接受的时间内加载。",
         "verdict_fair": "一般，小型模型没问题，大型世界需要等待较长时间。",
@@ -642,7 +652,9 @@
         "connection_failed": "无法连接 VRChat，请检查本机网络或 Sakura 的代理设置。",
         "http_error": "VRChat 返回 HTTP {status}。",
         "error": "测速失败：{message}",
-        "note": "只测试下载，不上传。每项最多下载 {size} 的真实资源，最长 {seconds} 秒。结果反映本机当前线路到 VRChat 资源服务器的速度；游戏内的实际速度还会受到加速器、节点和当时网络状况的影响。"
+        "note": "只测试下载。每项最多尝试 3 个文件，每次等待首字节最长 15 秒，收到后最多下载 {seconds} 秒或 {size}。",
+        "stopping": "正在停止…",
+        "overall_incomplete": "世界和模型两项都有有效结果后才能给出综合评估。"
     },
     "offline_record": {
         "header": "自建记录端（实验性）",
@@ -2873,7 +2885,7 @@
                 "print_hint": "加上白边和拍摄信息。",
                 "spoiler": "标记为剧透",
                 "metadata": "附带截图元数据",
-                "metadata_hint": "保留 VRCX 写入文件的世界和玩家信息。",
+                "metadata_hint": "发送的文件可能包含世界、房间、玩家信息和你的模型 ID。",
                 "embed": {
                     "player_count": "房间人数",
                     "people": "同行",
@@ -3413,7 +3425,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "最新本地备注",
+                    "deleted": "备注已删除",
+                    "keep_editing": "保留草稿并继续编辑",
+                    "use_latest": "采用最新备注",
+                    "operation_failed": "无法读取最新备注，请重试。",
+                    "stale_editor": "备注已在其他地方修改，请选择要保留的版本。",
+                    "overwrite": "用我的草稿覆盖"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "本机上传范围",
+                        "description": "关闭某项后，本机不再同步上传或云备份该类数据。已有云端副本会保留，本机仍可接收其他设备的更新。",
+                        "assistant": "助手会话和消息正文",
+                        "memos": "用户、世界和模型备注",
+                        "disable": "停止上传",
+                        "shared": "跨账号或未标明账号",
+                        "sessions": "会话",
+                        "messages": "消息正文",
+                        "browsing": "浏览记录",
+                        "logs": "游戏日志",
+                        "other": "其他",
+                        "scope": "此资料库中所有账号的记录都在范围内，包括好友动态和浏览记录。勾选项会上传完整内容，划掉的数量未计入。",
+                        "switching": "切换后，旧空间的待发送记录和冲突将保存在本机。重连旧空间即可继续处理。",
+                        "backup": "与日常同步不同，云备份还包含世界、模型和文件的缓存信息及活动统计，如作者、名称、简介和图片链接。不会备份登录凭据或图片文件。",
+                        "stopped": "此类数据已停止上传。启用后可保留本地版本。"
+                    },
                     "dedup": {
                         "title": "历史记录去重",
                         "description": "比较本机和 PostgreSQL 的事件记录，查找先前同步留下的重复项。",
@@ -4042,6 +4080,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura 已停用匿名统计，包括安装、启动和版本更新上报。",
                         "header": "使用数据",
                         "share": "共享匿名使用数据",
                         "description": "仅共享改进 VRCX-0 所需的匿名信息。"
@@ -4114,7 +4153,7 @@
                     },
                     "screenshot_helper": {
                         "header": "截图助手",
-                        "description": "在拍摄的照片的元数据中添加世界 ID/世界名称",
+                        "description": "开启后会把世界、房间和玩家信息写入 PNG 原图，能确认时还会写入你的模型 ID。分享原图可能带出这些信息。关闭后仅在本地索引已有信息，不会删除原图中的记录。",
                         "description_tooltip": "Windows 不支持直接查看 PNG 元数据，但可以用 exiftool 等命令行工具、PNG 信息查看器或十六进制编辑器查看。",
                         "enable": "启用",
                         "modify_filename": "同时修改文件名",
@@ -5007,7 +5046,7 @@
                 "before": "修改前",
                 "after": "修改后",
                 "sync_title": "资料历史上传",
-                "sync_description": "将本机新增字段的资料历史上传到当前同步空间。",
+                "sync_description": "只控制本机新增资料字段的上传和云备份。资料页的筛选仅影响显示，不限制上传范围。",
                 "sync_enable": "启用上传",
                 "sync_confirm": "请先将这个同步空间里的所有 Sakura 客户端升级到支持资料历史的版本。上传历史后，旧版客户端可能无法继续同步。",
                 "fields": {
@@ -6629,6 +6668,7 @@
             "delete_file_confirm_title": "删除这张截图？",
             "delete_file_confirm_title_bulk": "删除 {count} 张截图？",
             "delete_file_confirm_description": "文件会被移到系统回收站。",
+            "original_metadata_warning": "原图可能包含世界、房间、玩家信息和你的模型 ID。收到文件的人可以读取这些信息。要避免带出，请先在副本中移除元数据。",
             "upload": "上传到在线相册",
             "search_placeholder": "人物、世界或文件名",
             "no_results": "未找到结果",

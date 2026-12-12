@@ -78,6 +78,20 @@ describe('screenshotThumbnailQueue', () => {
         await expect(second.promise).resolves.toBe('thumbnail');
     });
 
+    it('only shares requests for the same version of a file', async () => {
+        mocks.ensureScreenshotThumbnail
+            .mockResolvedValueOnce('before')
+            .mockResolvedValueOnce('after');
+        const first = requestScreenshotThumbnail('same.png', '10:100');
+        const second = requestScreenshotThumbnail('same.png', '11:100');
+        const shared = requestScreenshotThumbnail('same.png', '11:100');
+
+        expect(second.promise).toBe(shared.promise);
+        expect(mocks.ensureScreenshotThumbnail).toHaveBeenCalledTimes(2);
+        await expect(first.promise).resolves.toBe('before');
+        await expect(second.promise).resolves.toBe('after');
+    });
+
     it('rejects queued work after its last subscriber cancels', async () => {
         const first = deferred<string>();
         const second = deferred<string>();

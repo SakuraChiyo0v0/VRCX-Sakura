@@ -10,7 +10,10 @@ use vrcx_0_persistence::DatabaseService;
 use vrcx_0_persistence::{dataset, memos, secrets};
 use vrcx_0_sync_protocol::dataset::DatasetRow;
 
-pub use vrcx_0_persistence::dataset::{dependency_rank, ApplyReport, DatasetSnapshot};
+pub use vrcx_0_persistence::dataset::{
+    dependency_rank, portable_config_key, ApplyReport, DatasetAccountPreview, DatasetSnapshot,
+    DatasetUploads,
+};
 pub use vrcx_0_persistence::profile_backup::DATABASE_FILE_NAME;
 pub use vrcx_0_persistence::{Error as DatasetReplicaError, Result as DatasetReplicaResult};
 
@@ -24,6 +27,15 @@ impl LocalDatasetReplica {
 
     pub fn scan(&self) -> DatasetReplicaResult<DatasetSnapshot> {
         dataset::scan(&self.0)
+    }
+
+    pub fn lookup_conflicts(
+        &self,
+        remote: &[DatasetRow],
+    ) -> DatasetReplicaResult<
+        std::collections::BTreeMap<vrcx_0_sync_protocol::dataset::DatasetKey, String>,
+    > {
+        dataset::lookup_conflicts(&self.0, remote)
     }
 
     pub fn profile_id(&self) -> DatasetReplicaResult<Option<String>> {
@@ -85,10 +97,10 @@ impl LocalDatasetReplica {
         archive: &Path,
         app_version: String,
         created_at: String,
-        allow_profile_history: bool,
+        uploads: DatasetUploads,
     ) -> DatasetReplicaResult<()> {
         self.0.vacuum_into(sqlite)?;
-        dataset::sanitize_backup_snapshot(sqlite, allow_profile_history)?;
+        dataset::sanitize_backup_snapshot(sqlite, uploads)?;
         let db_version = read_profile_database_version(sqlite)?;
         create_backup_archive(
             sqlite,

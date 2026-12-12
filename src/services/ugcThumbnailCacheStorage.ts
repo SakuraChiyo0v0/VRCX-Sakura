@@ -53,7 +53,8 @@ export async function deleteUgcThumbnailGroup(prefix: string) {
 
 export async function writeUgcThumbnail(
     key: string,
-    value?: CachedUgcThumbnail
+    value?: CachedUgcThumbnail,
+    removeOnlySource?: string
 ) {
     const db = await openDatabase();
     return new Promise<void>((resolve, reject) => {
@@ -61,6 +62,15 @@ export async function writeUgcThumbnail(
         const store = transaction.objectStore(STORE);
         transaction.oncomplete = () => resolve();
         transaction.onabort = () => reject(transaction.error);
+        if (!value && removeOnlySource) {
+            const read = store.get(key);
+            read.onsuccess = () => {
+                if (read.result?.source === removeOnlySource) {
+                    store.delete(key);
+                }
+            };
+            return;
+        }
         if (!value) {
             store.delete(key);
             return;

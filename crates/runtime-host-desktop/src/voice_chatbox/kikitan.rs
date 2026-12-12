@@ -31,7 +31,6 @@ const SAMPLE_RATE: u32 = 16_000;
 const BYTES_PER_SECOND: u32 = SAMPLE_RATE * 2;
 const WINDOWS_UNIX_EPOCH_DIFF: i64 = 11_644_473_600;
 const FILETIME_TICKS_PER_SECOND: i64 = 10_000_000;
-const STREAM_HOST: &str = "speech.platform.bing.com";
 const STREAM_ENDPOINT: &str =
     "wss://speech.platform.bing.com/speech/recognition/edge/interactive/v1";
 
@@ -242,9 +241,10 @@ async fn connect(language: &str, proxy: Option<&str>) -> Result<(Socket, Turn), 
         option_env!("SAKURA_KIKITAN_CLIENT_VERSION").ok_or(VoiceIssue::ServiceUnavailable)?;
     let handshake = request(language, client, version)?;
     let mut socket = tokio::time::timeout(CONNECTION_TIMEOUT, async {
-        let stream = vrcx_0_vrchat_client::realtime::resolve_tcp_stream(STREAM_HOST, 443, proxy)
-            .await
-            .map_err(|_| VoiceIssue::NetworkUnavailable)?;
+        let stream =
+            vrcx_0_outbound_adapters::ProxyConnectivityAdapter::connect_speech_stream(proxy)
+                .await
+                .map_err(|_| VoiceIssue::NetworkUnavailable)?;
         client_async_tls(handshake, stream)
             .await
             .map(|(socket, _)| socket)
@@ -293,7 +293,6 @@ async fn reconnect(
 
 struct FinalSpeech {
     text: String,
-    context: VoiceContext,
     target_language: String,
     recognized_at: Instant,
 }
@@ -304,27 +303,33 @@ pub(super) async fn listen(
     settings: VoiceSettings,
     mode: VoiceListeningMode,
     end: mpsc::Receiver<()>,
+    context: VoiceContext,
 ) -> Result<(), VoiceIssue> {
     let (finished, mut utterances) = async_mpsc::channel::<FinalSpeech>(8);
     let (output, mut outgoing) =
-        async_mpsc::channel::<(VoicePreview, VoiceContext, Instant)>(CAPTION_QUEUE_CAPACITY);
+        async_mpsc::channel::<(VoicePreview, Instant)>(CAPTION_QUEUE_CAPACITY);
+    let credentials = {
+        let state = runtime.lock();
+        if state.id != id {
+            return Ok(());
+        }
+        state.baidu_credentials.clone()
+    };
     let client = match mode {
         VoiceListeningMode::Translation => Some(runtime.translation_client()?),
         VoiceListeningMode::Transcription => None,
     };
     let process = async {
         while let Some(utterance) = utterances.recv().await {
+            ensure_context(runtime, &context)?;
             let Some(preview) = runtime.begin_preview(id, utterance.text) else {
                 return Ok(());
             };
             let translation = if let Some(ref client) = client {
-                let Some((provider, credentials)) = runtime.translation_provider(id) else {
-                    return Ok(());
-                };
                 if !runtime.set_phase(id, VoicePhase::Translating) {
                     return Ok(());
                 }
-                match provider {
+                match settings.translation_provider {
                     VoiceTranslationProvider::Google => {
                         google_translate(client, &preview.transcript, &utterance.target_language)
                             .await
@@ -343,15 +348,13 @@ pub(super) async fn listen(
             } else {
                 Ok(None)
             };
+            ensure_context(runtime, &context)?;
             let Some(preview) = runtime.finish_preview(id, preview, translation) else {
                 return Ok(());
             };
             if preview.send_text.is_some() {
                 let preview_id = preview.id;
-                if output
-                    .try_send((preview, utterance.context, utterance.recognized_at))
-                    .is_err()
-                {
+                if output.try_send((preview, utterance.recognized_at)).is_err() {
                     runtime.note_caption_skipped(id, preview_id);
                 }
             }
@@ -359,7 +362,8 @@ pub(super) async fn listen(
         Ok(())
     };
     let send_to_game = async {
-        while let Some((preview, context, recognized_at)) = outgoing.recv().await {
+        while let Some((preview, recognized_at)) = outgoing.recv().await {
+            ensure_context(runtime, &context)?;
             if recognized_at.elapsed() >= CAPTION_MAX_AGE {
                 runtime.note_caption_skipped(id, preview.id);
                 continue;
@@ -372,7 +376,7 @@ pub(super) async fn listen(
         Ok(())
     };
     tokio::select! {
-        result = stream(runtime, id, &settings, end, finished) => result,
+        result = stream(runtime, id, &settings, end, finished, &context) => result,
         result = process => result,
         result = send_to_game => result,
     }
@@ -382,12 +386,20 @@ fn caption_interval(chars: usize) -> Duration {
     Duration::from_millis(chars as u64 * 30).max(CAPTION_MIN_INTERVAL)
 }
 
+fn ensure_context(runtime: &VoiceChatbox, expected: &VoiceContext) -> Result<(), VoiceIssue> {
+    if (runtime.context)() != *expected {
+        return Err(VoiceIssue::ContextChanged);
+    }
+    Ok(())
+}
+
 async fn stream(
     runtime: &Arc<VoiceChatbox>,
     id: u32,
     settings: &VoiceSettings,
     end: mpsc::Receiver<()>,
     finished: async_mpsc::Sender<FinalSpeech>,
+    context: &VoiceContext,
 ) -> Result<(), VoiceIssue> {
     let language = match settings.source_language {
         VoiceLanguage::Chinese => "zh-CN",
@@ -397,6 +409,7 @@ async fn stream(
     };
     let proxy = (runtime.network_proxy)();
     let (mut socket, mut turn) = connect(language, proxy.as_deref()).await?;
+    ensure_context(runtime, context)?;
     let (audio_out, mut audio_in) = async_mpsc::channel(64);
     let device = settings.device_id.clone();
     std::thread::Builder::new()
@@ -410,11 +423,11 @@ async fn stream(
         tokio::pin!(deadline);
         let mut ready = false;
         let mut connected = false;
-        let mut utterance_context = None;
         loop {
             tokio::select! {
                 _ = &mut deadline, if !ready => return Err(VoiceIssue::Timeout),
                 audio = audio_in.recv() => {
+                    ensure_context(runtime, context)?;
                     let pcm = audio.ok_or(VoiceIssue::DeviceUnavailable)??;
                     if send(&mut socket, turn.frame(&pcm, false)).await.is_err() {
                         break;
@@ -422,6 +435,7 @@ async fn stream(
                     bytes_sent = bytes_sent.saturating_add(pcm.len() as u64);
                 }
                 incoming = socket.next() => {
+                    ensure_context(runtime, context)?;
                     let event = match incoming {
                         Some(Ok(Message::Text(text))) => parse_event(&text)?,
                         None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
@@ -438,7 +452,6 @@ async fn stream(
                         }
                         Event::TurnEnd => {
                             runtime.set_partial(id, None);
-                            utterance_context = None;
                             if turn.number >= STREAMS_PER_CONNECTION {
                                 break;
                             }
@@ -452,18 +465,16 @@ async fn stream(
                             deadline.as_mut().reset(tokio::time::Instant::now() + CONNECTION_TIMEOUT);
                         }
                         Event::Partial(text) => {
-                            utterance_context.get_or_insert_with(|| (runtime.context)());
                             runtime.set_partial(id, Some(text.chars().take(4000).collect()));
                         }
                         Event::Final(text) => {
                             runtime.set_partial(id, None);
-                            let context = utterance_context.take().unwrap_or_else(|| (runtime.context)());
                             let text: String = text.trim().chars().take(4000).collect();
                             if !text.is_empty() {
                                 let Some(target_language) = runtime.target_language(id) else {
                                     return Ok(());
                                 };
-                                finished.try_send(FinalSpeech { text, context, target_language, recognized_at: Instant::now() })
+                                finished.try_send(FinalSpeech { text, target_language, recognized_at: Instant::now() })
                                     .map_err(|_| VoiceIssue::ProcessingOverload)?;
                             }
                         }
@@ -474,7 +485,7 @@ async fn stream(
         }
 
         runtime.set_partial(id, None);
-        if !runtime.set_phase(id, VoicePhase::Connecting) {
+        if !runtime.set_phase(id, VoicePhase::Reconnecting) {
             return Ok(());
         }
         // A server that closes immediately should report a fault instead of reconnecting forever.
@@ -550,6 +561,29 @@ pub(super) async fn google_translate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_change_invalidates_the_stream_before_any_hypothesis_or_final() {
+        let room = Arc::new(std::sync::Mutex::new(VoiceContext {
+            running: true,
+            location: Some(("room-a".into(), "1".into())),
+            ..Default::default()
+        }));
+        let captured = room.lock().unwrap().clone();
+        let current = room.clone();
+        let runtime = VoiceChatbox::new(
+            tempfile::tempdir().unwrap().path().join("voice.json"),
+            move || current.lock().unwrap().clone(),
+            |_| unreachable!(),
+            || None,
+        );
+        assert_eq!(ensure_context(&runtime, &captured), Ok(()));
+        room.lock().unwrap().location = Some(("room-b".into(), "2".into()));
+        assert_eq!(
+            ensure_context(&runtime, &captured),
+            Err(VoiceIssue::ContextChanged)
+        );
+    }
 
     #[test]
     fn short_captions_keep_the_minimum_interval_and_long_ones_get_more_time() {

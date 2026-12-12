@@ -67,7 +67,7 @@ fn set_profile_id(db: &DatabaseService, renew: bool) -> Result<String> {
 
 /// Redact a freshly staged backup copy before it can be sent to PostgreSQL.
 /// This function modifies the supplied file and must never receive the active profile path.
-pub fn sanitize_backup_snapshot(path: &Path, allow_profile_history: bool) -> Result<()> {
+pub fn sanitize_backup_snapshot(path: &Path, uploads: super::DatasetUploads) -> Result<()> {
     if !path.is_file() {
         return Err(invalid("同步备份副本不存在。"));
     }
@@ -124,10 +124,18 @@ pub fn sanitize_backup_snapshot(path: &Path, allow_profile_history: bool) -> Res
                 "备份包含未登记的数据表 {table}，无法确认是否可上传。"
             )));
         }
+        if !uploads.allows(&table)
+            && matches!(classify(&table), TableClass::Business(_, _))
+            && !table.starts_with("dataset_sync_")
+        {
+            let name = quote(&table)?;
+            tx.execute(&format!("DELETE FROM {name}"), [])
+                .map_err(Error::sqlite)?;
+        }
         if table == PROFILE_TABLE
             || table.starts_with("memo_sync_")
             || (table.starts_with("dataset_sync_")
-                && !(allow_profile_history
+                && !(uploads.profile_history
                     && table.ends_with(crate::profile_history::HISTORY_SUFFIX)))
         {
             let name = quote(&table)?;

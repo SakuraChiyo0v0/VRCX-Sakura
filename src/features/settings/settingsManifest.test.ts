@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import en from '@/localization/en.json';
+import zh from '@/localization/zh-CN.json';
 import {
     getSettingsCard,
     getSettingsManifestEntry,
     SETTINGS_CARDS,
     SETTINGS_MANIFEST
 } from '@/shared/constants/settingsManifest';
+import {
+    buildSettingsSearchIndex,
+    searchSettingsIndex
+} from '@/shared/utils/settingsSearch';
 
 import {
     getSettingPreferenceKey,
@@ -36,6 +41,29 @@ function hasEnglishString(key: string) {
 }
 
 describe('settings manifest', () => {
+    it('points Chinese duplicate searches to the actual cleanup action', () => {
+        const index = buildSettingsSearchIndex(
+            [
+                (key) => {
+                    let current: unknown = zh;
+                    for (const field of key.split('.'))
+                        current = (current as Record<string, unknown>)?.[field];
+                    return typeof current === 'string' ? current : key;
+                }
+            ],
+            {
+                platform: 'windows',
+                gameLogIngest: true,
+                updateCheckDisabledBuild: false
+            }
+        );
+        for (const query of ['重复', '去重', '查找重复']) {
+            expect(
+                searchSettingsIndex(index, query).map((entry) => entry.id)
+            ).toContain('integrations.dataset-sync.dedup');
+        }
+    });
+
     it('registers every settingId used on the settings page', () => {
         const pageIds = collectPageSettingIds();
         const unknownIds = pageIds.filter(

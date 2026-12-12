@@ -1,16 +1,23 @@
+use std::sync::Mutex;
+
 use vrcx_0_core::time::now_unix_seconds;
+use vrcx_0_media::screenshot_thumbnail::{
+    encode_screenshot_detail_preview_webp, encode_screenshot_preview_webp,
+    encode_screenshot_thumbnail_webp, screenshot_detail_preview_cache_key,
+    screenshot_preview_cache_key, screenshot_thumbnail_cache_key, screenshot_thumbnail_files,
+    screenshot_thumbnail_source_state,
+    validate_screenshot_thumbnail_source as validate_thumbnail_media_source,
+    write_thumbnail_atomically, ScreenshotThumbnailFile,
+};
 
 use super::paths::{
-    path_string, SCREENSHOT_THUMBNAIL_CLEANUP_INTERVAL_SECONDS,
-    SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES, SCREENSHOT_THUMBNAIL_LAST_CLEANUP_AT,
-    SCREENSHOT_THUMBNAIL_TARGET_BYTES,
+    is_png_path, path_string, SCREENSHOT_DETAIL_HARD_LIMIT_BYTES, SCREENSHOT_DETAIL_TARGET_BYTES,
+    SCREENSHOT_THUMBNAIL_CLEANUP_INTERVAL_SECONDS, SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES,
+    SCREENSHOT_THUMBNAIL_LAST_CLEANUP_AT, SCREENSHOT_THUMBNAIL_TARGET_BYTES,
 };
 use super::{
-    encode_screenshot_preview_webp, encode_screenshot_thumbnail_webp, is_path_inside_directory,
-    is_png_file, screenshot_preview_cache_key, screenshot_thumbnail_cache_key,
-    screenshot_thumbnail_cache_size, screenshot_thumbnail_files, screenshot_thumbnail_source_state,
-    validate_thumbnail_media_source, write_thumbnail_atomically, Error, HashSet, MetadataCacheDb,
-    Ordering, Path, PathBuf, Result,
+    is_path_inside_directory, is_png_file, Error, HashSet, MetadataCacheDb, Ordering, Path,
+    PathBuf, Result,
 };
 
 #[cfg(test)]
@@ -18,6 +25,46 @@ use super::{
     add_screenshot_metadata, get_screenshot_metadata, has_vrcx_metadata, png,
     ScreenshotLibraryEntry,
 };
+
+const DETAIL_PREFIX: &str = "detail-";
+
+// At most one full PNG decode per queue. Grid work must not block opening a photo.
+static THUMBNAIL_GENERATION: Mutex<()> = Mutex::new(());
+static DETAIL_GENERATION: Mutex<()> = Mutex::new(());
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CachedImage {
+    Thumbnail,
+    Detail,
+}
+
+impl CachedImage {
+    fn for_path(path: &Path) -> Self {
+        if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(DETAIL_PREFIX))
+        {
+            Self::Detail
+        } else {
+            Self::Thumbnail
+        }
+    }
+
+    fn cache_key(self, path: &str, size_bytes: i64, modified_at: i64) -> String {
+        match self {
+            Self::Thumbnail => screenshot_thumbnail_cache_key(path, size_bytes, modified_at),
+            Self::Detail => screenshot_detail_preview_cache_key(path, size_bytes, modified_at),
+        }
+    }
+
+    fn file_name(self, cache_key: &str) -> String {
+        match self {
+            Self::Thumbnail => format!("{cache_key}.webp"),
+            Self::Detail => format!("{DETAIL_PREFIX}{cache_key}.webp"),
+        }
+    }
+}
 
 fn thumbnail_path(cache_dir: &Path, stored_path: &str) -> PathBuf {
     let stored_path = Path::new(stored_path);
@@ -71,15 +118,20 @@ pub(super) fn delete_thumbnail_cache_for_source_paths(
     }
 }
 
-fn delete_stale_thumbnail_cache_for_source(
+pub(super) fn delete_stale_thumbnail_cache_for_source(
     cache_dir: &Path,
     cache: &MetadataCacheDb,
     source_path: &str,
-    current_cache_key: &str,
+    size_bytes: i64,
+    modified_at: i64,
 ) {
     for entry in cache.thumbnail_cache_entries_for_source(source_path) {
-        if entry.cache_key != current_cache_key {
-            let path = thumbnail_path(cache_dir, &entry.thumb_path);
+        let path = thumbnail_path(cache_dir, &entry.thumb_path);
+        let kind = CachedImage::for_path(&path);
+        let expected = kind.file_name(&kind.cache_key(source_path, size_bytes, modified_at));
+        // Older rows can have an empty cache_key. The filename already embeds
+        // the version and can refer to the file we have just regenerated.
+        if path != cache_dir.join(expected) {
             remove_thumbnail_file(&path, &entry.thumb_path, cache_dir, cache);
         }
     }
@@ -93,51 +145,51 @@ pub(super) fn delete_all_thumbnail_cache_files(cache_dir: &Path, cache: &Metadat
 }
 
 fn cleanup_screenshot_thumbnail_cache(cache_dir: &Path, cache: &MetadataCacheDb) {
-    SCREENSHOT_THUMBNAIL_LAST_CLEANUP_AT.store(now_unix_seconds(), Ordering::Release);
-    let mut total_size = screenshot_thumbnail_cache_size(cache_dir);
+    // Only inspect local WebPs. The gallery scan and per-photo lookups invalidate
+    // stale sources without probing every remote path or evicting a disconnected NAS.
+    let (details, thumbnails): (Vec<_>, Vec<_>) = screenshot_thumbnail_files(cache_dir)
+        .into_iter()
+        .partition(|file| CachedImage::for_path(&file.path) == CachedImage::Detail);
+    trim_thumbnail_cache(
+        cache_dir,
+        cache,
+        thumbnails,
+        SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES,
+        SCREENSHOT_THUMBNAIL_TARGET_BYTES,
+    );
+    trim_thumbnail_cache(
+        cache_dir,
+        cache,
+        details,
+        SCREENSHOT_DETAIL_HARD_LIMIT_BYTES,
+        SCREENSHOT_DETAIL_TARGET_BYTES,
+    );
+}
 
-    for entry in cache.thumbnail_cache_entries() {
-        let thumb_path = thumbnail_path(cache_dir, &entry.thumb_path);
-        let source_path = PathBuf::from(&entry.source_path);
-        let source_state = screenshot_thumbnail_source_state(&source_path).ok();
-        let source_stale = source_state
-            .map(|(size_bytes, modified_at)| {
-                size_bytes != entry.size_bytes
-                    || modified_at != entry.modified_at
-                    || screenshot_thumbnail_cache_key(&entry.source_path, size_bytes, modified_at)
-                        != entry.cache_key
-            })
-            .unwrap_or(true);
-        if source_stale || !thumb_path.is_file() {
-            total_size = total_size.saturating_sub(remove_thumbnail_file(
-                &thumb_path,
-                &entry.thumb_path,
-                cache_dir,
-                cache,
-            ));
-        }
-    }
-
-    if total_size <= SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES {
-        return;
-    }
-
-    if total_size <= SCREENSHOT_THUMBNAIL_TARGET_BYTES {
+fn trim_thumbnail_cache(
+    cache_dir: &Path,
+    cache: &MetadataCacheDb,
+    mut files: Vec<ScreenshotThumbnailFile>,
+    hard_limit: u64,
+    target: u64,
+) {
+    let mut total_size = files.iter().map(|file| file.size_bytes).sum::<u64>();
+    if total_size <= hard_limit {
         return;
     }
 
     let last_used_by_path = cache.thumbnail_last_used_map();
-    let mut files = screenshot_thumbnail_files(cache_dir);
-    files.sort_by_key(|file| {
+    let last_used = |file: &ScreenshotThumbnailFile| {
         let record_path = thumbnail_record_path(&file.path, cache_dir);
         last_used_by_path
             .get(&record_path)
             .copied()
-            .unwrap_or(file.modified_at)
-    });
-
+            .unwrap_or(file.modified_at / 1000)
+    };
+    files.sort_by_cached_key(|file| (last_used(file), file.modified_at));
+    let now = now_unix_seconds();
     for file in files {
-        if total_size <= SCREENSHOT_THUMBNAIL_TARGET_BYTES {
+        if total_size <= target || last_used(&file) >= now {
             break;
         }
         let record_path = thumbnail_record_path(&file.path, cache_dir);
@@ -164,15 +216,14 @@ fn cleanup_screenshot_thumbnail_cache_if_due(cache_dir: &Path, cache: &MetadataC
     }
 }
 
-fn validate_screenshot_thumbnail_source(
-    path: &Path,
-    source_root: &Path,
-    size_bytes: i64,
-) -> Result<(u32, u32)> {
+fn validate_screenshot_path(path: &Path, source_root: &Path) -> Result<()> {
     if source_root.as_os_str().is_empty() {
         return Err(Error::Custom(
             "VRChat photos folder is not configured.".into(),
         ));
+    }
+    if !is_png_path(path) {
+        return Err(Error::Custom("Screenshot file is not a PNG.".into()));
     }
     if !is_path_inside_directory(path, source_root) {
         return Err(Error::Custom(
@@ -180,7 +231,7 @@ fn validate_screenshot_thumbnail_source(
         ));
     }
 
-    validate_thumbnail_media_source(path, size_bytes).map_err(map_thumbnail_media_error)
+    Ok(())
 }
 
 fn map_thumbnail_media_error(error: vrcx_0_media::Error) -> Error {
@@ -205,38 +256,74 @@ fn ensure_screenshot_thumbnail_in_root(
     cache: &MetadataCacheDb,
     source_root: &Path,
 ) -> Result<String> {
-    let source_path = PathBuf::from(path);
-    if !source_path.is_file() || !is_png_file(path) {
-        return Err(Error::Custom("Screenshot file is not a PNG.".into()));
-    }
+    ensure_cached_image(path, cache_dir, cache, source_root, CachedImage::Thumbnail)
+}
 
+pub fn ensure_screenshot_detail_preview(
+    path: &str,
+    cache_dir: &Path,
+    cache: &MetadataCacheDb,
+    source_root: &str,
+) -> Result<String> {
+    ensure_cached_image(
+        path,
+        cache_dir,
+        cache,
+        Path::new(source_root),
+        CachedImage::Detail,
+    )
+}
+
+fn ensure_cached_image(
+    path: &str,
+    cache_dir: &Path,
+    cache: &MetadataCacheDb,
+    source_root: &Path,
+    kind: CachedImage,
+) -> Result<String> {
+    let source_path = Path::new(path);
+    validate_screenshot_path(source_path, source_root)?;
     let (size_bytes, modified_at) =
-        screenshot_thumbnail_source_state(&source_path).map_err(map_thumbnail_media_error)?;
-
-    validate_screenshot_thumbnail_source(&source_path, source_root, size_bytes)?;
-
-    let cache_key = screenshot_thumbnail_cache_key(path, size_bytes, modified_at);
-    let thumb_file_name = format!("{cache_key}.webp");
-    let thumb_path = cache_dir.join(&thumb_file_name);
-    let thumb_path_string = path_string(&thumb_path);
-
-    if thumb_path.is_file() {
-        cache.record_thumbnail_cache(path, &thumb_file_name, &cache_key, size_bytes, modified_at);
-        cleanup_screenshot_thumbnail_cache_if_due(cache_dir, cache);
-        return Ok(thumb_path_string);
+        screenshot_thumbnail_source_state(source_path).map_err(map_thumbnail_media_error)?;
+    let cache_key = kind.cache_key(path, size_bytes, modified_at);
+    let file_name = kind.file_name(&cache_key);
+    let generation = match kind {
+        CachedImage::Thumbnail => &THUMBNAIL_GENERATION,
+        CachedImage::Detail => &DETAIL_GENERATION,
+    };
+    let output = cache_dir.join(&file_name);
+    if output.is_file() {
+        cache.record_thumbnail_cache(path, &file_name, &cache_key, size_bytes, modified_at);
+        return Ok(path_string(&output));
     }
 
-    std::fs::create_dir_all(cache_dir)?;
-    delete_stale_thumbnail_cache_for_source(cache_dir, cache, path, &cache_key);
-
-    let encoded_bytes =
-        encode_screenshot_thumbnail_webp(&source_path).map_err(map_thumbnail_media_error)?;
-    write_thumbnail_atomically(&thumb_path, &encoded_bytes).map_err(map_thumbnail_media_error)?;
-
-    cache.record_thumbnail_cache(path, &thumb_file_name, &cache_key, size_bytes, modified_at);
+    // Reuse a concurrent request's result instead of decoding the same 8K PNG twice.
+    let guard = generation
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !output.is_file() {
+        // A different request may have occupied the queue for several seconds.
+        validate_screenshot_path(source_path, source_root)?;
+        let bytes = match kind {
+            CachedImage::Thumbnail => encode_screenshot_thumbnail_webp(source_path),
+            CachedImage::Detail => encode_screenshot_detail_preview_webp(source_path),
+        }
+        .map_err(map_thumbnail_media_error)?;
+        if screenshot_thumbnail_source_state(source_path).map_err(map_thumbnail_media_error)?
+            != (size_bytes, modified_at)
+        {
+            return Err(Error::Custom(
+                "Screenshot changed while generating the preview.".into(),
+            ));
+        }
+        std::fs::create_dir_all(cache_dir)?;
+        write_thumbnail_atomically(&output, &bytes).map_err(map_thumbnail_media_error)?;
+        delete_stale_thumbnail_cache_for_source(cache_dir, cache, path, size_bytes, modified_at);
+    }
+    cache.record_thumbnail_cache(path, &file_name, &cache_key, size_bytes, modified_at);
+    drop(guard);
     cleanup_screenshot_thumbnail_cache_if_due(cache_dir, cache);
-
-    Ok(thumb_path_string)
+    Ok(path_string(&output))
 }
 
 pub fn ensure_screenshot_preview(
@@ -250,7 +337,8 @@ pub fn ensure_screenshot_preview(
     }
     let (size_bytes, modified_at) =
         screenshot_thumbnail_source_state(&source_path).map_err(map_thumbnail_media_error)?;
-    validate_screenshot_thumbnail_source(&source_path, Path::new(source_root), size_bytes)?;
+    validate_screenshot_path(&source_path, Path::new(source_root))?;
+    validate_thumbnail_media_source(&source_path, size_bytes).map_err(map_thumbnail_media_error)?;
 
     let cache_key = screenshot_preview_cache_key(path, size_bytes, modified_at);
     let preview_path = cache_dir.join(format!("{cache_key}.webp"));

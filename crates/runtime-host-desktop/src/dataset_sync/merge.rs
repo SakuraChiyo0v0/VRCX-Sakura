@@ -14,6 +14,7 @@ const MERGE_BATCH_LIMIT: usize = 128;
 #[derive(Clone, Copy)]
 enum MergeKind {
     BrowseHistory,
+    FeedDuration,
     ProfileBio,
     Notification,
 }
@@ -22,6 +23,8 @@ impl MergeKind {
     fn for_table(table: &str) -> Option<Self> {
         if table == "browse_history" {
             Some(Self::BrowseHistory)
+        } else if table.ends_with("_feed_gps") || table.ends_with("_feed_online_offline") {
+            Some(Self::FeedDuration)
         } else if table.ends_with("_profile_bio") {
             Some(Self::ProfileBio)
         } else if table.ends_with("_notifications_v2") {
@@ -159,6 +162,18 @@ fn merge_rows(
     let local = object(local)?;
     let mut remote = object(remote)?;
     match kind {
+        MergeKind::FeedDuration => {
+            if !equal_except(&local, &remote, &["time"]) {
+                return None;
+            }
+            let duration = |data: &Map<String, Value>| match data.get("time")? {
+                Value::Null => Some(0),
+                v => v.as_i64().filter(|time| *time >= 0),
+            };
+            if duration(&local)? > duration(&remote)? {
+                remote.insert("time".into(), local.get("time")?.clone());
+            }
+        }
         MergeKind::ProfileBio => {
             if !equal_except(&local, &remote, &["checked_at"]) {
                 return None;
@@ -257,6 +272,19 @@ mod tests {
         DateTime::parse_from_rfc3339(value)
             .unwrap()
             .with_timezone(&Utc)
+    }
+
+    #[test]
+    fn exact_event_keys_merge_only_duration_differences_in_either_order() {
+        let a = json!({"time":0,"location":"same"}).to_string();
+        let b = json!({"time":1800000,"location":"same"}).to_string();
+        let changed = json!({"time":1800000,"location":"different"}).to_string();
+        let merge = |left: &str, right: &str| {
+            merge_rows(MergeKind::FeedDuration, left, right, None, Utc::now())
+        };
+        assert_eq!(merge(&a, &b), Some(b.clone()));
+        assert_eq!(merge(&b, &a), Some(b));
+        assert!(merge(&a, &changed).is_none());
     }
 
     #[test]

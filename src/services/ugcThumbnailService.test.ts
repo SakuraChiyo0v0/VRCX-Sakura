@@ -23,10 +23,17 @@ vi.mock('@/platform/tauri/bindings', () => ({
 
 vi.mock('./ugcThumbnailCacheStorage', () => ({
     readUgcThumbnail: async (key: string) => mocks.entries.get(key),
-    writeUgcThumbnail: async (key: string, entry?: CachedUgcThumbnail) => {
+    writeUgcThumbnail: async (
+        key: string,
+        entry?: CachedUgcThumbnail,
+        removeOnlySource?: string
+    ) => {
         if (entry) {
             mocks.entries.set(key, entry);
-        } else {
+        } else if (
+            !removeOnlySource ||
+            mocks.entries.get(key)?.source === removeOnlySource
+        ) {
             mocks.entries.delete(key);
         }
     },
@@ -203,6 +210,64 @@ describe('UGC thumbnail caching', () => {
             } finally {
                 unsubscribe();
             }
+        }
+    );
+
+    it.each([404, 410])(
+        'keeps a newer size when an old rendition returns %i',
+        async (status) => {
+            const small = stored(imageUrl(1));
+            const large = requestFor(imageUrl(2).replace('/128', '/256'));
+            const invalidate = vi.fn();
+            const unsubscribe = subscribeToUgcThumbnailInvalidation(
+                large.key,
+                invalidate
+            );
+            const old = Promise.withResolvers<UgcThumbnailResponse>();
+            mocks.fetch
+                .mockReturnValueOnce(old.promise)
+                .mockResolvedValueOnce(updatedImage);
+            try {
+                const pending = refreshUgcThumbnail(requestFor(), small, true);
+                await refreshUgcThumbnail(large, undefined, false);
+                old.resolve(response(status));
+                expect(await pending).toEqual({ kind: 'missing' });
+                expect(mocks.entries.has(small.key)).toBe(false);
+                expect(mocks.entries.get(large.key)?.source).toBe(
+                    large.source.url
+                );
+                expect(invalidate).not.toHaveBeenCalled();
+            } finally {
+                unsubscribe();
+            }
+        }
+    );
+
+    it('does not delete the newer version in the same size on a late failure', async () => {
+        const old = stored(imageUrl(1));
+        const pending = Promise.withResolvers<UgcThumbnailResponse>();
+        mocks.fetch.mockReturnValueOnce(pending.promise);
+        const refresh = refreshUgcThumbnail(requestFor(), old, true);
+        const replacement = stored(imageUrl(2));
+        pending.resolve(response(404));
+        await refresh;
+        expect(mocks.entries.get(old.key)).toBe(replacement);
+    });
+
+    it.each([true, false])(
+        'uses a direct URL on 413, with force=%s',
+        async (force) => {
+            const old = stored(imageUrl(1));
+            const request = requestFor(imageUrl(2));
+            mocks.fetch.mockResolvedValue(response(413));
+            expect(await refreshUgcThumbnail(request, old, force)).toEqual({
+                kind: 'direct',
+                url: imageUrl(2)
+            });
+            expect(mocks.entries.has(old.key)).toBe(false);
+            expect(
+                await refreshUgcThumbnail(request, undefined, force)
+            ).toEqual({ kind: 'direct', url: imageUrl(2) });
         }
     );
 

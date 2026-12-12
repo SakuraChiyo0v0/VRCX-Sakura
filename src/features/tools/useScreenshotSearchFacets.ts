@@ -47,7 +47,9 @@ export function useScreenshotSearchFacets(
         placeholderData: (previous, query) =>
             query?.queryKey[1] === currentUserId ? previous : undefined,
         enabled,
-        staleTime: 60_000,
+        // Revision numbers restart on remount and may name a different library.
+        staleTime: 0,
+        gcTime: 0,
         retry: false,
         refetchOnWindowFocus: false
     });

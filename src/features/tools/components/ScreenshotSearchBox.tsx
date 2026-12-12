@@ -145,13 +145,6 @@ export const ScreenshotSearchBox = memo(function ScreenshotSearchBox({
                 onInputValueChange={(value, details) => {
                     if (details.reason === 'input-change') {
                         onDraftChange(value);
-                        return;
-                    }
-                    if (
-                        details.reason === 'input-clear' &&
-                        details.isItemPress
-                    ) {
-                        onDraftChange('');
                     }
                 }}
             >

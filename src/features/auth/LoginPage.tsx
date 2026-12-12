@@ -2,6 +2,8 @@ import { DatabaseIcon, TriangleAlertIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { commands } from '@/platform/tauri/bindings';
+import { IS_SAKURA_BUILD } from '@/shared/constants/link';
 import { usePendingLoginAccountStore } from '@/state/pendingLoginAccountStore';
 import { Alert, AlertDescription, AlertTitle } from '@/ui/shadcn/alert';
 import { Button } from '@/ui/shadcn/button';
@@ -18,6 +20,24 @@ import { QrLoginCard } from './components/QrLoginCard';
 import { SavedAccountsCard } from './components/SavedAccountsCard';
 import { getLoginUserDisplayName } from './loginDisplay';
 import { useLoginPageController } from './useLoginPageController';
+
+function LoginVoiceGuard() {
+    const { t } = useTranslation();
+    const [failed, setFailed] = useState(false);
+    function stop() {
+        void commands.appVoiceChatboxStop().then(
+            () => setFailed(false),
+            () => setFailed(true)
+        );
+    }
+    useEffect(stop, []);
+    if (!failed) return null;
+    return (
+        <Button type="button" size="sm" variant="destructive" onClick={stop}>
+            {t('voice_tool.force_stop')}
+        </Button>
+    );
+}
 
 export function LoginPage() {
     const { t } = useTranslation();
@@ -77,6 +97,7 @@ export function LoginPage() {
                             }
                         />
                     </div>
+                    {IS_SAKURA_BUILD && <LoginVoiceGuard />}
                     <LoginServerStatusAlert
                         indicator={serverStatus.indicator}
                         status={serverStatus.status}

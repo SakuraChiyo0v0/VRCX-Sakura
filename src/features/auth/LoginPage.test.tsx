@@ -1,11 +1,23 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     controller: vi.fn(),
-    restore: vi.fn()
+    restore: vi.fn(),
+    stopVoice: vi.fn()
+}));
+
+vi.mock('@/shared/constants/link', () => ({ IS_SAKURA_BUILD: true }));
+vi.mock('@/platform/tauri/bindings', () => ({
+    commands: { appVoiceChatboxStop: mocks.stopVoice }
 }));
 
 vi.mock('./useLoginPageController', () => ({
@@ -156,9 +168,24 @@ describe('LoginPage', () => {
     beforeEach(() => {
         mocks.controller.mockReset();
         mocks.restore.mockReset();
+        mocks.stopVoice.mockReset().mockResolvedValue(undefined);
     });
 
     afterEach(cleanup);
+
+    it('stops recording on entry and keeps the emergency action if stopping fails', async () => {
+        mocks.controller.mockReturnValue(controllerValue(true));
+        mocks.stopVoice.mockRejectedValueOnce(new Error('unavailable'));
+        render(<LoginPage />);
+
+        const stop = await screen.findByRole('button', {
+            name: 'voice_tool.force_stop'
+        });
+        expect(mocks.stopVoice).toHaveBeenCalledTimes(1);
+        fireEvent.click(stop);
+        await waitFor(() => expect(stop.isConnected).toBe(false));
+        expect(mocks.stopVoice).toHaveBeenCalledTimes(2);
+    });
 
     it('defaults to saved accounts and switches to manual login on demand', () => {
         mocks.controller.mockReturnValue(controllerValue(true));

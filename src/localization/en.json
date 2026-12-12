@@ -1,7 +1,7 @@
 {
     "voice_tool": {
         "kikitan_notice": "Listening sends microphone audio to Bing and continues when you switch pages.",
-        "translation_notice": "Translation sends the recognized text to {provider}.",
+        "translation_notice": "Translation sends recognized text to {provider}. Switching providers discards pending phrases.",
         "translation_provider": "Translation provider",
         "provider_google": "Google Translate",
         "provider_baidu": "Baidu Translate",
@@ -39,17 +39,22 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "Connecting. Wait before speaking…",
             "idle": "Listening paused",
-            "listening": "Listening for speech…",
-            "translating": "Translating…"
+            "listening": "Listening. You can speak now.",
+            "translating": "Translating…",
+            "reconnecting": "Reconnecting. Speech may be missed…"
         },
-        "send_on_phrase_end": "Sends to VRChat after each complete phrase",
-        "chatbox_sent": "Sent to VRChat",
-        "result_changed": "The VRChat room or login changed. This phrase wasn’t sent.",
+        "send_on_phrase_end": "Each finished phrase is sent via OSC.",
+        "chatbox_sent": "Submitted to OSC on this device. VRChat does not confirm receipt.",
+        "result_changed": "The VRChat room or login changed. Pending phrases were discarded.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "Offline. Reconnect and start listening again.",
+        "status_unknown": "Listening status unconfirmed.",
+        "force_stop": "Stop microphone now",
+        "truncated": "Limit of 144 characters or 9 lines reached. Chatbox text follows."
     },
     "empty_state": {
         "dashboard_title": "Build your dashboard",
@@ -160,12 +165,12 @@
         },
         "actions": {
             "clear_all": "Clear all",
-            "clear_kind": "Clear filtered",
+            "clear_kind": "Clear matching results",
             "remove": "Remove from history"
         },
         "confirmation": {
             "title": "Clear view history?",
-            "description": "This removes the currently filtered history from this device."
+            "description": "Clear all matching history on this device, including results not yet loaded. Other devices and the cloud keep their copies."
         },
         "clear_failed": "View history could not be cleared.",
         "remove_failed": "The item could not be removed from history."
@@ -626,6 +631,11 @@
         "first_byte": "Time to first byte",
         "downloaded": "Downloaded",
         "verdict_title": "Assessment",
+        "resource_excellent": "Very fast",
+        "resource_good": "Fast",
+        "resource_fair": "Average",
+        "resource_poor": "Slow",
+        "resource_bad": "Very slow",
         "verdict_excellent": "Very fast. Large worlds and avatars load quickly.",
         "verdict_good": "Good. Most worlds and avatars load in an acceptable time.",
         "verdict_fair": "Fair. Small avatars are fine, but large worlds take a long time.",
@@ -643,7 +653,9 @@
         "connection_failed": "Could not reach VRChat. Check your network or Sakura proxy settings.",
         "http_error": "VRChat returned HTTP {status}.",
         "error": "Speed test failed: {message}",
-        "note": "Only download is tested, never upload. Each test downloads at most {size} of a real asset for at most {seconds} seconds. The result reflects the current connection from this PC to the VRChat asset servers. In-game speeds also depend on accelerators, server nodes and network conditions at the time."
+        "note": "Download only. Each test tries up to 3 files, allowing 15 s for the first byte and up to {seconds} s or {size} of data per attempt.",
+        "stopping": "Stopping…",
+        "overall_incomplete": "Both tests need valid results for an overall rating."
     },
     "offline_record": {
         "header": "Self-hosted Recorder (experimental)",
@@ -2880,7 +2892,7 @@
                 "print_hint": "Adds a white frame with the photo details.",
                 "spoiler": "Mark as spoiler",
                 "metadata": "Include screenshot metadata",
-                "metadata_hint": "Keeps the world and player info VRCX wrote into the file.",
+                "metadata_hint": "The file may include world, instance and player details and your avatar ID.",
                 "embed": {
                     "player_count": "Players",
                     "people": "With",
@@ -3421,7 +3433,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "Latest local memo",
+                    "deleted": "Memo deleted",
+                    "keep_editing": "Keep editing my draft",
+                    "use_latest": "Use latest memo",
+                    "operation_failed": "Could not load the latest memo. Try again.",
+                    "stale_editor": "This memo changed elsewhere. Choose which version to keep.",
+                    "overwrite": "Overwrite with my draft"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "Uploads from this device",
+                        "description": "Turning an option off excludes it from future uploads and cloud backups. Existing cloud copies remain and this device can still receive changes.",
+                        "assistant": "Assistant chats and message text",
+                        "memos": "User, world and avatar notes",
+                        "disable": "Stop uploads",
+                        "shared": "Shared or unassigned",
+                        "sessions": "Chats",
+                        "messages": "Message text",
+                        "browsing": "Browsing",
+                        "logs": "Game logs",
+                        "other": "Other",
+                        "scope": "Includes activity and browsing history for every account in this local database. Selected categories include full text. Crossed-out counts are excluded.",
+                        "switching": "Pending changes and conflicts for the old workspace stay on this device. Reconnect to that workspace to resume.",
+                        "backup": "Unlike regular sync, cloud backups also include activity statistics and cached world, avatar and file details such as creators, names, descriptions and image links. Sign-in credentials and image files are excluded.",
+                        "stopped": "Uploads are off for this category. Turn them on to keep the local version."
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -4052,6 +4090,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura disables usage reports, including install, startup and update reports.",
                         "header": "Usage data",
                         "share": "Share anonymous usage data",
                         "description": "Share only the anonymous information needed to help improve VRCX-0."
@@ -4124,7 +4163,7 @@
                     },
                     "screenshot_helper": {
                         "header": "Screenshot Helper",
-                        "description": "Embed world and instance data into VRChat screenshots as PNG metadata.",
+                        "description": "Writes world, instance and player details to the original PNG, including your avatar ID when known. Sharing the original may reveal this information. Turn off to index existing data locally without changing the file.",
                         "description_tooltip": "Windows does not display PNG text metadata natively. Use tools like ExifTool or a PNG inspector to view it.",
                         "enable": "Enable Screenshot Metadata",
                         "modify_filename": "Modify Filename",
@@ -5021,7 +5060,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "Controls uploads and cloud backups of additional profile history on this device. Profile filters affect display only.",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -6644,6 +6683,7 @@
             "delete_file_confirm_title": "Delete this screenshot?",
             "delete_file_confirm_title_bulk": "Delete {count} screenshot(s)?",
             "delete_file_confirm_description": "The file will be moved to the trash.",
+            "original_metadata_warning": "Original files may contain world, instance and player details and your avatar ID. Recipients can read this information. To keep it private, remove metadata from a copy first.",
             "upload": "Upload to Gallery",
             "search_placeholder": "People, worlds or file names",
             "no_results": "No results found",

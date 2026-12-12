@@ -105,6 +105,10 @@ impl HttpTelemetryTransport {
     }
 
     pub fn production() -> Self {
+        // The standalone fork must not report installs or usage to upstream.
+        if vrcx_0_platform::app_paths::IS_SAKURA_BUILD {
+            return Self::new(String::new());
+        }
         Self::new(vrcx_0_integrations::telemetry::resolve_endpoint())
     }
 }
@@ -122,4 +126,14 @@ impl TelemetryTransport for HttpTelemetryTransport {
                 .map_err(|error| error.to_string())
         })
     }
+}
+
+#[test]
+fn production_telemetry_respects_build_identity() {
+    let enabled = HttpTelemetryTransport::production().is_enabled();
+    assert_eq!(
+        enabled,
+        !vrcx_0_platform::app_paths::IS_SAKURA_BUILD
+            && !vrcx_0_integrations::telemetry::resolve_endpoint().is_empty()
+    );
 }

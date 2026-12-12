@@ -97,6 +97,7 @@ pub enum GameLogEventKind {
     },
     Screenshot {
         path: String,
+        game_user_id: Option<String>,
     },
     StickerSpawn {
         user_id: String,
@@ -215,7 +216,7 @@ impl GameLogEventKind {
             } => vec![video_url.clone(), display_name.clone()],
             Self::VideoSync { timestamp } => vec![timestamp.clone()],
             Self::ApiRequest { url } => vec![url.clone()],
-            Self::Screenshot { path } => vec![path.clone()],
+            Self::Screenshot { path, .. } => vec![path.clone()],
             Self::StickerSpawn {
                 user_id,
                 display_name,
@@ -262,7 +263,10 @@ impl GameLogEventKind {
             "video-sync" => Some(Self::VideoSync { timestamp: arg(0) }),
             "nowplaying" => Some(Self::NowPlaying { data: arg(0) }),
             "api-request" => Some(Self::ApiRequest { url: arg(0) }),
-            "screenshot" => Some(Self::Screenshot { path: arg(0) }),
+            "screenshot" => Some(Self::Screenshot {
+                path: arg(0),
+                game_user_id: None,
+            }),
             "sticker-spawn" => Some(Self::StickerSpawn {
                 user_id: arg(0),
                 display_name: arg(1),

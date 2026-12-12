@@ -18,7 +18,8 @@ use vrcx_0_application_game::{
     GameLogHostActions, GameLogRuntime, GameLogRuntimeDeps, GameLogSideEffectSink,
     RuntimeSnapshotStore,
 };
-use vrcx_0_contracts::InstanceRosterObserver;
+use vrcx_0_contracts::{AvatarWearSegment, InstanceRosterObserver};
+use vrcx_0_core::screenshots::SCREENSHOT_AVATAR_GRACE_MS;
 use vrcx_0_host_desktop::{clipboard, game_launch, vrchat_paths};
 use vrcx_0_persistence::{screenshot_cache::MetadataCacheDb, DatabaseService};
 use vrcx_0_platform::app_paths::AppPaths;
@@ -98,31 +99,30 @@ impl GameLogHostActions for HostGameLogActions {
         Ok(())
     }
 
+    fn fill_screenshot_avatar(&self, path: &str, user_id: &str, avatar_id: &str) {
+        if !vrcx_0_media::screenshot_metadata::fill_capture_avatar(path, user_id, avatar_id) {
+            tracing::debug!("could not amend the screenshot description");
+        }
+    }
+
     fn screenshot_avatar_id(&self, user_id: &str, captured_at_ms: i64) -> Option<String> {
         if user_id.is_empty() || captured_at_ms <= 0 {
             return None;
         }
-        match vrcx_0_persistence::avatars::avatar_wear_segments(
+        let segments = vrcx_0_persistence::avatars::avatar_wear_segments(
             &self.db,
             user_id.to_owned(),
-            captured_at_ms,
-            captured_at_ms.saturating_add(1),
-        ) {
-            Ok(segments) if !segments.is_empty() => {
-                return unique_screenshot_avatar(
-                    segments.iter().map(|segment| segment.avatar_id.as_str()),
-                )
-                .map(str::to_owned);
-            }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(%error, "could not read avatar history for screenshot"),
-        }
-
+            captured_at_ms.saturating_sub(SCREENSHOT_AVATAR_GRACE_MS),
+            captured_at_ms.saturating_add(SCREENSHOT_AVATAR_GRACE_MS + 1),
+        )
+        .map_err(|error| tracing::warn!(%error, "could not read avatar history for screenshot"))
+        .ok()?;
         let snapshot = self
             .current_user_presence
-            .realtime()?
-            .current_user_snapshot()?;
-        screenshot_avatar_from_snapshot(&snapshot, user_id, captured_at_ms).map(str::to_owned)
+            .realtime()
+            .and_then(|runtime| runtime.current_user_snapshot());
+        stable_screenshot_avatar(&segments, snapshot.as_ref(), user_id, captured_at_ms)
+            .map(str::to_owned)
     }
 
     fn resolve_game_path(&self, path: &str) -> String {
@@ -144,19 +144,41 @@ fn unique_screenshot_avatar<'a>(mut avatars: impl Iterator<Item = &'a str>) -> O
         .then_some(first)
 }
 
-fn screenshot_avatar_from_snapshot<'a>(
-    snapshot: &'a serde_json::Value,
+fn stable_screenshot_avatar<'a>(
+    segments: &'a [AvatarWearSegment],
+    snapshot: Option<&'a serde_json::Value>,
     user_id: &str,
     captured_at_ms: i64,
 ) -> Option<&'a str> {
-    let observed_at_ms = snapshot[vrcx_0_core::derived_keys::PREVIOUS_AVATAR_SWAP_TIME].as_i64()?;
-    let avatar_id = snapshot["currentAvatar"].as_str()?;
-    (snapshot["id"].as_str() == Some(user_id)
-        && !user_id.is_empty()
-        && observed_at_ms > 0
-        && observed_at_ms <= captured_at_ms
-        && vrcx_0_core::vrchat_ids::is_avatar_id(avatar_id))
-    .then_some(avatar_id)
+    let start = captured_at_ms.saturating_sub(SCREENSHOT_AVATAR_GRACE_MS);
+    let end = captured_at_ms.saturating_add(SCREENSHOT_AVATAR_GRACE_MS);
+    let history =
+        unique_screenshot_avatar(segments.iter().map(|segment| segment.avatar_id.as_str()));
+    if !segments.is_empty() && history.is_none() {
+        return None;
+    }
+    // A late swap closes the old history segment after capture. Its timestamp
+    // alone must not make that previous avatar look like a reliable match.
+    if let Some(current) = snapshot.filter(|value| value["id"].as_str() == Some(user_id)) {
+        if let Some(observed) =
+            current[vrcx_0_core::derived_keys::PREVIOUS_AVATAR_SWAP_TIME].as_i64()
+        {
+            if (start..=end).contains(&observed) {
+                return None;
+            }
+            if observed > 0 && observed < start {
+                let id = current["currentAvatar"].as_str()?;
+                return (vrcx_0_core::vrchat_ids::is_avatar_id(id)
+                    && history.is_none_or(|past| past == id))
+                .then_some(id);
+            }
+        }
+    }
+    history.filter(|_| {
+        segments
+            .iter()
+            .any(|segment| segment.started_at_ms <= start && segment.ended_at_ms > end)
+    })
 }
 
 pub struct GameLogHostRuntime {
@@ -387,7 +409,9 @@ impl GameProcessEventSink for GameLogHostRuntime {
 
 #[cfg(test)]
 mod tests {
-    use super::{later_timestamp, screenshot_avatar_from_snapshot, unique_screenshot_avatar};
+    use super::{
+        later_timestamp, stable_screenshot_avatar, unique_screenshot_avatar, AvatarWearSegment,
+    };
 
     #[test]
     fn screenshot_model_uses_only_unambiguous_wear_history() {
@@ -402,23 +426,54 @@ mod tests {
     }
 
     #[test]
-    fn screenshot_model_must_be_observed_by_capture_time_for_the_same_account() {
-        let avatar_id = "avtr_12345678-1234-1234-1234-1234567890ab";
-        let snapshot = serde_json::json!({
-            "id": "usr_author",
-            "currentAvatar": avatar_id,
-            "$previousAvatarSwapTime": 2000,
-        });
+    fn screenshot_model_requires_a_stable_observation_across_the_capture() {
+        let left = "avtr_12345678-1234-1234-1234-1234567890ab";
+        let right = "avtr_22345678-1234-1234-1234-1234567890ab";
+        let current = |id: &str, time: i64| {
+            serde_json::json!({
+                "id": "usr_author", "currentAvatar": id, "$previousAvatarSwapTime": time
+            })
+        };
+        let segment = |id: &str, start, end| AvatarWearSegment {
+            avatar_id: id.to_string(),
+            started_at_ms: start,
+            ended_at_ms: end,
+            name: String::new(),
+            thumbnail_image_url: String::new(),
+            image_url: String::new(),
+        };
+        let old = [segment(left, 7_000, 12_000)];
+        let delayed = current(right, 12_000);
+        for capture in [9_500, 10_000, 10_500, 12_000, 14_999] {
+            assert_eq!(
+                stable_screenshot_avatar(&old, Some(&delayed), "usr_author", capture),
+                None
+            );
+        }
         assert_eq!(
-            screenshot_avatar_from_snapshot(&snapshot, "usr_author", 2100),
-            Some(avatar_id)
-        );
-        assert_eq!(
-            screenshot_avatar_from_snapshot(&snapshot, "usr_author", 1999),
+            stable_screenshot_avatar(&old, None, "usr_author", 10_000),
             None
         );
         assert_eq!(
-            screenshot_avatar_from_snapshot(&snapshot, "usr_other", 2100),
+            stable_screenshot_avatar(&[], Some(&delayed), "usr_author", 15_001),
+            Some(right)
+        );
+        assert_eq!(
+            stable_screenshot_avatar(&[], Some(&delayed), "usr_other", 15_001),
+            None
+        );
+        let stable = [segment(left, 7_000, 13_001)];
+        assert_eq!(
+            stable_screenshot_avatar(&stable, None, "usr_author", 10_000),
+            Some(left)
+        );
+        assert_eq!(
+            stable_screenshot_avatar(&stable, Some(&current(right, 5_000)), "usr_author", 10_000),
+            None
+        );
+        let out_of_order = [segment(right, 9_000, 13_001), segment(left, 7_000, 12_000)];
+        assert_eq!(
+            stable_screenshot_avatar(&out_of_order, Some(&delayed), "usr_author", 10_000),
             None
         );
     }

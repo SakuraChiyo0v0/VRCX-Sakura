@@ -79,6 +79,17 @@ describe('UGC thumbnail view', () => {
         );
     });
 
+    it('shows the live URL when a newer image cannot be persisted', async () => {
+        const newer = src.replace('/2/', '/3/');
+        mocks.lookup.mockResolvedValue({ image: new Blob(['old']) });
+        mocks.createObjectUrl.mockReturnValue('blob:old');
+        mocks.refresh.mockResolvedValue({ kind: 'direct', url: newer });
+        render(thumb());
+        await waitFor(() =>
+            expect(screen.getByAltText('cover').getAttribute('src')).toBe(newer)
+        );
+    });
+
     it('drops the previous account image when the viewer changes', async () => {
         mocks.lookup
             .mockResolvedValueOnce({ image: new Blob(['first account']) })

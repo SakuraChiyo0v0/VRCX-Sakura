@@ -1,7 +1,7 @@
 {
     "voice_tool": {
         "kikitan_notice": "監聽時，麥克風音訊會傳送至 Bing，切換頁面後仍會繼續監聽。",
-        "translation_notice": "翻譯模式下，辨識原文會傳送至 {provider}。",
+        "translation_notice": "原文會傳送給 {provider}。切換翻譯服務會捨棄尚未傳送的語句。",
         "translation_provider": "翻譯服務",
         "provider_google": "Google 翻譯",
         "provider_baidu": "百度翻譯",
@@ -39,17 +39,22 @@
         "no_voices": "沒有可用的系統語音，請在系統語言設定中安裝語音。",
         "loading": "正在讀取語音設定…",
         "phase": {
-            "connecting": "正在連線至 Kikitan 語音服務…",
+            "connecting": "正在連線，請稍後再說話…",
             "idle": "已暫停監聽",
-            "listening": "正在監聽語音…",
-            "translating": "正在翻譯…"
+            "listening": "正在監聽，可以說話了。",
+            "translating": "正在翻譯…",
+            "reconnecting": "正在重新連線，期間可能漏掉語音…"
         },
-        "send_on_phrase_end": "一句話說完後自動傳送至 VRChat",
-        "chatbox_sent": "已傳送至 VRChat",
-        "result_changed": "VRChat 房間或登入狀態已變更，本句未傳送。",
+        "send_on_phrase_end": "每句話說完後透過 OSC 自動傳送。",
+        "chatbox_sent": "已在本機提交 OSC 訊息。無法確認 VRChat 是否收到。",
+        "result_changed": "房間或登入狀態已變更，已捨棄待傳送的語句。",
         "chatbox_isolated": "遊戲隔離已開啟。關閉後即可傳送至 VRChat Chatbox。",
         "chatbox_send_failed": "無法傳送至 VRChat 的 OSC 位址。請檢查 Chatbox 設定中的 OSC 主機和連接埠。",
-        "streaming_failed": "無法連線 Kikitan 語音服務，請檢查網路後再試。"
+        "streaming_failed": "無法連線 Kikitan 語音服務，請檢查網路後再試。",
+        "offline": "網路已中斷。請重新連線後再開始監聽。",
+        "status_unknown": "暫時無法確認麥克風狀態。",
+        "force_stop": "立即停止監聽",
+        "truncated": "已達到 144 字元或 9 行上限。實際傳送內容如下。"
     },
     "empty_state": {
         "dashboard_title": "打造你的儀表板",
@@ -160,12 +165,12 @@
         },
         "actions": {
             "clear_all": "全部清除",
-            "clear_kind": "清除目前顯示的項目",
+            "clear_kind": "清除篩選結果",
             "remove": "從紀錄中移除"
         },
         "confirmation": {
             "title": "清除瀏覽紀錄？",
-            "description": "這會從此裝置刪除目前篩選範圍內的瀏覽紀錄。"
+            "description": "從本機清除符合目前篩選條件的所有瀏覽記錄，包括尚未載入的記錄。其他裝置與雲端的記錄會保留。"
         },
         "clear_failed": "無法清除瀏覽紀錄。",
         "remove_failed": "無法從瀏覽紀錄中移除此項目。"
@@ -625,6 +630,11 @@
         "first_byte": "首位元組延遲",
         "downloaded": "已下載",
         "verdict_title": "評估結果",
+        "resource_excellent": "很快",
+        "resource_good": "較快",
+        "resource_fair": "一般",
+        "resource_poor": "較慢",
+        "resource_bad": "很慢",
         "verdict_excellent": "很快，大型世界和模型都能較快載入。",
         "verdict_good": "良好，多數世界和模型都能在可接受的時間內載入。",
         "verdict_fair": "一般，小型模型沒問題，大型世界需要等待較長時間。",
@@ -634,7 +644,9 @@
         "overall_title": "綜合評估",
         "overall_pending": "完成測速後給出綜合評估。",
         "error": "測速失敗：{message}",
-        "note": "只測試下載，不上傳。每項最多下載 {size} 的真實資源，最長 {seconds} 秒。結果反映本機目前線路到 VRChat 資源伺服器的速度；遊戲內的實際速度還會受到加速器、節點和當時網路狀況的影響。"
+        "note": "只測試下載。每項最多嘗試 3 個檔案，每次等待首位元組最長 15 秒，收到後最多下載 {seconds} 秒或 {size}。",
+        "stopping": "正在停止…",
+        "overall_incomplete": "世界和虛擬形象兩項都有有效結果後才能給出綜合評估。"
     },
     "offline_record": {
         "header": "自架記錄端（實驗性）",
@@ -2865,7 +2877,7 @@
                 "print_hint": "加上白框與拍攝資訊。",
                 "spoiler": "標記為暴雷內容",
                 "metadata": "附帶螢幕截圖中繼資料",
-                "metadata_hint": "保留 VRCX 寫入檔案的環境與玩家資訊。",
+                "metadata_hint": "傳送的檔案可能包含世界、房間、玩家資訊與你的虛擬化身 ID。",
                 "embed": {
                     "player_count": "房間人數",
                     "people": "同行",
@@ -3405,7 +3417,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "最新本機備註",
+                    "deleted": "備註已刪除",
+                    "keep_editing": "保留草稿並繼續編輯",
+                    "use_latest": "採用最新備註",
+                    "operation_failed": "無法讀取最新備註，請重試。",
+                    "stale_editor": "備註已在其他地方修改，請選擇要保留的版本。",
+                    "overwrite": "以我的草稿覆寫"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "本機上傳範圍",
+                        "description": "關閉某項後，本機不再同步上傳或雲端備份該類資料。既有雲端副本會保留，本機仍可接收其他裝置的更新。",
+                        "assistant": "助手對話和訊息全文",
+                        "memos": "使用者、世界和模型備註",
+                        "disable": "停止上傳",
+                        "shared": "跨帳號或未標明帳號",
+                        "sessions": "對話",
+                        "messages": "訊息全文",
+                        "browsing": "瀏覽紀錄",
+                        "logs": "遊戲日誌",
+                        "other": "其他",
+                        "scope": "範圍包括此資料庫所有帳號的好友動態和瀏覽紀錄等資料。勾選項目會上傳完整內容，劃掉的數量未計入。",
+                        "switching": "舊空間的待傳送紀錄和衝突會保存在本機。重新連線即可繼續處理。",
+                        "backup": "雲端備份另含世界、模型和檔案的快取資訊與活動統計，如作者、名稱、簡介和圖片連結。不會備份登入憑證或圖片檔案。",
+                        "stopped": "此類資料已停止上傳。啟用後可保留本機版本。"
+                    },
                     "dedup": {
                         "title": "歷史記錄去重",
                         "description": "比較本機和 PostgreSQL 的事件記錄，找出先前同步留下的重複項目。",
@@ -4034,6 +4072,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura 已停用匿名統計，包括安裝、啟動及更新回報。",
                         "header": "使用資料",
                         "share": "分享匿名使用資料",
                         "description": "僅分享有助於改善 VRCX-0 所需的匿名資訊。"
@@ -4106,7 +4145,7 @@
                     },
                     "screenshot_helper": {
                         "header": "螢幕截圖助理",
-                        "description": "將世界與房間資訊以 PNG 後設資料的形式寫入 VRChat 螢幕截圖。",
+                        "description": "啟用後會將世界、房間與玩家資訊寫入 PNG 原圖，能確認時也會寫入你的虛擬化身 ID。分享原圖可能帶出這些資訊。停用後只在本機為現有資訊建立索引，不會刪除原有紀錄。",
                         "description_tooltip": "不幸的是，Windows 沒有本身支援查看 PNG 圖片的文字塊（很少有程式支援），但你可以使用命令列工具如 exiftool、PNG 文字塊檢查器或十六進位編輯器來查看",
                         "enable": "啟用螢幕截圖詳細資料",
                         "modify_filename": "修改檔案名稱",
@@ -4999,7 +5038,7 @@
                 "before": "修改前",
                 "after": "修改後",
                 "sync_title": "資料歷史上傳",
-                "sync_description": "將本機新增欄位的資料歷史上傳到目前的同步空間。",
+                "sync_description": "只控制本機新增資料欄位的上傳與雲端備份。資料頁的篩選僅影響顯示。",
                 "sync_enable": "啟用上傳",
                 "sync_confirm": "請先將這個同步空間裡的所有 Sakura 用戶端升級到支援資料歷史的版本。上傳歷史後，舊版用戶端可能無法繼續同步。",
                 "fields": {
@@ -6611,6 +6650,7 @@
             "delete_file_confirm_title": "要刪除這張螢幕截圖嗎？",
             "delete_file_confirm_title_bulk": "要刪除 {count} 張螢幕截圖嗎？",
             "delete_file_confirm_description": "檔案會移到垃圾桶。",
+            "original_metadata_warning": "原圖可能包含世界、房間、玩家資訊與你的虛擬化身 ID。收到檔案的人可讀取這些資訊。如不想分享，請先在副本中移除中繼資料。",
             "upload": "上傳",
             "search_placeholder": "人物、世界或檔案名稱",
             "no_results": "找不到符合的結果",

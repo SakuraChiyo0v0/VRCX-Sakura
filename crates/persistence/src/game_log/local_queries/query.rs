@@ -393,7 +393,7 @@ pub fn game_log_query(
             let count = if current_world_match { 2 } else { 1 };
             let row = db
                 .execute(
-                    "SELECT created_at, world_id FROM gamelog_location WHERE owner_id IN (0, @owner_id) AND world_id = @world_id ORDER BY id DESC LIMIT @count",
+                    "SELECT created_at, world_id FROM gamelog_location WHERE owner_id IN (0, @owner_id) AND world_id = @world_id ORDER BY created_at DESC, id DESC LIMIT @count",
                     &scoped_params(owner_id)
                         .set("world_id", world_id)
                         .set("count", count)
@@ -445,7 +445,7 @@ pub fn game_log_query(
             let group_id = group_id.trim();
             let created_at = db
                 .execute(
-                    "SELECT created_at FROM gamelog_location WHERE owner_id IN (0, @owner_id) AND location LIKE @group_id ORDER BY id DESC LIMIT 1",
+                    "SELECT created_at FROM gamelog_location WHERE owner_id IN (0, @owner_id) AND location LIKE @group_id ORDER BY created_at DESC, id DESC LIMIT 1",
                     &scoped_params(owner_id)
                         .set("group_id", format!("%{group_id}%"))
                         .build(),
@@ -467,7 +467,7 @@ pub fn game_log_query(
             let count = if in_current_world { 2 } else { 1 };
             let row = db
                 .execute(
-                    "SELECT created_at, user_id FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND (user_id = @user_id OR display_name = @display_name) ORDER BY id DESC LIMIT @count",
+                    "SELECT created_at, user_id FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND (user_id = @user_id OR display_name = @display_name) ORDER BY created_at DESC, id DESC LIMIT @count",
                     &scoped_params(owner_id)
                         .set("user_id", user_id.clone())
                         .set("display_name", display_name)
@@ -549,7 +549,7 @@ pub fn game_log_query(
             let count = if in_current_world { 2 } else { 1 };
             let last_seen = db
                 .execute(
-                    "SELECT created_at FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND (user_id = @user_id OR display_name = @display_name) ORDER BY id DESC LIMIT @count",
+                    "SELECT created_at FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND (user_id = @user_id OR display_name = @display_name) ORDER BY created_at DESC, id DESC LIMIT @count",
                     &scoped_params(owner_id)
                         .set("user_id", user_id.clone())
                         .set("display_name", display_name.clone())
@@ -672,7 +672,7 @@ pub fn game_log_query(
             ] {
                 if let Some(date) = db
                     .execute(
-                        &format!("SELECT created_at FROM {table} WHERE owner_id IN (0, @owner_id) ORDER BY id DESC LIMIT 1"),
+                        &format!("SELECT created_at FROM {table} WHERE owner_id IN (0, @owner_id) ORDER BY created_at DESC, id DESC LIMIT 1"),
                         &scoped_params(owner_id).build(),
                     )?
                     .first()
@@ -691,7 +691,7 @@ pub fn game_log_query(
             Ok(GameLogQueryOutput::PlayersFromInstanceRows(
                 db
                     .execute(
-                        "SELECT id, created_at, display_name, user_id, time, type FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND location = @location ORDER BY id ASC",
+                        "SELECT id, created_at, display_name, user_id, time, type FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND location = @location ORDER BY created_at ASC, id ASC",
                         &scoped_params(owner_id).set("location", location.trim()).build(),
                     )?
                     .into_iter()
@@ -794,7 +794,7 @@ pub fn game_log_query(
                          FROM gamelog_join_leave
                          WHERE owner_id IN (0, @owner_id)
                            AND user_id = @user_id
-                         ORDER BY id DESC",
+                         ORDER BY created_at DESC, id DESC",
                     &scoped_params(owner_id).set("user_id", user_id).build(),
                 )?
                 .into_iter()
@@ -902,7 +902,7 @@ pub fn game_log_query(
         GameLogQuery::WorldNameByWorldId { world_id } => {
             let world_name = db
                 .execute(
-                    "SELECT world_name FROM gamelog_location WHERE owner_id IN (0, @owner_id) AND world_id = @world_id ORDER BY id DESC LIMIT 1",
+                    "SELECT world_name FROM gamelog_location WHERE owner_id IN (0, @owner_id) AND world_id = @world_id ORDER BY created_at DESC, id DESC LIMIT 1",
                     &scoped_params(owner_id).set("world_id", world_id.trim()).build(),
                 )?
                 .first()
@@ -913,7 +913,7 @@ pub fn game_log_query(
         GameLogQuery::UserIdFromDisplayName { display_name } => {
             let user_id = db
                 .execute(
-                    "SELECT user_id FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND display_name = @display_name AND user_id != '' ORDER BY id DESC LIMIT 1",
+                    "SELECT user_id FROM gamelog_join_leave WHERE owner_id IN (0, @owner_id) AND display_name = @display_name AND user_id != '' ORDER BY created_at DESC, id DESC LIMIT 1",
                     &scoped_params(owner_id).set("display_name", display_name.trim()).build(),
                 )?
                 .first()

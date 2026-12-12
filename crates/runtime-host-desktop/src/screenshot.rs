@@ -411,6 +411,15 @@ impl DesktopScreenshotRuntime {
         )?)
     }
 
+    pub fn ensure_detail_preview(&self, path: &str) -> Result<String> {
+        Ok(screenshot::ensure_screenshot_detail_preview(
+            path,
+            &self.paths.screenshot_thumbs,
+            &self.cache,
+            &self.photos_root,
+        )?)
+    }
+
     pub fn ensure_thumbnail(&self, path: &str) -> Result<String> {
         Ok(screenshot::ensure_screenshot_thumbnail(
             path,

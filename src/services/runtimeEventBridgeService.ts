@@ -117,6 +117,18 @@ function handleRuntimeVrchatAuthFailureEvent(
 
 function handleRuntimeEvent(event: RuntimeEvent): void {
     if (event.name === 'dataset-sync-local-changed') {
+        if (event.payload) {
+            void import('./preferences/syncedPreferences')
+                .then(({ refreshSyncedPreferences }) =>
+                    refreshSyncedPreferences()
+                )
+                .catch((error: unknown) =>
+                    console.warn(
+                        'Failed to load synchronized preferences',
+                        error
+                    )
+                );
+        }
         useMemoRevisionStore.getState().invalidate();
         useFriendLogStore.getState().bumpRevision();
         useFavoriteRevisionStore.getState().bumpRevision({

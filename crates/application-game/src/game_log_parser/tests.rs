@@ -7,12 +7,18 @@ use super::sink::GameLogParseSink;
 #[derive(Default)]
 struct RecordingParseSink {
     rows: Vec<Vec<String>>,
+    screenshot_accounts: Vec<Option<String>>,
     vrc_closed_gracefully: bool,
 }
 
 impl GameLogParseSink for RecordingParseSink {
     fn push(&mut self, event: GameLogEvent) {
         self.rows.push(event.to_compat_row());
+        if let vrcx_0_core::game_log_parser::GameLogEventKind::Screenshot { game_user_id, .. } =
+            event.kind
+        {
+            self.screenshot_accounts.push(game_user_id);
+        }
     }
 
     fn set_vrc_closed_gracefully(&mut self, value: bool) {
@@ -349,6 +355,26 @@ fn parses_udon_exception_lines_without_log_header_requirements() {
                 " ---> VRC.Udon.VM.UdonVMException: program counter out of range",
             ]),
         ]
+    );
+}
+
+#[test]
+fn screenshots_keep_the_game_account_at_each_capture() {
+    let mut sink = RecordingParseSink::default();
+    let mut ctx = LogContext::new();
+    let shot = r"2026.06.21 23:00:50 Log        -  [VRC Camera] Took screenshot to: C:\Pictures\VRChat\shot.png";
+    feed(&mut sink, &mut ctx, shot);
+    for id in ["usr_1", "usr_2"] {
+        feed(
+            &mut sink,
+            &mut ctx,
+            &format!("2026.06.21 23:00:50 Debug      -  User Authenticated: Maple ({id})"),
+        );
+        feed(&mut sink, &mut ctx, shot);
+    }
+    assert_eq!(
+        sink.screenshot_accounts,
+        [None, Some("usr_1".into()), Some("usr_2".into())]
     );
 }
 

@@ -24,6 +24,10 @@ import {
     DatabaseConnectionForm,
     emptyDatabaseConnectionDraft
 } from './DatabaseConnectionForm';
+import {
+    DatasetPreviewCounts,
+    DatasetUploadOptions
+} from './DatasetUploadOptions';
 
 const scope = 'view.settings.integrations.dataset_sync';
 
@@ -53,7 +57,11 @@ export function DatasetConnectionDialog({
     function submit() {
         if (preview) {
             run(
-                () => datasetSyncService.confirmConnect(preview.previewToken),
+                () =>
+                    datasetSyncService.confirmConnect(
+                        preview.previewToken,
+                        preview.uploads
+                    ),
                 (status) => {
                     onStatus(status);
                     onClose();
@@ -96,11 +104,24 @@ export function DatasetConnectionDialog({
                             <p className="font-medium break-all">
                                 {preview.target}
                             </p>
-                            <p>
-                                {t(`${scope}.preview_records`, {
-                                    count: preview.localRecords
-                                })}
+                            {preview.switchingWorkspace && (
+                                <p className="font-medium">
+                                    {t(`${scope}.uploads.switching`)}
+                                </p>
+                            )}
+                            <p>{t(`${scope}.uploads.scope`)}</p>
+                            <DatasetUploadOptions
+                                preview
+                                busy={busy}
+                                uploads={preview.uploads}
+                                onChange={(uploads) =>
+                                    setPreview({ ...preview, uploads })
+                                }
+                            />
+                            <p className="text-muted-foreground">
+                                {t(`${scope}.uploads.description`)}
                             </p>
+                            <DatasetPreviewCounts preview={preview} />
                             <p className="text-muted-foreground">
                                 {t(
                                     preview.configuredRemote

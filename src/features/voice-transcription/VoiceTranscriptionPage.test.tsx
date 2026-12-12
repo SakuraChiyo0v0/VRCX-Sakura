@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+    onlineManager,
+    QueryClient,
+    QueryClientProvider
+} from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoiceSnapshot } from '@/platform/tauri/bindings';
+import { useSessionStore } from '@/state/sessionStore';
 
 import { VoiceTranscriptionPage } from './VoiceTranscriptionPage';
 
@@ -17,7 +22,8 @@ const bridge = vi.hoisted(() => ({
     appVoiceChatboxStart: vi.fn(),
     appVoiceChatboxStop: vi.fn(),
     appHostTtsVoices: vi.fn(),
-    appHostTtsSpeak: vi.fn()
+    appVoiceTtsSpeak: vi.fn(),
+    appVoiceTtsPlaying: vi.fn()
 }));
 
 vi.mock('@/platform/tauri/bindings', () => ({ commands: bridge }));
@@ -64,8 +70,196 @@ describe('VoiceTranscriptionPage', () => {
         ]);
         bridge.appVoiceChatboxStart.mockResolvedValue(undefined);
         bridge.appVoiceChatboxStop.mockResolvedValue(undefined);
+        bridge.appHostTtsVoices.mockResolvedValue([]);
+        bridge.appVoiceTtsPlaying.mockResolvedValue(false);
     });
-    afterEach(cleanup);
+    afterEach(() => {
+        cleanup();
+        onlineManager.setOnline(true);
+        useSessionStore.getState().setLoggedIn(true);
+        useSessionStore.getState().setLoggedIn(false);
+    });
+
+    it('never queues a start while offline, and stops locally without waiting for the network', async () => {
+        const user = userEvent.setup();
+        renderPage();
+        const start = await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        onlineManager.setOnline(false);
+        await user.click(start);
+        await screen.findByText('voice_tool.offline');
+        onlineManager.setOnline(true);
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        bridge.appVoiceChatboxStart.mockImplementationOnce(async () => {
+            bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+                ...idle,
+                listening: true,
+                mode: 'translation',
+                phase: 'connecting'
+            });
+        });
+        await user.click(start);
+        await screen.findByText('voice_tool.phase.connecting');
+        onlineManager.setOnline(false);
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.stop_listening' })
+        );
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+        onlineManager.setOnline(true);
+        expect(bridge.appVoiceChatboxStart).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a pause in effect when the start command finishes out of order', async () => {
+        const user = userEvent.setup();
+        const pending = Promise.withResolvers<void>();
+        let listening = false;
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => ({
+            ...idle,
+            listening
+        }));
+        bridge.appVoiceChatboxStart.mockImplementation(async () => {
+            await pending.promise;
+            listening = true;
+        });
+        bridge.appVoiceChatboxStop.mockImplementation(async () => {
+            listening = false;
+        });
+        renderPage();
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'voice_tool.start_listening'
+            })
+        );
+        await user.click(
+            await screen.findByRole('button', {
+                name: 'voice_tool.stop_listening'
+            })
+        );
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+        pending.resolve();
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(2)
+        );
+        expect(listening).toBe(false);
+    });
+
+    it('keeps stop available while waiting for the first state after start', async () => {
+        const user = userEvent.setup();
+        const pending = Promise.withResolvers<VoiceSnapshot>();
+        renderPage();
+        const start = await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        bridge.appVoiceChatboxSnapshot.mockReturnValueOnce(pending.promise);
+        await user.click(start);
+        await screen.findByText('voice_tool.phase.connecting');
+        expect(screen.queryByRole('alert')).toBeNull();
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.stop_listening' })
+        );
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+        pending.resolve({
+            ...idle,
+            listening: true,
+            mode: 'translation',
+            phase: 'listening'
+        });
+        await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        expect(screen.queryByText('voice_tool.phase.listening')).toBeNull();
+    });
+
+    it('keeps a force-stop action after a failed state read on start and on pause', async () => {
+        const user = userEvent.setup();
+        renderPage();
+        const start = await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        bridge.appVoiceChatboxSnapshot
+            .mockRejectedValueOnce(new Error('no state'))
+            .mockResolvedValue({
+                ...idle,
+                mode: 'translation',
+                listening: true,
+                phase: 'reconnecting'
+            });
+        await user.click(start);
+        await screen.findByText('voice_tool.status_unknown');
+        expect(
+            screen.getByRole('button', { name: 'voice_tool.force_stop' })
+        ).toBeTruthy();
+        await screen.findByText(
+            'voice_tool.phase.reconnecting',
+            {},
+            { timeout: 2500 }
+        );
+        bridge.appVoiceChatboxSnapshot
+            .mockRejectedValueOnce(new Error('no state'))
+            .mockResolvedValue(idle);
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.stop_listening' })
+        );
+        await user.click(
+            await screen.findByRole('button', { name: 'voice_tool.force_stop' })
+        );
+        await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not allow a stale mode selection before the initial snapshot', async () => {
+        const user = userEvent.setup();
+        const pending = Promise.withResolvers<VoiceSnapshot>();
+        bridge.appVoiceChatboxSnapshot.mockReturnValueOnce(pending.promise);
+        renderPage();
+        const other = screen.getByRole('tab', {
+            name: 'voice_tool.transcribe'
+        });
+        await user.click(other);
+        pending.resolve({
+            ...idle,
+            listening: true,
+            mode: 'translation',
+            phase: 'listening'
+        });
+        await screen.findByText('voice_tool.phase.listening');
+        expect(other.getAttribute('aria-selected')).toBe('false');
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(screen.getByText(/voice_tool\.translation_notice/)).toBeTruthy();
+    });
+
+    it('shows the actual OSC payload and hides it along with the previous translation while speaking', async () => {
+        const text = 'A'.repeat(145);
+        const payload = text.slice(0, 144);
+        const active = {
+            ...idle,
+            listening: true,
+            mode: 'translation',
+            phase: 'listening',
+            preview: {
+                id: 1,
+                transcript: 'old phrase',
+                translation: text,
+                sendText: payload,
+                sent: true
+            }
+        };
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue(active);
+        renderPage();
+        await screen.findByText('voice_tool.truncated');
+        expect(screen.getByText(payload)).toBeTruthy();
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...active,
+            partial: 'next phrase'
+        });
+        await screen.findByText('next phrase');
+        expect(screen.queryByText(text)).toBeNull();
+        expect(screen.queryByText(payload)).toBeNull();
+        expect(screen.queryByText('voice_tool.chatbox_sent')).toBeNull();
+    });
 
     it('automatically lists input devices and shows live partials only after an explicit start', async () => {
         const user = userEvent.setup();
@@ -104,7 +298,7 @@ describe('VoiceTranscriptionPage', () => {
         await user.click(start);
         expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith('translation');
         await screen.findByText('正在说话');
-        expect(screen.queryByText('voice_tool.phase.listening')).toBeNull();
+        expect(screen.getByText('voice_tool.phase.listening')).toBeTruthy();
         expect(screen.getByText('voice_tool.send_on_phrase_end')).toBeTruthy();
         expect(screen.queryByRole('switch')).toBeNull();
         expect(
@@ -340,27 +534,49 @@ describe('VoiceTranscriptionPage', () => {
         bridge.appHostTtsVoices.mockResolvedValue([
             { id: 'system-en', name: 'Test voice', language: 'en-US' }
         ]);
-        bridge.appHostTtsSpeak.mockResolvedValue(undefined);
+        let playing = false;
+        bridge.appVoiceTtsPlaying.mockImplementation(async () => playing);
+        bridge.appVoiceTtsSpeak.mockImplementation(async (text: string) => {
+            playing = !!text;
+        });
         renderPage();
         await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
         await user.type(
             await screen.findByRole('textbox', { name: 'voice_tool.tts_text' }),
             'Hello'
         );
-        expect(bridge.appHostTtsSpeak).not.toHaveBeenCalled();
+        expect(bridge.appVoiceTtsSpeak).not.toHaveBeenCalled();
         await user.click(
             screen.getByRole('button', { name: 'voice_tool.play' })
         );
         await waitFor(() =>
-            expect(bridge.appHostTtsSpeak).toHaveBeenCalledWith(
+            expect(bridge.appVoiceTtsSpeak).toHaveBeenCalledWith(
                 'Hello',
                 null,
                 100
             )
         );
         await user.click(
+            screen.getByRole('tab', { name: 'voice_tool.translate' })
+        );
+        await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
+        expect(
+            ((await screen.findByRole('textbox')) as HTMLTextAreaElement).value
+        ).toBe('Hello');
+        const stop = screen.getByRole('button', {
+            name: 'voice_tool.stop_playback'
+        }) as HTMLButtonElement;
+        await waitFor(() => expect(stop.disabled).toBe(false));
+        await user.click(
             screen.getByRole('button', { name: 'voice_tool.stop_playback' })
         );
-        expect(bridge.appHostTtsSpeak).toHaveBeenCalledWith('', null, 0);
+        expect(bridge.appVoiceTtsSpeak).toHaveBeenCalledWith('', null, 0);
+        await waitFor(() => expect(stop.disabled).toBe(true));
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.play' })
+        );
+        await waitFor(() => expect(stop.disabled).toBe(false));
+        playing = false;
+        await waitFor(() => expect(stop.disabled).toBe(true));
     });
 });

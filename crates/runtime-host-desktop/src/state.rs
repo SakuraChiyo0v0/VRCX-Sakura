@@ -333,6 +333,7 @@ impl DesktopRuntimeHostState {
         let voice_log = desktop.services.game_log_snapshot_handle();
         let voice_sender = desktop.services.chatbox();
         let voice_web_client = Arc::clone(runtime.web_client());
+        let voice_scope = runtime.desktop_assembly().auth_scope().clone();
         let voice_chatbox = Arc::new(crate::voice_chatbox::VoiceChatbox::new(
             runtime.paths().app_data.join("voice-chatbox-settings.json"),
             move || {
@@ -340,7 +341,7 @@ impl DesktopRuntimeHostState {
                 crate::voice_chatbox::VoiceContext {
                     running: snapshot.is_game_running,
                     game_started: snapshot.last_game_started_at,
-                    login_generation: snapshot.realtime_generation,
+                    login_generation: voice_scope.snapshot().generation,
                     location: {
                         let room = voice_log.snapshot();
                         (snapshot.is_game_running
@@ -355,6 +356,10 @@ impl DesktopRuntimeHostState {
             move |text| voice_sender.send_voice(text),
             move || voice_web_client.proxy_url().map(str::to_owned),
         ));
+        runtime
+            .desktop_assembly()
+            .auth_scope()
+            .add_observer(voice_chatbox.clone());
         Ok(Self {
             runtime,
             game,

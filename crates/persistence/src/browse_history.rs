@@ -181,6 +181,44 @@ fn item_from_row(row: &[Value]) -> Result<BrowseHistoryItemOutput, Error> {
     })
 }
 
+// Pagination only limits what is loaded. Query and local clear must match exactly.
+fn history_filter(
+    db: &DatabaseService,
+    input: &BrowseHistoryQueryInput,
+) -> Result<(Vec<&'static str>, ParamsBuilder), Error> {
+    let search = normalize_text(&input.search).to_lowercase();
+    let retention_days = browse_history_retention_days_get(db)?;
+    let mut clauses = vec!["owner_user_id = @owner_user_id", "view_count > 0"];
+    let mut params = ParamsBuilder::new().set(
+        "owner_user_id",
+        normalize_text(input.owner_user_id.as_str()),
+    );
+
+    if let Some(cutoff) = retention_cutoff(retention_days) {
+        clauses.push("last_viewed_at >= @cutoff");
+        params = params.set("cutoff", cutoff);
+    }
+    if let Some(entity_kind) = input.entity_kind {
+        clauses.push("entity_kind = @entity_kind");
+        params = params.set("entity_kind", entity_kind_as_str(entity_kind));
+    }
+    if !search.is_empty() {
+        clauses.push("(LOWER(title) LIKE @search OR LOWER(entity_id) LIKE @search)");
+        params = params.set("search", format!("%{search}%"));
+    }
+    let date_from = normalize_text(&input.date_from);
+    if !date_from.is_empty() {
+        clauses.push("last_viewed_at >= @date_from");
+        params = params.set("date_from", date_from);
+    }
+    let date_to = normalize_text(&input.date_to);
+    if !date_to.is_empty() {
+        clauses.push("last_viewed_at <= @date_to");
+        params = params.set("date_to", date_to);
+    }
+    Ok((clauses, params))
+}
+
 pub fn browse_history_query(
     db: &DatabaseService,
     input: BrowseHistoryQueryInput,
@@ -199,35 +237,8 @@ pub fn browse_history_query(
     } else {
         DEFAULT_PAGE_LIMIT
     };
-    let search = normalize_text(input.search).to_lowercase();
-    let retention_days = browse_history_retention_days_get(db)?;
-    let mut clauses = vec!["owner_user_id = @owner_user_id", "view_count > 0"];
-    let mut params = ParamsBuilder::new()
-        .set("owner_user_id", owner_user_id)
-        .set("limit", limit + 1);
-
-    if let Some(cutoff) = retention_cutoff(retention_days) {
-        clauses.push("last_viewed_at >= @cutoff");
-        params = params.set("cutoff", cutoff);
-    }
-    if let Some(entity_kind) = input.entity_kind {
-        clauses.push("entity_kind = @entity_kind");
-        params = params.set("entity_kind", entity_kind_as_str(entity_kind));
-    }
-    if !search.is_empty() {
-        clauses.push("(LOWER(title) LIKE @search OR LOWER(entity_id) LIKE @search)");
-        params = params.set("search", format!("%{search}%"));
-    }
-    let date_from = normalize_text(input.date_from);
-    if !date_from.is_empty() {
-        clauses.push("last_viewed_at >= @date_from");
-        params = params.set("date_from", date_from);
-    }
-    let date_to = normalize_text(input.date_to);
-    if !date_to.is_empty() {
-        clauses.push("last_viewed_at <= @date_to");
-        params = params.set("date_to", date_to);
-    }
+    let (mut clauses, params) = history_filter(db, &input)?;
+    let mut params = params.set("limit", limit + 1);
     if let Some(cursor) = input.cursor {
         clauses.push(
             "(last_viewed_at < @cursor_viewed_at
@@ -291,27 +302,19 @@ pub fn browse_history_delete(
 
 pub fn browse_history_clear(
     db: &DatabaseService,
-    owner_user_id: OwnerId,
-    entity_kind: Option<BrowseHistoryEntityKind>,
+    input: BrowseHistoryQueryInput,
 ) -> Result<i64, Error> {
-    ensure_browse_history_table(db)?;
-    let owner_user_id = normalize_text(owner_user_id.as_str());
-    match entity_kind {
-        Some(entity_kind) => db.execute_non_query(
-            "DELETE FROM browse_history
-             WHERE owner_user_id = @owner_user_id AND entity_kind = @entity_kind",
-            &ParamsBuilder::new()
-                .set("owner_user_id", owner_user_id)
-                .set("entity_kind", entity_kind_as_str(entity_kind))
-                .build(),
-        ),
-        None => db.execute_non_query(
-            "DELETE FROM browse_history WHERE owner_user_id = @owner_user_id",
-            &ParamsBuilder::new()
-                .set("owner_user_id", owner_user_id)
-                .build(),
-        ),
+    if input.cursor.is_some() || input.owner_user_id.is_empty() {
+        return Err(Error::InvalidData(
+            "A complete browse history filter is required.".into(),
+        ));
     }
+    ensure_browse_history_table(db)?;
+    let (clauses, params) = history_filter(db, &input)?;
+    db.execute_non_query(
+        &format!("DELETE FROM browse_history WHERE {}", clauses.join(" AND ")),
+        &params.build(),
+    )
 }
 
 #[cfg(test)]

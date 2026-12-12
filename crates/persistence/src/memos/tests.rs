@@ -251,3 +251,26 @@ fn checked_user_memo_rejects_stale_text_on_the_same_timestamp() {
         "remote"
     );
 }
+
+#[test]
+fn checked_legacy_memos_require_the_original_text_but_not_a_timestamp() {
+    let (_dir, db) = test_db("missing-time");
+    ensure_global_store_tables(&db).unwrap();
+    db.execute_non_query(
+        "INSERT INTO memos(user_id,edited_at,memo) VALUES ('a',NULL,'old'), ('b','','old')",
+        &Default::default(),
+    )
+    .unwrap();
+    for id in ["a", "b"] {
+        for stale in [None, Some("different")] {
+            assert!(matches!(
+                memo_save_user_checked(&db, id.into(), "new".into(), None, stale),
+                Err(Error::MemoEditConflict)
+            ));
+        }
+        let result =
+            memo_save_user_checked(&db, id.into(), "new".into(), None, Some("old")).unwrap();
+        assert_eq!(result.memo, "new");
+        assert!(!result.edited_at.is_empty());
+    }
+}

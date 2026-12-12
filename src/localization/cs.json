@@ -28,16 +28,23 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "Připojování. Ještě nemluvte…",
             "idle": "Listening stopped",
-            "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "listening": "Naslouchám. Můžete mluvit.",
+            "translating": "Překládám…",
+            "reconnecting": "Obnovování připojení. Část řeči se může ztratit…"
         },
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "result_changed": "Místnost nebo přihlášení se změnily. Čekající věty byly zahozeny.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "Bez připojení. Připojte se a znovu spusťte poslech.",
+        "status_unknown": "Stav mikrofonu nelze ověřit.",
+        "force_stop": "Ihned vypnout mikrofon",
+        "send_on_phrase_end": "Každá věta se automaticky odešle přes OSC.",
+        "chatbox_sent": "Odesláno přes OSC z tohoto zařízení. VRChat příjem nepotvrzuje.",
+        "truncated": "Dosažen limit 144 znaků nebo 9 řádků. Následuje text pro Chatbox.",
+        "translation_notice": "Rozpoznaný text se odesílá službě {provider}. Změna služby zruší čekající věty."
     },
     "empty_state": {
         "dashboard_title": "Sestavte si vlastní přehled",
@@ -148,12 +155,12 @@
         },
         "actions": {
             "clear_all": "Vymazat vše",
-            "clear_kind": "Vymazat filtrované",
+            "clear_kind": "Vymazat výsledky",
             "remove": "Odebrat z historie"
         },
         "confirmation": {
             "title": "Vymazat historii?",
-            "description": "Aktuálně filtrovaná historie bude z tohoto zařízení odstraněna."
+            "description": "Odstraní na tomto zařízení všechny odpovídající záznamy včetně dosud nenačtených. Kopie v cloudu a na jiných zařízeních zůstanou."
         },
         "clear_failed": "Historii se nepodařilo vymazat.",
         "remove_failed": "Položku se nepodařilo odebrat z historie."
@@ -616,6 +623,11 @@
         "first_byte": "Čas do prvního bajtu",
         "downloaded": "Staženo",
         "verdict_title": "Hodnocení",
+        "resource_excellent": "Velmi rychlé",
+        "resource_good": "Rychlé",
+        "resource_fair": "Průměrné",
+        "resource_poor": "Pomalé",
+        "resource_bad": "Velmi pomalé",
         "verdict_excellent": "Velmi rychlé. Velké světy i avatary se načítají rychle.",
         "verdict_good": "Dobré. Většina světů a avatarů se načte v přijatelném čase.",
         "verdict_fair": "Průměrné. Malé avatary jsou v pořádku, ale velké světy trvají dlouho.",
@@ -625,7 +637,9 @@
         "overall_title": "Celkové hodnocení",
         "overall_pending": "Celkové hodnocení se zobrazí po dokončení testu.",
         "error": "Test rychlosti selhal: {message}",
-        "note": "Testuje se pouze stahování, nikdy nahrávání. Každý test stáhne nejvýše {size} skutečného zdroje po dobu nejvýše {seconds} sekund. Výsledek odráží aktuální připojení tohoto počítače k serverům zdrojů VRChatu. Rychlost ve hře navíc závisí na akcelerátorech, uzlech a stavu sítě v daný okamžik."
+        "note": "Pouze stahování. Na test až 3 soubory. Každý pokus čeká na první bajt až 15 s, poté měří nejvýše {seconds} s nebo {size}.",
+        "stopping": "Zastavování…",
+        "overall_incomplete": "Celkové hodnocení vyžaduje platné výsledky obou testů."
     },
     "offline_record": {
         "header": "Vlastní záznamník (experimentální)",
@@ -2880,7 +2894,7 @@
                 "print_hint": "Přidá bílý rámeček s údaji o snímku.",
                 "spoiler": "Označit jako spoiler",
                 "metadata": "Přiložit metadata snímku",
-                "metadata_hint": "Zachová informace o světě a hráčích, které VRCX zapsal do souboru.",
+                "metadata_hint": "Odeslaný soubor může obsahovat údaje o světě, instanci a hráčích i ID vašeho avatara.",
                 "embed": {
                     "player_count": "Hráčů",
                     "people": "Spolu s",
@@ -3372,7 +3386,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "Nejnovější místní poznámka",
+                    "deleted": "Poznámka odstraněna",
+                    "keep_editing": "Pokračovat v úpravě konceptu",
+                    "use_latest": "Použít nejnovější poznámku",
+                    "operation_failed": "Poznámku nelze načíst. Zkuste to znovu.",
+                    "stale_editor": "Poznámka byla změněna jinde. Vyberte verzi, kterou chcete ponechat.",
+                    "overwrite": "Přepsat mým konceptem"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "Nahrávání z tohoto zařízení",
+                        "description": "Vypnuté položky nebudou součástí dalších přenosů ani cloudových záloh. Stávající kopie zůstanou zachovány a změny z jiných zařízení se budou dál přijímat.",
+                        "assistant": "Chaty asistenta a texty zpráv",
+                        "memos": "Poznámky k uživatelům, světům a avatarům",
+                        "disable": "Zastavit nahrávání",
+                        "shared": "Sdílené nebo nepřiřazené",
+                        "sessions": "Chaty",
+                        "messages": "Texty zpráv",
+                        "browsing": "Historie prohlížení",
+                        "logs": "Herní záznamy",
+                        "other": "Ostatní",
+                        "scope": "Zahrnuje aktivitu přátel a historii všech účtů v této databázi. Vybrané texty se nahrávají celé. Přeškrtnuté počty se nezapočítávají.",
+                        "switching": "Čekající změny a konflikty starého prostoru zůstanou v zařízení. Chcete-li pokračovat, znovu se k němu připojte.",
+                        "backup": "Cloudová záloha také obsahuje statistiky aktivity a údaje z mezipaměti o světech, avatarech a souborech, jako jsou autoři, názvy, popisy a odkazy na obrázky. Přihlašovací údaje ani soubory obrázků se neukládají.",
+                        "stopped": "Chcete-li zachovat místní verzi, povolte nahrávání této kategorie."
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -3934,6 +3974,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "Sakura neodesílá statistiky používání, instalace, spuštění ani aktualizací.",
                         "header": "Údaje o používání",
                         "share": "Sdílet anonymní údaje o používání",
                         "description": "Sdílet pouze anonymní informace potřebné ke zlepšování VRCX-0."
@@ -4006,7 +4047,7 @@
                     },
                     "screenshot_helper": {
                         "header": "Pomocník pro snímky obrazovky",
-                        "description": "Store world ID, world name and players inside the instance inside the file metadata of any pictures you take in-game.",
+                        "description": "Do původního souboru PNG zapisuje údaje o světě, instanci a hráčích a také ID vašeho avatara, pokud je známé. Sdílením originálu můžete tyto údaje odhalit. Po vypnutí se pouze místně indexují stávající údaje bez změn souboru.",
                         "description_tooltip": "Unfortunately, windows doesn't support viewing PNG text chunks(few things do) natively, but you can view it using a command-line tool like exiftool, a png chunk inspector, or a hex editor.",
                         "enable": "Enable",
                         "modify_filename": "Upravit název souboru",
@@ -4915,7 +4956,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "Řídí nahrávání a zálohování historie dalších polí profilu z tohoto zařízení do cloudu. Filtry profilu mění jen zobrazení.",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -6479,6 +6520,7 @@
             "delete_file_confirm_title": "Smazat tento snímek obrazovky?",
             "delete_file_confirm_title_bulk": "Smazat {count} snímků obrazovky?",
             "delete_file_confirm_description": "Soubor bude přesunut do koše.",
+            "original_metadata_warning": "Originály mohou obsahovat údaje o světě, instanci a hráčích i ID vašeho avatara. Příjemci je mohou číst. Pokud je nechcete sdílet, nejprve odstraňte metadata z kopie.",
             "upload": "Upload",
             "search_placeholder": "Lidé, světy nebo názvy souborů",
             "no_results": "Nebyly nalezeny žádné výsledky",

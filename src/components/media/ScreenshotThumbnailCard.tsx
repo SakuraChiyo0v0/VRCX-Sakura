@@ -7,6 +7,7 @@ import {
     type LocationMetadataEntry
 } from '@/components/location/useLocationMetadata';
 import { FadeInImage } from '@/components/media/FadeInImage';
+import { getScreenshotRevision } from '@/components/media/screenshotThumbnailUrlCache';
 import { useScreenshotThumbnailUrl } from '@/components/media/useScreenshotThumbnailUrl';
 import { TileShell } from '@/components/tile/TileShell';
 import { formatScreenshotDateTime } from '@/lib/dateTime';
@@ -160,10 +161,8 @@ export function ScreenshotThumbnailCard({
 }) {
     const { i18n, t } = useTranslation();
     const shiftPressedRef = useRef(false);
-    const { thumbnailUrl, loadState } = useScreenshotThumbnailUrl(
-        item.path,
-        `${item.modifiedAt}:${item.sizeBytes}`
-    );
+    const { thumbnailUrl, loadState, onThumbnailError } =
+        useScreenshotThumbnailUrl(item.path, getScreenshotRevision(item));
 
     const dateLabel = formatScreenshotDateTime(
         resolveScreenshotCapturedTime(item),
@@ -208,6 +207,7 @@ export function ScreenshotThumbnailCard({
                     {thumbnailUrl ? (
                         <FadeInImage
                             src={thumbnailUrl}
+                            onError={onThumbnailError}
                             fade={fadeIn}
                             alt={item.fileName}
                             className="size-full object-cover"

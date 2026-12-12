@@ -28,16 +28,23 @@
         "no_voices": "No system voices are available. Install a voice in your system language settings.",
         "loading": "Reading voice settings…",
         "phase": {
-            "connecting": "Connecting to Kikitan speech…",
+            "connecting": "Conectando. Aguarde para falar…",
             "idle": "Listening stopped",
-            "listening": "Listening for speech…",
-            "translating": "Translating locally…"
+            "listening": "Ouvindo. Pode falar.",
+            "translating": "Traduzindo…",
+            "reconnecting": "Reconectando. Parte do áudio pode ser perdida…"
         },
-        "auto_send_chatbox": "Automatically send to VRChat",
-        "result_changed": "A newer result replaced this message. Send the current result.",
+        "result_changed": "A sala ou a sessão mudou. As frases pendentes foram descartadas.",
         "chatbox_isolated": "Game isolation is on. Turn it off to send to VRChat Chatbox.",
         "chatbox_send_failed": "Could not send to the VRChat OSC address. Check the OSC host and port in Chatbox settings.",
-        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry."
+        "streaming_failed": "Could not connect to Kikitan speech. Check your network and retry.",
+        "offline": "Sem conexão. Reconecte-se e inicie a escuta novamente.",
+        "status_unknown": "Não foi possível verificar o estado do microfone.",
+        "force_stop": "Parar o microfone agora",
+        "send_on_phrase_end": "Cada frase é enviada automaticamente via OSC.",
+        "chatbox_sent": "Envio local via OSC. O VRChat não confirma o recebimento.",
+        "truncated": "Limite de 144 caracteres ou 9 linhas atingido. Veja o texto para o Chatbox abaixo.",
+        "translation_notice": "O texto reconhecido é enviado para {provider}. Trocar de serviço descarta as frases pendentes."
     },
     "empty_state": {
         "dashboard_title": "Monte seu painel",
@@ -148,12 +155,12 @@
         },
         "actions": {
             "clear_all": "Limpar tudo",
-            "clear_kind": "Limpar filtrados",
+            "clear_kind": "Limpar resultados filtrados",
             "remove": "Remover do histórico"
         },
         "confirmation": {
             "title": "Limpar o histórico?",
-            "description": "O histórico atualmente filtrado será removido deste dispositivo."
+            "description": "Limpa todos os resultados filtrados neste dispositivo, inclusive os ainda não carregados. Outros dispositivos e a nuvem mantêm suas cópias."
         },
         "clear_failed": "Não foi possível limpar o histórico.",
         "remove_failed": "Não foi possível remover o item do histórico."
@@ -614,6 +621,11 @@
         "first_byte": "Tempo até o primeiro byte",
         "downloaded": "Baixado",
         "verdict_title": "Avaliação",
+        "resource_excellent": "Muito rápida",
+        "resource_good": "Rápida",
+        "resource_fair": "Média",
+        "resource_poor": "Lenta",
+        "resource_bad": "Muito lenta",
         "verdict_excellent": "Muito rápida. Mundos e avatares grandes carregam rapidamente.",
         "verdict_good": "Boa. A maioria dos mundos e avatares carregam em um tempo aceitável.",
         "verdict_fair": "Razoável. Avatares pequenos funcionam bem, mas mundos grandes demoram muito.",
@@ -623,7 +635,9 @@
         "overall_title": "Avaliação geral",
         "overall_pending": "A avaliação geral aparece quando um teste é concluído.",
         "error": "O teste de velocidade falhou: {message}",
-        "note": "Apenas o download é testado, nunca o envio. Cada teste baixa no máximo {size} de um recurso real por no máximo {seconds} segundos. O resultado reflete a conexão atual deste PC aos servidores de recursos da VRChat. A velocidade dentro do jogo também depende de aceleradores, nós e das condições da rede no momento."
+        "note": "Apenas download. Até 3 arquivos por teste. Cada tentativa aguarda até 15 s pelo primeiro byte e depois mede até {seconds} s ou {size}.",
+        "stopping": "Parando…",
+        "overall_incomplete": "Os dois testes precisam de resultados válidos para a avaliação geral."
     },
     "offline_record": {
         "header": "Gravador auto-hospedado (experimental)",
@@ -2854,7 +2868,7 @@
                 "print_hint": "Adiciona uma moldura branca com os dados da foto.",
                 "spoiler": "Marcar como spoiler",
                 "metadata": "Incluir metadados da captura",
-                "metadata_hint": "Mantém as informações do mundo e dos jogadores que o VRCX gravou no arquivo.",
+                "metadata_hint": "O arquivo pode incluir dados do mundo, da instância e dos jogadores, além do ID do seu avatar.",
                 "embed": {
                     "player_count": "Jogadores",
                     "people": "Com",
@@ -3345,7 +3359,33 @@
                 }
             },
             "integrations": {
+                "memo_sync": {
+                    "latest_memo": "Nota local mais recente",
+                    "deleted": "Nota excluída",
+                    "keep_editing": "Continuar editando o rascunho",
+                    "use_latest": "Usar a nota mais recente",
+                    "operation_failed": "Não foi possível carregar a nota mais recente. Tente novamente.",
+                    "stale_editor": "A nota foi alterada em outro lugar. Escolha a versão que deseja manter.",
+                    "overwrite": "Substituir pelo meu rascunho"
+                },
                 "dataset_sync": {
+                    "uploads": {
+                        "title": "Envios deste dispositivo",
+                        "description": "Ao desativar uma opção, os dados deixam de ser enviados e incluídos nos novos backups na nuvem. As cópias existentes são mantidas e as alterações continuam chegando.",
+                        "assistant": "Conversas e mensagens completas do assistente",
+                        "memos": "Notas de usuários, mundos e avatares",
+                        "disable": "Parar envios",
+                        "shared": "Compartilhado ou sem conta",
+                        "sessions": "Conversas",
+                        "messages": "Mensagens",
+                        "browsing": "Histórico de navegação",
+                        "logs": "Registros do jogo",
+                        "other": "Outros",
+                        "scope": "Inclui a atividade de amigos e o histórico de todas as contas do banco local. Os textos escolhidos são enviados por inteiro. Números riscados não contam.",
+                        "switching": "Alterações pendentes e conflitos do espaço anterior ficam neste dispositivo. Reconecte esse espaço para continuar.",
+                        "backup": "O backup na nuvem inclui também estatísticas de atividade e dados em cache de mundos, avatares e arquivos, como autor, nome, descrição e links de imagens. Exclui credenciais e arquivos de imagem.",
+                        "stopped": "Ative os envios dessa categoria para manter a versão local."
+                    },
                     "dedup": {
                         "title": "Deduplication",
                         "description": "Compare local and PostgreSQL event records and preview duplicates left by earlier syncs.",
@@ -3907,6 +3947,7 @@
                         }
                     },
                     "usage_data": {
+                        "disabled_sakura": "O Sakura não envia estatísticas de uso, instalação, inicialização ou atualização.",
                         "header": "Dados de uso",
                         "share": "Compartilhar dados de uso anônimos",
                         "description": "Compartilhe apenas as informações anônimas necessárias para melhorar o VRCX-0."
@@ -3979,7 +4020,7 @@
                     },
                     "screenshot_helper": {
                         "header": "Assistente de Captura de Tela",
-                        "description": "Armazenar ID do mundo, nome do mundo e usuários dentro da instância nos metadados de arquivo de qualquer foto tirada no jogo.",
+                        "description": "Grava no PNG original os dados do mundo, da instância e dos jogadores, incluindo o ID do seu avatar quando disponível. Compartilhar o original pode revelar esses dados. Se desativado, apenas os dados existentes serão indexados localmente, sem alterar o arquivo.",
                         "description_tooltip": "Infelizmente, o Windows não suporta a visualização de chunks de texto PNG nativamente (poucas ferramentas suportam), mas você pode visualizá-los usando uma ferramenta de linha de comando como exiftool, um inspetor de chunks PNG ou um editor hexadecimal.",
                         "enable": "Ativar",
                         "modify_filename": "Modificar Nome do Arquivo",
@@ -4876,7 +4917,7 @@
                 "before": "Before",
                 "after": "After",
                 "sync_title": "Profile history uploads",
-                "sync_description": "Upload history for additional profile fields from this device to the current sync workspace.",
+                "sync_description": "Controla o envio e o backup na nuvem do histórico de campos adicionais deste dispositivo. Os filtros do perfil só afetam a exibição.",
                 "sync_enable": "Enable uploads",
                 "sync_confirm": "Enable this only after updating every Sakura client in this sync workspace. Once the history is uploaded, older versions may be unable to sync.",
                 "fields": {
@@ -6444,6 +6485,7 @@
             "delete_file_confirm_title": "Excluir esta captura de tela?",
             "delete_file_confirm_title_bulk": "Excluir {count} captura(s) de tela?",
             "delete_file_confirm_description": "O arquivo será movido para a lixeira.",
+            "original_metadata_warning": "Os originais podem conter dados do mundo, da instância e dos jogadores, além do ID do seu avatar. Os destinatários podem ler esses dados. Para mantê-los privados, remova primeiro os metadados de uma cópia.",
             "upload": "Enviar",
             "search_placeholder": "Pessoas, mundos ou nomes de arquivo",
             "no_results": "Nenhum resultado encontrado",

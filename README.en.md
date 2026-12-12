@@ -26,7 +26,9 @@ Sakura has had limited testing and may have stability or compatibility issues in
 
 Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
 
-This page describes the current source. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
+**The sync, voice, screenshot and speed test improvements described here are available from `2.37.0-sakura.9`.** See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
+
+The standalone Sakura build disables anonymous usage reporting, including install, startup and version reports. Checking for updates and loading contributor names still contact GitHub.
 
 ## Maintenance principles
 
@@ -42,7 +44,10 @@ This page describes the current source. See the [release notes](https://github.c
 | **PostgreSQL backup and restore**                         | Back up local data to PostgreSQL, or preview and restore a cloud backup on another device.                                                                                                                                                          |
 | **Speech transcription, translation, and text-to-speech** | Transcribe a microphone in real time, send the original text or translation to VRChat Chatbox, and read text aloud with system voices.                                                                                                              |
 | **Emoji and thumbnail cache**                             | Reuse downloaded default emoji, avatars, and world covers from disk. The cached thumbnail stays visible until the updated image loads.                                                                                                              |
-| **Avatar IDs in screenshots**                             | With Screenshot Helper enabled, Sakura records the avatar when it can identify it at capture time. Open the avatar from screenshot details, or browse photos under Tools → Screenshots → Avatars. The album updates as new screenshots are indexed. |
+| **Avatar IDs in screenshots**                             | With Screenshot Helper enabled, Sakura records the avatar when it can identify it at capture time. Open the avatar from screenshot details, or browse photos under Tools → Screenshot → Avatars. The album updates as new screenshots are indexed. |
+| **High-resolution screenshot previews**                   | Tools → Screenshot reuses thumbnails and creates previews on demand. Pause on a photo to preload one preview in the direction you’re browsing. Sakura shows the original when you zoom in, enter fullscreen or a preview fails.                    |
+
+High-resolution previews are available from `2.37.0-sakura.9`. Creating a preview requires reading the original once, which can take time on network storage. Sakura keeps the original intact and saves a local copy with the same aspect ratio and a maximum long edge of 2048 pixels. When the preview cache exceeds 1 GiB, periodic cleanup removes the least recently used previews until about 800 MiB remain. Grid thumbnails have a separate budget.
 
 ## Download and updates
 
@@ -59,26 +64,53 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 
 ### Profile history
 
-Open your own or a friend's profile and click the clock beside the bio. Filter by bio, bio links, display name, status, status message, current avatar, profile picture, or profile background. Sakura remembers which filters you select on this device. Each entry shows the change inline and the time Sakura noticed it on the right. The timeline uses existing activity and profile logs and records additional fields as Sakura reads profiles.
+Open your own or a friend's profile and click the clock beside the bio. Filter by any of 12 fields, including bio, bio links, display name, status, status message, current avatar, profile picture, profile background, pronouns, languages, represented group and avatar cloning. Older entries that only changed bio links can also appear. Sakura saves filters on this device. They only affect the display and do not limit recording or uploads.
+
+Each entry shows the change and the time Sakura noticed it. The timeline uses existing activity and profile logs and records additional fields as Sakura reads profiles.
 
 History for the new fields stays local by default. Once every client sharing a sync workspace supports profile history, enable **Profile history uploads** on each device under **Settings → Integrations → PostgreSQL data sync**. These changes then go to your selected database through regular sync and cloud backups. Local history also works without PostgreSQL.
 
 ### PostgreSQL sync and backup
 
-To clean up past records, go to **Settings → Integrations → PostgreSQL data sync** and select **Find duplicates**. Sakura compares local and database copies of friend activity, friend logs, and profile changes. Review the proposed cleanup before confirming. Sakura keeps one record per match and syncs the removals to other devices. The notification counts each removed record once and gives separate local and database counts. Before removing local copies, Sakura saves a restore archive in the data directory under `dedup-backups`.
+To clean up past records, go to **Settings → Integrations → PostgreSQL data sync** and select **Find duplicates**. You can also find it through settings search. Sakura compares local and database copies of friend activity, friend logs, and profile changes. Review the proposed cleanup before confirming. Sakura keeps one record per match and syncs the removals to other devices. The notification counts each removed record once and gives separate local and database counts. Before removing local copies, Sakura saves a restore archive in the data directory under `dedup-backups`.
 
 1. Go to **Settings → Integrations → PostgreSQL data sync**.
 2. Enter a connection string or fill in the host, port, database, and credentials. For a new sync space, the database role needs permission to create its schema and tables.
-3. Test the connection and preview the data before enabling sync. Connect your other devices to the same database. The app syncs while running, and you can also choose **Sync now**.
-4. For a complete snapshot, create a cloud backup. To restore it, choose a backup from the list and preview the restore.
+3. Test the connection and review counts and selections by account before enabling sync. Sync covers **every account in this local database**, including friend activity, browsing history and game logs. Connect your other devices to the same database for automatic sync, or choose **Sync now**.
+4. Under **Uploads from this device**, choose whether to send assistant chats and notes. New workspaces include user, world and avatar notes by default. Assistant conversations and additional profile history are off by default. Enabling chats sends the full message text. Each device controls its uploads, including future cloud backups. Profile history has a separate **Stop uploads** button. Existing cloud copies remain and the device can still receive changes.
+5. Cloud backups also include activity statistics and cached world, avatar and file details such as names, creators, descriptions and image links. Sign-in credentials and image files stay on this device. Preview a backup before restoring it.
 
-PostgreSQL is optional. Sakura uses local SQLite by default. Sync combines refresh timestamps for identical profile details and merges matching read notifications that have already expired when their expiry times are within five seconds. For browsing records with a common history, it adds the visits made on each device since that point. Other conflicts can be compared and resolved in the sync settings. The preview shows which records sync. Login credentials, image caches, and device state stay local during regular sync.
+PostgreSQL is optional. Sakura uses local SQLite by default. The preview shows which records sync. Login credentials, image caches and device state stay local during regular sync.
+
+Sync combines refresh timestamps for identical profile details and merges matching read notifications that have already expired when their expiry times are within five seconds. For browsing records with a common history, it adds the visits made on each device since that point. When two copies of a location change or online status event differ only in duration, sync keeps the longer value. Recent game logs use event time. Adding older visits or deleting them through sync triggers a recalculation of activity statistics.
+
+- **Clean up history.** Clearing browsing history removes all local records matching the selected category, search and dates, including results you have yet to load. Clearing browsing history and automatically pruning friends’ avatar changes leave other devices and cloud copies intact. Confirmed duplicate removals sync across devices.
+- **Resolve conflicts.** Expand the list to compare versions by page, refresh or choose which copy to keep. The current window reloads preferences such as language and layout after accepting remote settings. User note conflicts let you keep editing your draft. For world and avatar notes, choosing to overwrite saves your draft immediately.
+- **Switch workspaces or move data.** Pending changes and conflicts stay on this device when you switch workspaces. Reconnect to the old workspace to resume. Moving the app data directory also transfers sync state, duplicate recovery archives and voice settings. Cleanup leaves the originals of these three items in the old folder so you can verify the new copy before removing them.
 
 ### Speech and translation
 
-Open **Tools → Voice & translation** and choose transcription, translation, or text-to-speech. After you select **Start listening**, speech recognition and Chatbox delivery continue when you switch pages. Return to the voice tool and select **Pause listening** to stop. Enable OSC in VRChat to use Chatbox delivery.
+On Windows, open **Tools → Voice & translation**. For **Transcription** or **Translation**, enable VRChat’s OSC interface to send messages to the game. Select **Start listening** and wait for the listening indicator before speaking. Listening continues across pages. Each finished phrase goes to Chatbox as original text or a translation. The preview follows the current phrase and shows the shortened text if it exceeds 144 characters or 9 lines. A successful local submission does not confirm receipt in VRChat.
 
-In translation mode, choose **Google Translate** or **Baidu Translate** beside the listening button. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition, and the resulting text goes to the selected translation provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
+- **Pause listening** works offline. If you try to start offline, select Start again after reconnecting. If the app cannot read microphone status, choose **Stop microphone now**.
+- Changing rooms or translation providers discards pending phrases. Speech may be missed during reconnection. Signing out or switching accounts stops listening and playback and clears the previous account’s results.
+- **Text to speech** keeps the draft and selected voice for the current sign-in session. Return to the page to stop playback.
+
+In translation mode, choose **Google Translate** or **Baidu Translate**. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition. Only translation mode sends the recognized text to the selected provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
+
+### Screenshots and images
+
+**Settings → Media → Screenshot Helper** is on by default. When the game and Sakura accounts match, it can write world, instance and player details and the photographer’s avatar ID into the original PNG. If the game account is unknown or differs, Sakura only indexes the file. It leaves the avatar blank if it detects a swap within three seconds of capture or conflicting records. Longer delays in swap notifications can still cause errors.
+
+**Check metadata before sharing originals.** ZIP exports and gallery uploads ask for confirmation. Discord sharing omits screenshot metadata by default. To keep the details private, remove metadata from a copy first. With the helper off, Sakura only indexes existing data locally. Information already in the files stays intact.
+
+A regular scan refreshes old index entries after upgrading. New photos update avatar albums and active searches. Choosing a world or person from suggestions replaces the avatar search text. Automatic copying no longer waits for the gallery scan.
+
+An unavailable older thumbnail size leaves newer covers intact, and images over 2 MiB can load directly. Older boop notifications recognize default emoji such as `can't_see`.
+
+### Download speed test
+
+Open **Tools → Download Speed Test** and wait for the world and avatar targets to load. Each test tries up to three files, allowing 15 seconds for the first byte and then up to 10 seconds or 64 MiB per attempt. Changing a target clears its previous result. Both tests need valid results for an overall rating. Wait for **Stopping…** to finish before starting again.
 
 ## Build from source
 

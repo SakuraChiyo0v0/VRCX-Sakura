@@ -41,7 +41,7 @@ export type RuntimeEventPayloadMap = Omit<
 > &
     RuntimePayloadOverrides & {
         browserFocus: null;
-        'dataset-sync-local-changed': null;
+        'dataset-sync-local-changed': boolean;
     };
 
 export type RuntimeEventName = keyof RuntimeEventPayloadMap;

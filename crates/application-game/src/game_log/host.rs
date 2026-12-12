@@ -12,6 +12,9 @@ pub trait GameLogHostActions: Send + Sync {
         modify_filename: bool,
     ) -> String;
 
+    /// Only amend a still-present description from the same author.
+    fn fill_screenshot_avatar(&self, _path: &str, _user_id: &str, _avatar_id: &str) {}
+
     fn index_new_screenshot(&self, _path: &str) -> Result<()> {
         Ok(())
     }

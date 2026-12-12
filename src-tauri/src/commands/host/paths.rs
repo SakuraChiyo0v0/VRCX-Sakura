@@ -77,6 +77,12 @@ pub async fn app__request_data_dir_migration(
     mode: DataDirMigrationMode,
 ) -> Result<DataDirMigrationActionOutcome, AppError> {
     let runtime = state.runtime_host().data_dir().clone();
+    // Keep the main database and its separate sync journal at one checkpoint.
+    let _sync = state
+        .runtime_host()
+        .dataset_sync()
+        .lock_for_migration()
+        .await;
     Ok(
         tauri::async_runtime::spawn_blocking(move || runtime.request_migration(path, mode))
             .await

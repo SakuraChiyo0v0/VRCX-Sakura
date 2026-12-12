@@ -93,7 +93,7 @@ describe('EntityMemoTextarea', () => {
         expect(editor).toHaveProperty('value', 'my draft');
         fireEvent.click(
             screen.getByRole('button', {
-                name: 'view.settings.integrations.memo_sync.keep_editing'
+                name: 'view.settings.integrations.memo_sync.overwrite'
             })
         );
         await waitFor(() =>

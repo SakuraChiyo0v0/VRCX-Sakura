@@ -189,6 +189,30 @@ fn add_screenshot_metadata_writes_vrcx_world_and_players_for_new_screenshot() ->
 }
 
 #[test]
+fn a_conflicting_native_author_prevents_metadata_and_rename() -> Result<()> {
+    let dir = TestDir::new("screenshot-native-conflict");
+    let path = dir.path.join("VRChat_2026-05-08_00-00-00.000_2x2.png");
+    write_test_png(&path)?;
+    let xmp =
+        "<x:xmpmeta><CreatorTool>VRChat</CreatorTool><AuthorID>usr_other</AuthorID></x:xmpmeta>";
+    write_text_chunk(&path, "XML:com.adobe.xmp", xmp)?;
+    let before = std::fs::read(&path)?;
+    let metadata = serde_json::json!({
+        "application": "VRCX-0",
+        "author": {"id": "usr_self"},
+        "world": {"id": "wrld_room"},
+        "players": [],
+    });
+    let name = path.to_string_lossy();
+    assert_eq!(
+        add_screenshot_metadata(&name, &metadata.to_string(), "wrld_room", true),
+        name
+    );
+    assert_eq!(std::fs::read(&path)?, before);
+    Ok(())
+}
+
+#[test]
 fn new_screenshot_model_is_searchable_on_disk_without_a_gallery_scan() -> Result<()> {
     let dir = TestDir::new("screenshot-live-index");
     let cache = MetadataCacheDb::new(&dir.path.join("cache.db"))?;
@@ -358,6 +382,13 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
     let thumb_path =
         ensure_screenshot_thumbnail_in_root(&image_path_string, &thumb_dir, &cache, &photos_dir)?;
     assert!(Path::new(&thumb_path).is_file());
+    let detail_path = ensure_screenshot_detail_preview(
+        &image_path_string,
+        &thumb_dir,
+        &cache,
+        &photos_dir.to_string_lossy(),
+    )?;
+    assert!(Path::new(&detail_path).is_file());
 
     let second_status =
         scan_screenshot_library_in(&photos_dir, &cache, Some(&thumb_dir), false, None);
@@ -382,6 +413,7 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
         .list_world_screenshots_for_root(&photos_dir.to_string_lossy(), "wrld_library")?
         .is_empty());
     assert!(!Path::new(&thumb_path).exists());
+    assert!(!Path::new(&detail_path).exists());
     Ok(())
 }
 
@@ -439,7 +471,12 @@ fn screenshot_library_scan_repairs_stale_rows_without_metadata() -> Result<()> {
         }],
         false,
     )?;
+    let before = std::fs::read(&image_path)?;
     cache.mark_library_entry_stale_for_test(&image_path_string)?;
+    assert_eq!(
+        cache.library_file_states(&photos_dir.to_string_lossy())[&image_path_string].index_version,
+        2
+    );
 
     let status = scan_screenshot_library_in(&photos_dir, &cache, None, false, None);
     assert_eq!(status.scanned, 1);
@@ -455,6 +492,11 @@ fn screenshot_library_scan_repairs_stale_rows_without_metadata() -> Result<()> {
     assert_eq!(
         folder_images[0].world_name.as_deref(),
         Some("Repaired World")
+    );
+    assert_eq!(std::fs::read(&image_path)?, before);
+    assert_eq!(
+        scan_screenshot_library_in(&photos_dir, &cache, None, false, None).skipped,
+        1
     );
     Ok(())
 }
@@ -542,6 +584,163 @@ fn ensure_screenshot_thumbnail_generates_and_reuses_webp_cache() -> Result<()> {
     assert!(Path::new(&third_thumb).is_file());
     assert_ne!(first_thumb, third_thumb);
     assert!(!Path::new(&first_thumb).exists());
+    Ok(())
+}
+
+#[test]
+fn regenerating_a_missing_thumbnail_preserves_the_file_when_a_legacy_key_is_empty() -> Result<()> {
+    let dir = TestDir::new("screenshot-legacy-key");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("ScreenshotThumbs");
+    let source = dir.path.join("photo.png");
+    write_test_png(&source)?;
+    let path = source.to_string_lossy();
+    let root = dir.path.to_string_lossy();
+    let (size, modified) = screenshot_thumbnail_source_state(&source).unwrap();
+    let key = screenshot_thumbnail_cache_key(&path, size, modified);
+    let name = format!("{key}.webp");
+    cache.record_thumbnail_cache(&path, &name, "", size, modified);
+
+    let thumb = ensure_screenshot_thumbnail(&path, &cache_dir, &cache, &root)?;
+    assert_eq!(Path::new(&thumb), cache_dir.join(&name));
+    assert!(Path::new(&thumb).is_file());
+    assert_eq!(cache.thumbnail_cache_entries()[0].cache_key, key);
+    // A sibling preview must also preserve an otherwise valid legacy thumbnail.
+    cache.record_thumbnail_cache(&path, &name, "", size, modified);
+    ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root)?;
+    assert!(Path::new(&thumb).is_file());
+    assert_eq!(cache.thumbnail_cache_entries().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn detail_and_grid_caches_coexist_and_invalidate_when_the_photo_changes() -> Result<()> {
+    let dir = TestDir::new("screenshot-detail-and-grid");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let source = dir.path.join("photo.png");
+    let path = source.to_string_lossy();
+    let root = dir.path.to_string_lossy();
+    write_test_png_with_size(&source, 64, 48)?;
+    let detail = ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root)?;
+    let modified = std::fs::metadata(&detail)?.modified()?;
+    let thumb = ensure_screenshot_thumbnail(&path, &cache_dir, &cache, &root)?;
+    assert_ne!(detail, thumb);
+    assert_eq!(
+        detail,
+        ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root)?
+    );
+    assert_eq!(std::fs::metadata(&detail)?.modified()?, modified);
+    assert!(Path::new(&thumb).is_file());
+    assert_eq!(cache.thumbnail_cache_entries().len(), 2);
+
+    write_text_chunk(&source, "Description", "changed")?;
+    let updated = ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root)?;
+    assert_ne!(updated, detail);
+    assert!(!Path::new(&detail).exists());
+    assert!(!Path::new(&thumb).exists());
+    assert_eq!(cache.thumbnail_cache_entries().len(), 1);
+    let new_thumb = ensure_screenshot_thumbnail(&path, &cache_dir, &cache, &root)?;
+    assert!(Path::new(&updated).is_file());
+
+    // A brief network outage is not evidence the photo was removed.
+    std::fs::rename(&source, dir.path.join("offline.png"))?;
+    cleanup_screenshot_thumbnail_cache(&cache_dir, &cache);
+    assert!(Path::new(&updated).is_file());
+    assert!(Path::new(&new_thumb).is_file());
+    assert_eq!(cache.thumbnail_cache_entries().len(), 2);
+    delete_all_thumbnail_cache_files(&cache_dir, &cache);
+    assert!(cache.thumbnail_cache_entries().is_empty());
+    assert!(!Path::new(&updated).exists());
+    assert!(!Path::new(&new_thumb).exists());
+    Ok(())
+}
+
+#[test]
+fn detail_preview_rejects_unconfigured_or_changed_root_and_invalid_png() -> Result<()> {
+    let dir = TestDir::new("screenshot-detail-root");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let source = dir.path.join("photo.png");
+    let path = source.to_string_lossy();
+    let root = dir.path.to_string_lossy();
+    std::fs::write(&source, b"not a PNG")?;
+    assert!(ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root).is_err());
+    assert!(!cache_dir.exists());
+    write_test_png(&source)?;
+    ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root)?;
+    assert!(ensure_screenshot_detail_preview(&path, &cache_dir, &cache, "").is_err());
+    assert!(ensure_screenshot_detail_preview(
+        &path,
+        &cache_dir,
+        &cache,
+        &cache_dir.to_string_lossy()
+    )
+    .is_err());
+    Ok(())
+}
+
+#[test]
+fn ensure_screenshot_detail_preview_coalesces_concurrent_requests() -> Result<()> {
+    let dir = TestDir::new("screenshot-detail-concurrent");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let source = dir.path.join("photo.png");
+    write_test_png_with_size(&source, 64, 48)?;
+    let path = source.to_string_lossy();
+    let root = dir.path.to_string_lossy();
+    let barrier = std::sync::Barrier::new(4);
+    let results = std::thread::scope(|scope| {
+        let requests = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    ensure_screenshot_detail_preview(&path, &cache_dir, &cache, &root).unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        requests
+            .into_iter()
+            .map(|task| task.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert!(results.iter().all(|result| result == &results[0]));
+    assert!(Path::new(&results[0]).is_file());
+    assert_eq!(std::fs::read_dir(&cache_dir)?.count(), 1);
+    assert_eq!(cache.thumbnail_cache_entries().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn detail_quota_trims_old_local_files_without_evicting_thumbnails() -> Result<()> {
+    let dir = TestDir::new("screenshot-detail-quota");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    std::fs::create_dir(&cache_dir)?;
+    for name in ["detail-old.webp", "detail-new.webp", "grid.webp"] {
+        std::fs::write(cache_dir.join(name), b"test")?;
+    }
+    let mut files = screenshot_thumbnail_files(&cache_dir);
+    for file in &mut files {
+        file.modified_at = if file.path.ends_with("detail-old.webp") {
+            1000
+        } else {
+            2000
+        };
+    }
+    trim_thumbnail_cache(
+        &cache_dir,
+        &cache,
+        files
+            .into_iter()
+            .filter(|file| CachedImage::for_path(&file.path) == CachedImage::Detail)
+            .collect(),
+        7,
+        4,
+    );
+    assert!(!cache_dir.join("detail-old.webp").exists());
+    assert!(cache_dir.join("detail-new.webp").is_file());
+    assert!(cache_dir.join("grid.webp").is_file());
     Ok(())
 }
 
@@ -673,6 +872,12 @@ fn forget_screenshot_file_clears_index_metadata_and_thumbnail_cache() -> Result<
         &cache,
         &photos_root,
     )?);
+    let removed_detail = PathBuf::from(ensure_screenshot_detail_preview(
+        &removed_path_string,
+        &thumbnail_dir,
+        &cache,
+        &photos_root,
+    )?);
     ensure_screenshot_thumbnail(&kept_path_string, &thumbnail_dir, &cache, &photos_root)?;
     assert!(removed_thumbnail.is_file());
 
@@ -684,6 +889,7 @@ fn forget_screenshot_file_clears_index_metadata_and_thumbnail_cache() -> Result<
     assert_eq!(folder_images.len(), 1);
     assert_eq!(folder_images[0].path, kept_path_string);
     assert!(!removed_thumbnail.is_file());
+    assert!(!removed_detail.is_file());
     let thumbnail_entries = cache.thumbnail_cache_entries();
     assert_eq!(thumbnail_entries.len(), 1);
     assert_eq!(thumbnail_entries[0].source_path, kept_path_string);

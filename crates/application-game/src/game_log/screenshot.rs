@@ -6,7 +6,9 @@ use crate::game_log::ingest::ScreenshotInput;
 use crate::game_log::runtime_state::{parse_event_time_ms, world_id_from_location};
 use crate::{Error, Result};
 use crate::{GameLogSideEffectEvent, GameLogSideEffectSink, ScreenshotProcessedPayload};
-use vrcx_0_core::screenshots::{screenshot_captured_at_ms, AuthorDetail, PlayerDetail};
+use vrcx_0_core::screenshots::{
+    screenshot_captured_at_ms, AuthorDetail, PlayerDetail, SCREENSHOT_AVATAR_GRACE_MS,
+};
 use vrcx_0_core::OwnerId;
 
 const FALLBACK_LOCATION_MAX_AGE_MS: i64 = 15 * 60 * 1000;
@@ -48,48 +50,85 @@ pub async fn handle_screenshot(
     let modify_filename = config.get_bool("screenshotHelperModifyFilename", false)?;
     let copy_to_clipboard = config.get_bool("screenshotHelperCopyToClipboard", false)?;
 
-    let mut next_path = screenshot_path.clone();
-    if screenshot_helper {
-        if let Some(context) =
-            screenshot_context(store, &OwnerId::new(author.user_id.clone()), &input)?
-        {
-            let world_id = world_id_from_location(&context.location);
-            let captured_at_ms = is_live
-                .then(|| screenshot_capture_time(&screenshot_path, &input.created_at))
-                .flatten();
-            let path_for_task = screenshot_path.clone();
-            let author = author.clone();
-            let host_actions_for_task = std::sync::Arc::clone(&host_actions);
+    let verified = !author.user_id.is_empty()
+        && input.game_user_id.as_deref() == Some(author.user_id.as_str());
+    let context = if screenshot_helper && verified {
+        screenshot_context(store, &OwnerId::new(author.user_id.clone()), &input)?
+    } else {
+        None
+    };
+    let captured_at = is_live
+        .then(|| screenshot_capture_time(&screenshot_path, &input.created_at))
+        .flatten();
+    let delay = if context.is_some() {
+        avatar_settle_delay(captured_at, Utc::now().timestamp_millis())
+    } else {
+        std::time::Duration::ZERO
+    };
+
+    // Resolve the final filename before copying. Never make the clipboard wait
+    // for the avatar observation window or the gallery's exclusive scan lock.
+    let mut next_path = screenshot_path;
+    let mut deferred_capture = None;
+    if let Some(context) = context {
+        let world_id = world_id_from_location(&context.location);
+        let author = author.clone();
+        let host = std::sync::Arc::clone(&host_actions);
+        let defer_avatar = copy_to_clipboard && !delay.is_zero();
+        if !defer_avatar && !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        if config.get_bool("screenshotHelper", true)? {
+            let path = next_path.clone();
             let written = tokio::task::spawn_blocking(move || -> Result<String> {
-                let avatar_id = captured_at_ms.and_then(|time| {
-                    host_actions_for_task.screenshot_avatar_id(&author.user_id, time)
-                });
+                let avatar_id = captured_at
+                    .filter(|_| !defer_avatar)
+                    .and_then(|time| host.screenshot_avatar_id(&author.user_id, time));
                 let metadata = build_metadata(&author, &context, &world_id, avatar_id.as_deref());
-                let metadata_json = serde_json::to_string(&metadata)?;
-                let path = host_actions_for_task.add_screenshot_metadata(
-                    &path_for_task,
-                    &metadata_json,
+                Ok(host.add_screenshot_metadata(
+                    &path,
+                    &serde_json::to_string(&metadata)?,
                     &world_id,
                     modify_filename,
-                );
-                if is_live && !path.is_empty() {
-                    if let Err(error) = host_actions_for_task.index_new_screenshot(&path) {
-                        tracing::warn!(%error, "failed to index new screenshot");
-                    }
-                }
-                Ok(path)
+                ))
             })
             .await
             .map_err(|error| Error::Custom(format!("screenshot metadata task: {error}")))??;
             if !written.is_empty() {
                 next_path = written;
+                deferred_capture = captured_at.filter(|_| defer_avatar);
             }
         }
     }
 
     if copy_to_clipboard {
-        if let Err(error) = host_actions.copy_image_to_clipboard(&next_path) {
-            tracing::warn!("failed to copy GameLog screenshot to clipboard: {error}");
+        copy_screenshot(host_actions.as_ref(), &next_path);
+    }
+    if is_live {
+        if deferred_capture.is_some() {
+            tokio::time::sleep(avatar_settle_delay(
+                deferred_capture,
+                Utc::now().timestamp_millis(),
+            ))
+            .await;
+            if !config.get_bool("screenshotHelper", true)? {
+                deferred_capture = None;
+            }
+        }
+        let path = next_path.clone();
+        let user_id = author.user_id.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            if let Some(avatar) =
+                deferred_capture.and_then(|time| host_actions.screenshot_avatar_id(&user_id, time))
+            {
+                host_actions.fill_screenshot_avatar(&path, &user_id, &avatar);
+            }
+            host_actions.index_new_screenshot(&path)
+        })
+        .await
+        .map_err(|error| Error::Custom(format!("screenshot index task: {error}")))?;
+        if let Err(error) = result {
+            tracing::warn!(%error, "failed to index new screenshot");
         }
     }
 
@@ -97,6 +136,23 @@ pub async fn handle_screenshot(
         ScreenshotProcessedPayload { path: next_path },
     ));
     Ok(())
+}
+
+fn copy_screenshot(host: &dyn GameLogHostActions, path: &str) {
+    if let Err(error) = host.copy_image_to_clipboard(path) {
+        tracing::warn!("failed to copy GameLog screenshot to clipboard: {error}");
+    }
+}
+
+fn avatar_settle_delay(captured_at: Option<i64>, now: i64) -> std::time::Duration {
+    let remaining = captured_at
+        .map(|time| {
+            time.saturating_add(SCREENSHOT_AVATAR_GRACE_MS)
+                .saturating_sub(now)
+        })
+        .unwrap_or_default()
+        .clamp(0, SCREENSHOT_AVATAR_GRACE_MS);
+    std::time::Duration::from_millis(remaining as u64)
 }
 
 fn screenshot_capture_time(path: &str, logged_at: &str) -> Option<i64> {

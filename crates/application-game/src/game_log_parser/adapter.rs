@@ -99,7 +99,14 @@ fn translate(
             }
             message(text::video_error(&error))
         }
-        LogEvent::Screenshot { path, .. } => GameLogEventKind::Screenshot { path },
+        LogEvent::Screenshot { path, .. } => GameLogEventKind::Screenshot {
+            path,
+            // The rest of this scan can contain another login before it is dispatched.
+            game_user_id: ctx
+                .authenticated_user
+                .as_ref()
+                .map(|user| user.user_id.clone()),
+        },
         LogEvent::ResourceLoad { kind, url, .. } => {
             if rules::is_vrchat_local_resource_url(&url) {
                 return None;

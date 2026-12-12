@@ -42,7 +42,7 @@ export type UgcThumbnailRequest = {
 
 type ThumbnailResult =
     | { kind: 'image'; image: Blob }
-    | { kind: 'direct' }
+    | { kind: 'direct'; url?: string }
     | { kind: 'missing' };
 
 type PendingRequest = {
@@ -51,7 +51,8 @@ type PendingRequest = {
 };
 
 const pending = new Map<string, PendingRequest>();
-const invalidationListeners = new Map<string, Set<() => void>>();
+type InvalidationListener = (source?: string) => void;
+const invalidationListeners = new Map<string, Set<InvalidationListener>>();
 const refreshEvent = 'vrcx:ugc-thumbnail-refresh';
 let refreshSubscribers = 0;
 let refreshTimer: number | undefined;
@@ -129,7 +130,7 @@ export async function purgeUgcThumbnailGroup(
 
 export function subscribeToUgcThumbnailInvalidation(
     key: string,
-    listener: () => void
+    listener: InvalidationListener
 ) {
     const listeners = invalidationListeners.get(key) ?? new Set();
     listeners.add(listener);
@@ -299,7 +300,21 @@ export function refreshUgcThumbnail(
                 if (latest && latest.promise !== promise) {
                     return latest.promise;
                 }
-                if ([401, 403, 404, 410].includes(response.status)) {
+                if (response.status === 404 || response.status === 410) {
+                    // A missing rendition does not imply the whole file was deleted.
+                    if (latest?.promise === promise) {
+                        invalidationListeners
+                            .get(request.key)
+                            ?.forEach((listener) => listener(source.url));
+                        await writeUgcThumbnail(
+                            request.key,
+                            undefined,
+                            source.url
+                        ).catch(() => {});
+                    }
+                    return { kind: 'missing' };
+                }
+                if (response.status === 401 || response.status === 403) {
                     if (pending.get(request.key)?.promise === promise) {
                         await purgeUgcThumbnailGroup(
                             request.accountId,
@@ -310,9 +325,15 @@ export function refreshUgcThumbnail(
                     return { kind: 'missing' };
                 }
                 if (response.status === 413) {
-                    return cached && !cached.noCache
-                        ? keepOld()
-                        : { kind: 'direct' };
+                    // The image can still be displayed without caching its bytes.
+                    if (cached && latest?.promise === promise) {
+                        await writeUgcThumbnail(
+                            request.key,
+                            undefined,
+                            cached.source
+                        ).catch(() => {});
+                    }
+                    return { kind: 'direct', url: source.url };
                 }
                 const notModified = response.status === 304 && sameSource;
                 const image = notModified

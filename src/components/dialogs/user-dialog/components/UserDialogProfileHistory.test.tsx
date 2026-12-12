@@ -75,7 +75,11 @@ it('shows each change in full with a plain date and time', async () => {
             'statusDescription',
             'avatar',
             'profilePicture',
-            'background'
+            'background',
+            'pronouns',
+            'languages',
+            'representedGroup',
+            'allowAvatarCopying'
         ],
         cursor: null
     });
@@ -120,7 +124,13 @@ it('remembers multiple selected categories when opening another profile', async 
     expect(query).toHaveBeenLastCalledWith({
         expectedOwnerUserId: 'usr_owner',
         targetUserId: 'usr_friend',
-        fields: ['bio'],
+        fields: [
+            'bio',
+            'pronouns',
+            'languages',
+            'representedGroup',
+            'allowAvatarCopying'
+        ],
         cursor: null
     });
 
@@ -146,7 +156,14 @@ it('remembers multiple selected categories when opening another profile', async 
         expect(query).toHaveBeenLastCalledWith({
             expectedOwnerUserId: 'usr_owner',
             targetUserId: 'usr_other',
-            fields: ['bio', 'displayName'],
+            fields: [
+                'bio',
+                'displayName',
+                'pronouns',
+                'languages',
+                'representedGroup',
+                'allowAvatarCopying'
+            ],
             cursor: null
         })
     );
