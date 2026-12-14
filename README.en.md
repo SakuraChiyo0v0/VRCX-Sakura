@@ -1,6 +1,6 @@
 # <img src="images/brand/VRCX-Sakura.svg" width="36" height="36" alt="" /> VRCX-Sakura
 
-**A VRCX-0 fork with PostgreSQL sync, profile history, speech transcription and translation, and a local image cache.**
+**VRCX-Sakura is a VRChat desktop companion based on [VRCX-0](https://github.com/Map1en/VRCX-0). Run the optional NAS collector to keep recording friend activity around the clock, even when every PC is off.**
 
 [![Release](https://img.shields.io/github/v/release/SakuraChiyo0v0/VRCX-Sakura?style=flat-square)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest)
 [![Windows build](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml/badge.svg?branch=master)](https://github.com/SakuraChiyo0v0/VRCX-Sakura/actions/workflows/sakura-release.yml)
@@ -8,41 +8,19 @@
 
 [简体中文](README.md) · **English** · [Download Sakura](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) · [Release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases)
 
-## Project and credits
+**Shut down one PC at night and open Sakura on another in the morning.** Once it syncs, you can browse overnight friend activity. After handoff, only the NAS automatically records that account’s friend history. Desktops still show live updates and alerts, and you can browse synced history offline.
 
-Sakura is a fork of [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0). Friends, instances, worlds, avatars, groups, the Activity timeline, screenshots, and Chatbox come from VRCX-0. Thanks to Map1en and the upstream contributors for maintaining these features. See the [VRCX-0 README](https://github.com/Map1en/VRCX-0/blob/master/README.md) for the shared features.
-
-**VRCX-Sakura is independently maintained by an individual developer with no affiliation with the developers of VRCX or VRCX-0.**
-
-The About dialog loads the contributor list from GitHub and shows a bundled list if GitHub is unavailable.
-
-Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its authors and contributors for sharing their implementation. [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
-
-### Why a separate repository
-
-Sakura grew out of the maintainer's own needs, such as keeping VRChat history in sync across several computers. The maintainer develops and releases Sakura features such as PostgreSQL sync and the speech tools in this repository, and handles feedback here. When Sakura incorporates features from other open-source tools, it credits the source and identifies the applicable license.
-
-Sakura has had limited testing and may have stability or compatibility issues in everyday use. If stability is your priority, we recommend the official VRCX-0 release. [Download VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
-
-Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
-
-**Version `2.37.0-sakura.10` adds NAS friend history collection and linked photos in avatar details.** Sync, voice, high-resolution screenshot previews and speed test improvements are available from `2.37.0-sakura.9`. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
-
-The standalone Sakura build disables anonymous usage reporting, including install, startup and version reports. Checking for updates and loading contributor names still contact GitHub.
-
-## Maintenance principles
-
-- **Keep data local first.** Sync preserves local writes and uploads queued changes when the connection returns.
-- **Follow upstream.** Shared features use upstream implementations where possible. Sakura features reuse existing entry points to simplify future merges.
-- **Test recovery.** Check that sync and restore recover from failures and continue to handle existing data.
+- **Record around the clock.** See [NAS recording and the status light](#nas-friend-history-collector) or follow the [NAS deployment guide](guides/nas-collector.md).
+- **Sync across PCs.** Set up [sync and backup](#postgresql-sync-and-backup) without a collector. Recording stops when all recording devices are off.
+- **Use one PC.** [Install the desktop app](#download-and-updates). It records locally by default without a NAS or external database.
 
 ## What Sakura adds
 
 | Feature                                                   | What it does                                                                                                                                                                                                                                       |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **PostgreSQL sync**                                       | Sync friend activity, instance logs, and player join and leave records across PCs. Read synced history offline. When the connection returns, Sakura uploads changes this device is allowed to send.                                                |
-| **NAS friend history collector**                          | Run the [headless collector](guides/nas-collector.md) on your NAS to record friend activity while all PCs are off. Desktops fetch history from PostgreSQL when they reconnect.                                                                     |
-| **PostgreSQL backup and restore**                         | Back up local data to PostgreSQL, or preview and restore a cloud backup on another device.                                                                                                                                                         |
+| **NAS friend history collector**                          | Run the [headless collector](guides/nas-collector.md) on your NAS to record friend activity while all PCs are off. Check the status light in the desktop app.                                                                                      |
+| **Multi-device sync**                                     | Sync friend activity, instance logs, and player join and leave records across PCs. Read synced history offline. When the connection returns, Sakura uploads changes this device is allowed to send.                                                |
+| **Backup and restore**                                    | Back up local data to PostgreSQL, or preview and restore a cloud backup on another device.                                                                                                                                                         |
 | **Speech transcription, translation, and text-to-speech** | Transcribe a microphone in real time, send the original text or translation to VRChat Chatbox, and read text aloud with system voices.                                                                                                             |
 | **Emoji and thumbnail cache**                             | Reuse downloaded default emoji, avatars, and world covers from disk. The cached thumbnail stays visible until the updated image loads.                                                                                                             |
 | **Avatar IDs in screenshots**                             | With Screenshot Helper enabled, Sakura records the avatar when it can identify it at capture time. Open the avatar from screenshot details, or browse photos under Tools → Screenshot → Avatars. The album updates as new screenshots are indexed. |
@@ -64,6 +42,33 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 
 ## Using the added features
 
+### NAS friend history collector
+
+The NAS records friend presence, visible location, status, avatar and relationship changes. Periodic profile checks and additional profile history uploads are off by default. Live alerts, friend actions, game logs, screenshots and notes stay on the desktop.
+
+**Set up NAS recording**
+
+1. Upgrade every desktop sharing the workspace, finish syncing and resolve conflicts. If you used the offline recorder, import its remaining records and disable it.
+2. Reuse your existing workspace or [set up PostgreSQL sync](#postgresql-sync-and-backup) first. With sync alone, desktops still record friend activity.
+3. Follow the [deployment guide](guides/nas-collector.md) to run the headless collector on your NAS. Use a separate data directory and key. Sign in with the same VRChat account and connect to the same workspace.
+4. In **Settings → Integrations → PostgreSQL data sync → Friend activity recording**, enable NAS mode. At startup, `healthy=true` means the service is ready. Wait for `status.active=true` to confirm the handoff before shutting down your PCs.
+
+**Check the status light**　From `2.37.0-sakura.11`, **NAS managed** appears next to SteamVR when Sakura detects a collector for the current account. Hover for the last heartbeat, last upload and pending count. Right-click the status bar to hide it.
+
+| Light     | Meaning                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 🟢 Green  | The NAS has taken over, the collector is ready and the upload queue is empty.                                                        |
+| 🟡 Yellow | Handoff is in progress, the collector is not ready, uploads are pending or the desktop cannot confirm the status. Hover for details. |
+| 🔴 Red    | The last heartbeat from the managed collector was over 90 seconds ago. Check the NAS container and network.                          |
+| ⚪ Gray   | This account is in standalone mode. The desktop records friend activity.                                                             |
+
+**What happens during an outage?**
+
+- **PC offline.** The NAS keeps recording. You can read previously synced history offline. When the PC reconnects, Sakura fetches missed events without replaying alerts.
+- **PostgreSQL offline.** An active collector that stays connected to VRChat queues new events on the NAS and uploads them when the database returns.
+- **PC offline during handoff.** The PC may still be recording independently. When it reconnects and learns that the NAS has taken over, Sakura sets aside that account’s unsent friend activity locally to prevent duplicate uploads. If you notice gaps, keep the original data and compare both histories before making changes.
+- **NAS downtime or lost VRChat connection.** Gaps are possible. Desktops never take over automatically. Restore connectivity and finish the handoff in the original workspace before returning to standalone recording or switching databases. Keep the key separate from the data directory.
+
 ### Profile history
 
 Open your own or a friend's profile and click the clock beside the bio. Filter by any of 12 fields, including bio, bio links, display name, status, status message, current avatar, profile picture, profile background, pronouns, languages, represented group and avatar cloning. Older entries that only changed bio links can also appear. Sakura saves filters on this device. They only affect the display and do not limit recording or uploads.
@@ -74,33 +79,21 @@ History for the new fields stays local by default. Once every client sharing a s
 
 ### PostgreSQL sync and backup
 
-To clean up past records, go to **Settings → Integrations → PostgreSQL data sync** and select **Find duplicates**. You can also find it through settings search. Sakura compares local and database copies of friend activity, friend logs, and profile changes. Review the proposed cleanup before confirming. Sakura keeps one record per match and syncs the removals to other devices. The notification counts each removed record once and gives separate local and database counts. Before removing local copies, Sakura saves a restore archive in the data directory under `dedup-backups`.
-
 1. Go to **Settings → Integrations → PostgreSQL data sync**.
 2. Enter a connection string or fill in the host, port, database, and credentials. For a new sync space, the database role needs permission to create its schema and tables.
 3. Test the connection and review counts and selections by account before enabling sync. Sync covers **every account in this local database**, including friend activity, browsing history and game logs. Connect your other devices to the same database for automatic sync, or choose **Sync now**.
 4. Under **Uploads from this device**, choose whether to send assistant chats and notes. New workspaces include user, world and avatar notes by default. Assistant conversations and additional profile history are off by default. Enabling chats sends the full message text. Each device controls its uploads, including future cloud backups. Profile history has a separate **Stop uploads** button. Existing cloud copies remain and the device can still receive changes.
 5. Cloud backups also include activity statistics and cached world, avatar and file details such as names, creators, descriptions and image links. Sign-in credentials and image files stay on this device. Preview a backup before restoring it.
 
-PostgreSQL is optional. Sakura uses local SQLite by default. The preview shows which records sync. Login credentials, image caches and device state stay local during regular sync.
+Sakura stores data locally in SQLite by default. NAS recording, multi-device sync and cloud backups use your own PostgreSQL server. The preview shows which records sync. Login credentials, image caches and device state stay local during regular sync.
+
+To clean up past records, go to **Settings → Integrations → PostgreSQL data sync** and select **Find duplicates**. You can also find it through settings search. Sakura compares local and database copies of friend activity, friend logs, and profile changes. Review the proposed cleanup before confirming. Sakura keeps one record per match and syncs the removals to other devices. The notification counts each removed record once and gives separate local and database counts. Before removing local copies, Sakura saves a restore archive in the data directory under `dedup-backups`.
 
 Sync combines refresh timestamps for identical profile details and merges matching read notifications that have already expired when their expiry times are within five seconds. For browsing records with a common history, it adds the visits made on each device since that point. When two copies of a location change or online status event differ only in duration, sync keeps the longer value. Recent game logs use event time. Adding older visits or deleting them through sync triggers a recalculation of activity statistics.
 
 - **Clean up history.** Clearing browsing history removes all local records matching the selected category, search and dates, including results you have yet to load. Clearing browsing history and automatically pruning friends’ avatar changes leave other devices and cloud copies intact. Confirmed duplicate removals sync across devices.
 - **Resolve conflicts.** Expand the list to compare versions by page, refresh or choose which copy to keep. The current window reloads preferences such as language and layout after accepting remote settings. User note conflicts let you keep editing your draft. For world and avatar notes, choosing to overwrite saves your draft immediately.
 - **Switch workspaces or move data.** Pending changes and conflicts stay on this device when you switch workspaces. Reconnect to the old workspace to resume. Moving the app data directory also transfers sync state, duplicate recovery archives and voice settings. Cleanup leaves the originals of these three items in the old folder so you can verify the new copy before removing them.
-
-### NAS friend history collector
-
-Standalone recording remains the default. To keep recording with every PC off, run the [headless collector](guides/nas-collector.md) on your NAS. Upgrade every desktop sharing the workspace, import any outstanding recorder data and disable the offline recorder. Sign in on the NAS with the same VRChat account, a separate data folder and a dedicated key. Connect to your existing PostgreSQL workspace. In **Settings → Integrations → PostgreSQL data sync → Friend activity recording**, enable NAS mode. On first startup, `healthy=true` only means the service is ready. Wait for `status.active=true` before turning off your PCs.
-
-**`2.37.0-sakura.11` · NAS managed indicator** — When Sakura detects a collector for your account, a light appears next to SteamVR. Green means managed and ready. Yellow indicates a handoff, pending uploads, a collector that is not ready, or an unconfirmed status. Red means the managed collector’s heartbeat has timed out. Gray means standalone mode. Hover for the last heartbeat and upload times. Right-click the status bar to hide the indicator.
-
-- The NAS records friend presence, visible location, status, avatar and relationship changes. Periodic profile checks and uploads of additional profile history are separate options, both off by default. Live updates, alerts, friend actions, game logs, screenshots and notes remain on the desktop.
-- **PC offline.** The NAS keeps recording. You can read previously synced history offline. When the PC reconnects, Sakura fetches missed events without replaying alerts.
-- **PostgreSQL offline.** An active collector that stays connected to VRChat queues new events on the NAS and uploads them when the database returns.
-- **PC offline during handoff.** The PC may still be recording independently. When it reconnects and learns that the NAS has taken over, Sakura sets aside that account’s unsent friend activity locally to prevent duplicate uploads. If you notice gaps, keep the original data and compare both histories before making changes.
-- **NAS downtime or lost VRChat connection.** Gaps are possible. Desktops never take over automatically. Restore connectivity and finish the handoff in the original workspace before returning to standalone recording or switching databases. Keep the key separate from the data directory.
 
 ### Speech and translation
 
@@ -113,6 +106,8 @@ On Windows, open **Tools → Voice & translation**. For **Transcription** or **T
 In translation mode, choose **Google Translate** or **Baidu Translate**. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition. Only translation mode sends the recognized text to the selected provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
 
 ### Screenshots and images
+
+**Development build · Read-only external folders** — Add folders under Tools → Screenshot → External folders. Photos with a recorded photographer’s avatar ID also appear under Linked photos. Removing a folder leaves the originals intact. Cached thumbnails remain available offline. Reconnect to open originals. Scanning an on-demand folder such as OneDrive may download every photo to this PC.
 
 **Avatar details → Linked photos** shows local screenshots taken while wearing that avatar, newest first. Open a photo to browse in fullscreen. New screenshots appear as they are indexed. Only the photographer’s avatar ID counts. Photos without that ID and group shots where only someone else wore the avatar are excluded.
 
@@ -127,6 +122,34 @@ An unavailable older thumbnail size leaves newer covers intact, and images over 
 ### Download speed test
 
 Open **Tools → Download Speed Test** and wait for the world and avatar targets to load. Each test tries up to three files, allowing 15 seconds for the first byte and then up to 10 seconds or 64 MiB per attempt. Changing a target clears its previous result. Both tests need valid results for an overall rating. Wait for **Stopping…** to finish before starting again.
+
+## Project and credits
+
+Sakura is a fork of [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0). Friends, instances, worlds, avatars, groups, the Activity timeline, screenshots, and Chatbox come from VRCX-0. Thanks to Map1en and the upstream contributors for maintaining these features. See the [VRCX-0 README](https://github.com/Map1en/VRCX-0/blob/master/README.md) for the shared features.
+
+**VRCX-Sakura is independently maintained by an individual developer with no affiliation with the developers of VRCX or VRCX-0.**
+
+The About dialog loads the contributor list from GitHub and shows a bundled list if GitHub is unavailable.
+
+Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its authors and contributors for sharing their implementation. [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
+
+### Why a separate repository
+
+Sakura grew out of the maintainer's own needs, first to share VRChat history across PCs and later to keep recording friend activity while those PCs were off. The maintainer develops and releases Sakura features such as NAS recording, multi-device sync and the speech tools in this repository, and handles feedback here. When Sakura incorporates features from other open-source tools, it credits the source and identifies the applicable license.
+
+Sakura has had limited testing and may have stability or compatibility issues in everyday use. If stability is your priority, we recommend the official VRCX-0 release. [Download VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
+
+Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
+
+Version `2.37.0-sakura.11` adds the NAS status light to the desktop status bar. Version `2.37.0-sakura.10` adds NAS friend history collection and linked photos in avatar details. Sync, voice, high-resolution screenshot previews and speed test improvements are available from `2.37.0-sakura.9`. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
+
+The standalone Sakura build disables anonymous usage reporting, including install, startup and version reports. Checking for updates and loading contributor names still contact GitHub.
+
+## Maintenance principles
+
+- **Keep data local first.** Desktops keep a local copy of synced history. In NAS mode, the collector saves new events locally before uploading them to the shared workspace.
+- **Follow upstream.** Shared features use upstream implementations where possible. Sakura features reuse existing entry points to simplify future merges.
+- **Test recovery.** Check that sync and restore recover from failures and continue to handle existing data.
 
 ## Build from source
 
