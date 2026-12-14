@@ -1,3 +1,7 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use super::super::directories::ScreenshotDirectories;
 use super::super::export::write_screenshots_zip;
 use super::super::favorites::{LocalScreenshotFavoriteStore, LocalScreenshotLibraryAdapter};
 use super::super::library::{
@@ -8,7 +12,7 @@ use super::super::paths::unix_time_millis;
 use super::super::{is_managed_screenshot_file_path, is_screenshot_library_file_path};
 use super::*;
 use vrcx_0_application::media::ScreenshotFavorites;
-use vrcx_0_application_core::{RuntimeEventBus, TaskSupervisor};
+use vrcx_0_application_core::{MemoryConfigStore, RuntimeEventBus, TaskSupervisor};
 use vrcx_0_core::screenshots::plan_screenshot_zip_entries;
 
 struct TestDir {
@@ -88,7 +92,7 @@ fn screenshot_library_scan_emits_started_and_terminal_status_events() -> Result<
         event_bus.clone(),
         tasks.clone(),
         false,
-        root.to_string_lossy().into_owned(),
+        ScreenshotDirectories::new(path_string(&root), Arc::new(MemoryConfigStore::default()))?,
     );
 
     assert!(started.running);
@@ -216,7 +220,7 @@ fn a_conflicting_native_author_prevents_metadata_and_rename() -> Result<()> {
 fn new_screenshot_model_is_searchable_on_disk_without_a_gallery_scan() -> Result<()> {
     let dir = TestDir::new("screenshot-live-index");
     let cache = MetadataCacheDb::new(&dir.path.join("cache.db"))?;
-    let root = dir.path.to_string_lossy();
+    let root = path_string(&dir.path);
     let path = dir.path.join("VRChat_2026-05-08_00-00-00.000_2x2.png");
     write_test_png(&path)?;
     let path_str = path.to_string_lossy();
@@ -236,7 +240,7 @@ fn new_screenshot_model_is_searchable_on_disk_without_a_gallery_scan() -> Result
         text: avatar_id.into(),
         ..Default::default()
     };
-    let results = cache.query_screenshots_for_root(&root, &filter, None)?;
+    let results = cache.query_screenshots_for_roots(std::slice::from_ref(&root), &filter, None)?;
     assert_eq!(results.total, 1);
     let photo = results.images[0].metadata.as_ref().unwrap();
     assert_eq!(photo.world.instance_id, "wrld_room:42");
@@ -344,8 +348,15 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
     write_text_chunk(&image_path, "Description", &metadata_json)?;
 
     let thumb_dir = dir.path.join("thumbs");
-    let first_status =
-        scan_screenshot_library_in(&photos_dir, &cache, Some(&thumb_dir), false, None);
+    let first_status = scan_screenshot_library_in(
+        &photos_dir,
+        &cache,
+        Some(&thumb_dir),
+        false,
+        None,
+        false,
+        None,
+    );
     assert_eq!(first_status.scanned, 1);
     assert_eq!(first_status.indexed, 1);
     assert_eq!(first_status.changed, 1);
@@ -370,8 +381,10 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
     assert_eq!(folder_images[0].width, Some(2));
     assert_eq!(folder_images[0].height, Some(2));
 
-    let world_images =
-        cache.list_world_screenshots_for_root(&photos_dir.to_string_lossy(), "wrld_library")?;
+    let world_images = cache.list_world_screenshots_for_roots(
+        &[photos_dir.to_string_lossy().to_string()],
+        "wrld_library",
+    )?;
     assert_eq!(world_images.len(), 1);
     assert_eq!(
         world_images[0].path,
@@ -390,8 +403,15 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
     )?;
     assert!(Path::new(&detail_path).is_file());
 
-    let second_status =
-        scan_screenshot_library_in(&photos_dir, &cache, Some(&thumb_dir), false, None);
+    let second_status = scan_screenshot_library_in(
+        &photos_dir,
+        &cache,
+        Some(&thumb_dir),
+        false,
+        None,
+        false,
+        None,
+    );
     assert_eq!(second_status.scanned, 1);
     assert_eq!(second_status.indexed, 0);
     assert_eq!(second_status.changed, 0);
@@ -399,8 +419,15 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
     assert_eq!(second_status.deleted, 0);
 
     std::fs::remove_file(&image_path)?;
-    let third_status =
-        scan_screenshot_library_in(&photos_dir, &cache, Some(&thumb_dir), false, None);
+    let third_status = scan_screenshot_library_in(
+        &photos_dir,
+        &cache,
+        Some(&thumb_dir),
+        false,
+        None,
+        false,
+        None,
+    );
     assert_eq!(third_status.scanned, 0);
     assert_eq!(third_status.deleted, 1);
     assert!(cache
@@ -410,7 +437,10 @@ fn screenshot_library_scan_indexes_skips_and_deletes_png_files() -> Result<()> {
         )?
         .is_empty());
     assert!(cache
-        .list_world_screenshots_for_root(&photos_dir.to_string_lossy(), "wrld_library")?
+        .list_world_screenshots_for_roots(
+            &[photos_dir.to_string_lossy().to_string()],
+            "wrld_library"
+        )?
         .is_empty());
     assert!(!Path::new(&thumb_path).exists());
     assert!(!Path::new(&detail_path).exists());
@@ -478,7 +508,7 @@ fn screenshot_library_scan_repairs_stale_rows_without_metadata() -> Result<()> {
         2
     );
 
-    let status = scan_screenshot_library_in(&photos_dir, &cache, None, false, None);
+    let status = scan_screenshot_library_in(&photos_dir, &cache, None, false, None, false, None);
     assert_eq!(status.scanned, 1);
     assert_eq!(status.indexed, 1);
     assert_eq!(status.changed, 1);
@@ -495,7 +525,7 @@ fn screenshot_library_scan_repairs_stale_rows_without_metadata() -> Result<()> {
     );
     assert_eq!(std::fs::read(&image_path)?, before);
     assert_eq!(
-        scan_screenshot_library_in(&photos_dir, &cache, None, false, None).skipped,
+        scan_screenshot_library_in(&photos_dir, &cache, None, false, None, false, None).skipped,
         1
     );
     Ok(())
@@ -528,19 +558,22 @@ fn screenshot_library_queries_are_scoped_to_scan_root() -> Result<()> {
     .to_string();
     write_text_chunk(&image_path, "Description", &metadata_json)?;
 
-    let status_a = scan_screenshot_library_in(&root_a, &cache, None, false, None);
+    let status_a = scan_screenshot_library_in(&root_a, &cache, None, false, None, false, None);
     assert_eq!(status_a.indexed, 1);
-    let status_b = scan_screenshot_library_in(&root_b, &cache, None, false, None);
+    let status_b = scan_screenshot_library_in(&root_b, &cache, None, false, None, false, None);
     assert_eq!(status_b.scanned, 0);
 
     assert_eq!(
         cache
-            .list_world_screenshots_for_root(&root_a.to_string_lossy(), "wrld_scoped")?
+            .list_world_screenshots_for_roots(
+                &[root_a.to_string_lossy().to_string()],
+                "wrld_scoped"
+            )?
             .len(),
         1
     );
     assert!(cache
-        .list_world_screenshots_for_root(&root_b.to_string_lossy(), "wrld_scoped")?
+        .list_world_screenshots_for_roots(&[root_b.to_string_lossy().to_string()], "wrld_scoped")?
         .is_empty());
     assert!(cache
         .screenshot_folder_tree_for_root(&root_b.to_string_lossy())?
@@ -785,7 +818,7 @@ fn is_path_inside_directory_rejects_sibling_paths() -> Result<()> {
 }
 
 #[test]
-fn screenshot_library_file_path_accepts_custom_png_names_only_inside_the_library() -> Result<()> {
+fn screenshot_library_file_path_accepts_supported_images_only_inside_the_library() -> Result<()> {
     let dir = TestDir::new("screenshot-library-file-path");
     let root = dir.path.join("VRChat");
     let month = root.join("2026-07");
@@ -797,16 +830,19 @@ fn screenshot_library_file_path_accepts_custom_png_names_only_inside_the_library
     let custom_png = month.join("IMG_4877.PNG");
     let print_png = prints.join("custom.png");
     let outside_png = sibling.join("custom.png");
-    let non_png = month.join("custom.jpg");
+    let jpeg = month.join("custom.jpg");
+    let non_image = month.join("notes.txt");
     std::fs::write(&custom_png, b"png")?;
     std::fs::write(&print_png, b"png")?;
     std::fs::write(&outside_png, b"png")?;
-    std::fs::write(&non_png, b"jpg")?;
+    std::fs::write(&jpeg, b"jpg")?;
+    std::fs::write(&non_image, b"notes")?;
 
     assert!(is_screenshot_library_file_path(&custom_png, &root));
     assert!(!is_screenshot_library_file_path(&print_png, &root));
     assert!(!is_screenshot_library_file_path(&outside_png, &root));
-    assert!(!is_screenshot_library_file_path(&non_png, &root));
+    assert!(is_screenshot_library_file_path(&jpeg, &root));
+    assert!(!is_screenshot_library_file_path(&non_image, &root));
     Ok(())
 }
 
@@ -861,7 +897,15 @@ fn forget_screenshot_file_clears_index_metadata_and_thumbnail_cache() -> Result<
     let removed_path_string = removed_path.to_string_lossy().into_owned();
     let kept_path_string = kept_path.to_string_lossy().into_owned();
 
-    scan_screenshot_library_in(&photos_dir, &cache, Some(&thumbnail_dir), true, None);
+    scan_screenshot_library_in(
+        &photos_dir,
+        &cache,
+        Some(&thumbnail_dir),
+        true,
+        None,
+        false,
+        None,
+    );
     cache.bulk_add(&[
         (removed_path_string.clone(), Some("{}".to_string())),
         (kept_path_string.clone(), Some("{}".to_string())),
@@ -1020,5 +1064,187 @@ fn write_screenshots_zip_fails_when_the_target_cannot_be_created() -> Result<()>
     let output = dir.path.join("missing-dir").join("export.zip");
 
     assert!(write_screenshots_zip(&entries, &output, &|_, _| {}, &|| {}, None).is_err());
+    Ok(())
+}
+
+#[test]
+fn external_library_preloads_jpeg_thumbnail_and_keeps_it_when_disconnected() -> Result<()> {
+    let dir = TestDir::new("external-screenshot-library");
+    let root = dir.path.join("archive");
+    let detached = dir.path.join("detached");
+    let thumbs = dir.path.join("thumbs");
+    std::fs::create_dir(&root)?;
+    let jpeg = root.join("photo.jpg");
+    image::RgbImage::from_pixel(4, 3, image::Rgb([12, 34, 56]))
+        .save(&jpeg)
+        .unwrap();
+    let root_path = path_string(&root);
+    let jpeg_path = path_string(&jpeg);
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, true, None);
+    assert_eq!(scan.error, None);
+    assert_eq!(scan.indexed, 1);
+    let thumbnail = cached_screenshot_thumbnail(&jpeg_path, &thumbs, &cache, &root_path)?
+        .expect("the scan generated a thumbnail");
+    let original = std::fs::read(&jpeg)?;
+    let detail = ensure_screenshot_detail_preview(&jpeg_path, &thumbs, &cache, &root_path)?;
+    assert!(Path::new(&detail).is_file());
+    assert_eq!(std::fs::read(&jpeg)?, original);
+    let images = cache.list_screenshot_folder_images_for_root(&root_path, &root_path)?;
+    assert_eq!((images[0].width, images[0].height), (Some(4), Some(3)));
+    assert!(images[0].metadata.is_none());
+
+    std::fs::rename(&root, &detached)?;
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, true, None);
+    assert!(scan.error.is_some());
+    assert_eq!(scan.deleted, 0);
+    assert_eq!(
+        cache
+            .list_screenshot_folder_images_for_root(&root_path, &root_path)?
+            .len(),
+        1
+    );
+    assert_eq!(
+        cached_screenshot_thumbnail(&jpeg_path, &thumbs, &cache, &root_path)?,
+        Some(thumbnail.clone())
+    );
+    assert!(cached_screenshot_thumbnail(&jpeg_path, &thumbs, &cache, "another root")?.is_none());
+
+    std::fs::rename(&detached, &root)?;
+    let connection = rusqlite::Connection::open(dir.path.join("metadataCache.db")).unwrap();
+    connection
+        .execute("UPDATE screenshot_thumbnail_cache SET last_used_at = 0", [])
+        .unwrap();
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, true, None);
+    assert_eq!(scan.skipped, 1);
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), true, None, true, None);
+    assert_eq!(scan.indexed, 1);
+    let cached = cache.indexed_thumbnail(&jpeg_path, &root_path)?.unwrap();
+    assert_eq!(
+        cached.last_used_at, 0,
+        "unchanged thumbnails are not rewritten"
+    );
+
+    cache.delete_thumbnail_cache_record(&cached.thumb_path);
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, true, None);
+    assert_eq!(scan.skipped, 1);
+    assert!(cache.indexed_thumbnail(&jpeg_path, &root_path)?.is_some());
+
+    image::RgbImage::from_pixel(12, 9, image::Rgb([56, 34, 12]))
+        .save(&jpeg)
+        .unwrap();
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, true, None);
+    assert_eq!(scan.indexed, 1);
+    let changed = cached_screenshot_thumbnail(&jpeg_path, &thumbs, &cache, &root_path)?.unwrap();
+    assert_ne!(changed, thumbnail);
+    std::fs::remove_file(jpeg)?;
+    let scan = scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, true, None);
+    assert_eq!(scan.deleted, 1);
+    assert!(!Path::new(&changed).is_file());
+    Ok(())
+}
+
+#[test]
+fn an_external_scan_snapshot_cannot_reindex_a_removed_root() -> Result<()> {
+    let dir = TestDir::new("removed-external-screenshot-root");
+    let root = dir.path.join("archive");
+    let thumbs = dir.path.join("thumbs");
+    std::fs::create_dir(&root)?;
+    write_test_png(&root.join("original.png"))?;
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let directories =
+        ScreenshotDirectories::new(String::new(), Arc::new(MemoryConfigStore::default()))?;
+    directories.add(&root)?;
+    let snapshot = directories.paths();
+    let root_path = &snapshot[1];
+
+    let scan = || {
+        scan_screenshot_library_in(
+            Path::new(root_path),
+            &cache,
+            Some(&thumbs),
+            false,
+            None,
+            true,
+            Some(&directories),
+        )
+    };
+    assert_eq!(scan().indexed, 1);
+
+    assert!(directories.remove(root_path)?);
+    cache.delete_screenshot_root(root_path)?;
+    write_test_png(&root.join("new.png"))?;
+
+    assert_eq!(scan().indexed, 0);
+    assert!(cache.library_file_states(root_path).is_empty());
+    assert!(root.join("original.png").is_file());
+    Ok(())
+}
+
+#[test]
+fn external_folders_overlapping_the_primary_folder_yield_to_it() -> Result<()> {
+    let dir = TestDir::new("overlapping-screenshot-roots");
+    let primary = dir.path.join("new-primary");
+    let nested = primary.join("archive");
+    let unrelated = dir.path.join("unrelated");
+    std::fs::create_dir_all(&nested)?;
+    std::fs::create_dir_all(&unrelated)?;
+    write_test_png(&primary.join("managed.png"))?;
+    write_test_png(&nested.join("nested.png"))?;
+    let config = Arc::new(MemoryConfigStore::default());
+    let original = ScreenshotDirectories::new(String::new(), config.clone())?;
+    original.add(&nested)?;
+    original.add(&unrelated)?;
+    let [_, nested_path, unrelated_path]: [String; 3] = original.paths().try_into().unwrap();
+
+    let primary_path = path_string(&primary);
+    let restored = ScreenshotDirectories::new(primary_path.clone(), config.clone())?;
+    assert_eq!(
+        restored.paths(),
+        [primary_path.clone(), unrelated_path.clone()]
+    );
+    let listed = restored.external();
+    assert!(listed
+        .iter()
+        .any(|d| d.path == nested_path && d.overlaps_primary));
+    assert!(listed
+        .iter()
+        .any(|d| d.path == unrelated_path && !d.overlaps_primary));
+    let nested_file = nested.join("nested.png");
+    assert!(!restored.is_external_path(&nested_file, &nested_file.canonicalize()?));
+    assert!(restored.external_containing(&nested_file).is_none());
+    assert!(restored.with_external_root(&nested_path, || ()).is_none());
+
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let primary_scan = scan_screenshot_library_in(&primary, &cache, None, false, None, false, None);
+    assert_eq!(primary_scan.indexed, 2);
+
+    for primary in [nested_path.clone(), path_string(&nested.join("inner"))] {
+        let overlapping = ScreenshotDirectories::new(primary.clone(), config.clone())?;
+        assert_eq!(overlapping.paths(), [primary, unrelated_path.clone()]);
+    }
+    Ok(())
+}
+
+#[test]
+fn external_screenshot_scans_include_ordinary_vrchat_named_directories() -> Result<()> {
+    let dir = TestDir::new("external-screenshot-content-names");
+    let root = dir.path.join("photos");
+    for name in ["Prints", "Stickers", "Emoji"] {
+        let folder = root.join(name);
+        std::fs::create_dir_all(&folder)?;
+        write_test_png(&folder.join("photo.png"))?;
+    }
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+
+    let primary_scan = scan_screenshot_library_in(&root, &cache, None, false, None, false, None);
+    assert_eq!(primary_scan.indexed, 0);
+    let external_scan = scan_screenshot_library_in(&root, &cache, None, false, None, true, None);
+    assert_eq!(external_scan.indexed, 3);
+    let prints = root.join("Prints");
+    let standalone_scan =
+        scan_screenshot_library_in(&prints, &cache, None, false, None, true, None);
+    assert_eq!(standalone_scan.indexed, 1);
     Ok(())
 }

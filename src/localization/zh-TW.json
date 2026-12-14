@@ -113,6 +113,9 @@
         "mutual_friends_title": "看看你的好友彼此如何相連",
         "mutual_friends_description": "載入共同好友後，就能用關係圖查看好友清單中的不同圈子。",
         "load_mutual_friends": "載入共同好友",
+        "mutual_friends_sharing_off_title": "共同好友分享已關閉",
+        "mutual_friends_sharing_off_description": "關係圖需要開啟共同好友分享。開啟後，其他人也能看到你們的共同好友。",
+        "turn_on_mutual_friends_sharing": "開啟分享",
         "gallery_images_title": "這裡還沒有圖片",
         "gallery_images_description": "你上傳到 VRChat 的圖片會顯示在這裡。",
         "inventory_title": "庫存裡還沒有內容",
@@ -1099,6 +1102,8 @@
         "settings": "設定",
         "expand_nav": "展開導覽列",
         "collapse_nav": "收起導覽列",
+        "pin_nav": "固定導覽列",
+        "unpin_nav": "取消固定導覽列",
         "toggle_theme": "切換主題"
     },
     "nav_menu": {
@@ -1107,6 +1112,7 @@
         "update_downloading": "下載中",
         "update_downloaded": "重新啟動",
         "mark_all_read": "全部標記為已讀",
+        "peek_on_hover": "收起後懸停展開",
         "edit_dashboard": "編輯儀錶板",
         "delete_dashboard": "刪除儀錶板",
         "custom_nav": {
@@ -1503,6 +1509,7 @@
             "marking_all_read": "正在標記已讀…",
             "mark_read_failed": "未能同步到 VRChat",
             "mark_as_read": "標記已讀",
+            "clear": "清除",
             "more_actions": "更多操作",
             "join_now": "立即加入",
             "group_action": "待處理",
@@ -2232,7 +2239,8 @@
                 "decline": "拒絕",
                 "ignore": "忽略",
                 "delete_log": "刪除通知",
-                "decline_with_message": "拒絕並附上訊息"
+                "decline_with_message": "拒絕並附上訊息",
+                "open_moderation": "開啟群組管理"
             },
             "filters": {
                 "requestInvite": "請求邀請",
@@ -3410,7 +3418,11 @@
             "interface": {
                 "navigation": {
                     "header": "導覽",
-                    "show_new_dashboard_button": "顯示新儀表板按鈕"
+                    "show_new_dashboard_button": "顯示新儀表板按鈕",
+                    "collapse_mode": "導覽列收起方式",
+                    "collapse_mode_hover": "懸停展開",
+                    "collapse_mode_icons": "僅圖示",
+                    "collapse_mode_description": "懸停展開：滑鼠停在圖示列上會浮出完整導覽，底部按鈕用來固定或取消固定。僅圖示：只顯示圖示，底部按鈕用來展開或收起導覽。"
                 },
                 "lists_tables": {
                     "header": "清單與表格"
@@ -5219,6 +5231,7 @@
                 "instance_age_restricted": "年齡限制",
                 "instance_age_restricted_tooltip": "在有年齡限制的房間中",
                 "show_mutual_friends": "顯示共同好友",
+                "show_age_verification": "顯示年齡驗證",
                 "show_discord_connections": "顯示 Discord 連結"
             },
             "groups": {
@@ -5383,6 +5396,7 @@
                 "avatar_cloning_setting_updated": "角色複製設定已更新",
                 "booping_setting_updated": "戳戳設定已更新",
                 "shared_connections_setting_updated": "共享連線設定已更新",
+                "age_verification_setting_updated": "年齡驗證設定已更新",
                 "discord_connections_setting_updated": "Discord 連線設定已更新",
                 "report_sent": "檢舉已傳送",
                 "profile_details_updated": "個人資料詳細資訊已更新",
@@ -5425,6 +5439,7 @@
                 "failed_to_update_avatar_cloning_setting": "更新角色複製設定失敗",
                 "failed_to_update_booping_setting": "更新戳戳設定失敗",
                 "failed_to_update_shared_connections_setting": "更新共享連線設定失敗",
+                "failed_to_update_age_verification_setting": "更新年齡驗證設定失敗",
                 "failed_to_update_discord_connections_setting": "更新 Discord 連線設定失敗",
                 "failed_to_update_badge": "更新徽章失敗",
                 "failed_to_unfriend_user": "解除用戶的好友關係失敗",
@@ -5623,6 +5638,8 @@
                 "copy_vrcx_url": "複製分享連結",
                 "youtube_preview": "YouTube 預覽",
                 "author_tags": "作者標籤",
+                "ai_tags": "AI 標籤",
+                "ai_disclosure": "AI 說明",
                 "players": "用戶人數",
                 "favorites": "收藏次數",
                 "visits": "總拜訪次數",
@@ -6727,6 +6744,21 @@
             "loading_gallery_description": "正在讀取已索引的螢幕截圖列表。",
             "gallery_load_failed": "載入螢幕截圖圖庫失敗",
             "scan_failed": "掃描螢幕截圖圖庫失敗",
+            "external_directories": {
+                "title": "外部資料夾",
+                "on_demand_hint": "如果資料夾由 OneDrive 等雲端硬碟同步，掃描會把其中的照片全部下載到本機。",
+                "overlaps_primary": "與 VRChat 照片資料夾重疊，已停用",
+                "offline": "離線",
+                "remove_directory": "從截圖庫移除 {{path}}",
+                "remove": "移除",
+                "scan_running": "請等待截圖掃描完成。",
+                "add": "新增資料夾",
+                "overlaps": "請選擇與現有截圖資料夾互不包含的資料夾。",
+                "unavailable": "無法存取選取的資料夾。",
+                "failed": "無法更新外部資料夾。",
+                "original_unavailable": "此資料夾已離線，暫時無法開啟原始照片。",
+                "badge": "外部"
+            },
             "thumbnail_failed": "縮圖無法使用",
             "hide_details": "隱藏圖片資訊",
             "show_details": "顯示圖片資訊",
@@ -7024,6 +7056,9 @@
             "filter_type": "過濾類型",
             "date_range": "日期範圍",
             "clear_user_filter": "清除使用者篩選",
+            "clear_moderator_filter": "清除管理員篩選",
+            "filter_moderator": "管理員",
+            "show_moderator_actions": "只看 {value} 的操作",
             "group_history": "查看群組紀錄",
             "members": "成員",
             "bans": "封鎖",
@@ -8308,7 +8343,10 @@
                 "select_a_group_title": "選擇群組",
                 "select_a_group_description": "從列表中選擇一個群組，以管理成員、停權、邀請與加入申請。",
                 "moderator_hint": "你在此群組擁有管理權限",
-                "member_online_count": "{members} 名成員 · 線上 {online}"
+                "member_online_count": "{members} 名成員 · 線上 {online}",
+                "join_request_count": "待處理的加入請求：{value}",
+                "refresh_join_request_counts": "重新整理加入請求數量",
+                "feedback_hint": "群組管理的不少功能來自管理員的建議。缺什麼或哪裡不順手，歡迎告訴我們。"
             }
         }
     },

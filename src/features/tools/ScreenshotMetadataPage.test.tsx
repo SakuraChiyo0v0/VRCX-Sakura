@@ -20,6 +20,7 @@ import { ScreenshotMetadataPage } from './ScreenshotMetadataPage';
 vi.mock('@/platform/tauri/bindings', () => ({
     commands: {
         appCopyImageToClipboard: vi.fn(),
+        appGetScreenshotExternalDirectories: async () => [],
         appGetFavoriteScreenshots: async () => ({
             images: [],
             paths: [],

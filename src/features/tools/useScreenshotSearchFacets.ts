@@ -13,7 +13,7 @@ const FACET_LIMIT = 5000;
 
 export function useScreenshotSearchFacets(
     enabled: boolean,
-    refreshKey: number
+    refreshKey: string
 ) {
     const [peopleFacets, setPeopleFacets] = useState<ScreenshotFacet[]>([]);
     const [worldFacets, setWorldFacets] = useState<ScreenshotFacet[]>([]);

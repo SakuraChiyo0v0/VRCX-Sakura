@@ -103,6 +103,9 @@
         "mutual_friends_title": "Podívejte se, jak jsou vaši přátelé propojeni",
         "mutual_friends_description": "Načtěte společné přátele a vytvořte mapu komunit ve svém seznamu přátel.",
         "load_mutual_friends": "Načíst společné přátele",
+        "mutual_friends_sharing_off_title": "Sdílení společných přátel je vypnuté",
+        "mutual_friends_sharing_off_description": "Tato mapa potřebuje zapnuté sdílení společných přátel. Po zapnutí uvidí vaše společné přátele i ostatní.",
+        "turn_on_mutual_friends_sharing": "Zapnout sdílení",
         "gallery_images_title": "Zatím zde nejsou žádné obrázky",
         "gallery_images_description": "Obrázky nahrané do VRChatu se zobrazí zde.",
         "inventory_title": "Zatím žádné položky v inventáři",
@@ -1100,6 +1103,8 @@
         "settings": "Nastavení",
         "expand_nav": "Rozbalit navigaci",
         "collapse_nav": "Sbalit navigaci",
+        "pin_nav": "Připnout navigaci",
+        "unpin_nav": "Odepnout navigaci",
         "toggle_theme": "Přepnout téma"
     },
     "nav_menu": {
@@ -1108,6 +1113,7 @@
         "update_downloading": "Stahování",
         "update_downloaded": "Restartovat",
         "mark_all_read": "Označit vše jako přečtené",
+        "peek_on_hover": "Ve sbaleném stavu rozbalit při najetí myší",
         "edit_dashboard": "Upravit nástěnku",
         "delete_dashboard": "Odstranit nástěnku",
         "custom_nav": {
@@ -1510,6 +1516,7 @@
             "marking_all_read": "Označování jako přečtené…",
             "mark_read_failed": "Nesynchronizováno s VRChatem",
             "mark_as_read": "Označit jako přečtené",
+            "clear": "Odebrat",
             "more_actions": "Další akce",
             "join_now": "Připojit se nyní",
             "group_action": "Vyžaduje akci",
@@ -2254,7 +2261,8 @@
                 "decline": "Odmítnout",
                 "ignore": "Ignorovat",
                 "delete_log": "Smazat upozornění",
-                "decline_with_message": "Odmítnout se zprávou"
+                "decline_with_message": "Odmítnout se zprávou",
+                "open_moderation": "Otevřít moderaci"
             },
             "filters": {
                 "requestInvite": "Žádost o pozvánku",
@@ -3379,7 +3387,11 @@
             "interface": {
                 "navigation": {
                     "header": "Navigace",
-                    "show_new_dashboard_button": "Zobrazit tlačítko nového přehledu"
+                    "show_new_dashboard_button": "Zobrazit tlačítko nového přehledu",
+                    "collapse_mode": "Sbalená navigace",
+                    "collapse_mode_hover": "Rozbalit při najetí myší",
+                    "collapse_mode_icons": "Pouze ikony",
+                    "collapse_mode_description": "Rozbalit při najetí myší: po najetí myší na lištu ikon se zobrazí celá navigace a spodní tlačítko ji připne nebo odepne. Pouze ikony: zobrazují se jen ikony a spodní tlačítko navigaci rozbalí nebo sbalí."
                 },
                 "lists_tables": {
                     "header": "Seznamy a tabulky"
@@ -5137,6 +5149,7 @@
                 "instance_age_restricted": "Omezeno",
                 "instance_age_restricted_tooltip": "Ve věkově omezené instanci",
                 "show_mutual_friends": "Zobrazit společné přátele",
+                "show_age_verification": "Zobrazit ověření věku",
                 "show_discord_connections": "Zobrazit propojení s Discordem"
             },
             "groups": {
@@ -5301,6 +5314,7 @@
                 "avatar_cloning_setting_updated": "Nastavení klonování avatarů aktualizováno",
                 "booping_setting_updated": "Nastavení Boopů aktualizováno",
                 "shared_connections_setting_updated": "Nastavení sdílených propojení aktualizováno",
+                "age_verification_setting_updated": "Nastavení ověření věku aktualizováno",
                 "discord_connections_setting_updated": "Nastavení propojení s Discordem aktualizováno",
                 "report_sent": "Nahlášení odesláno",
                 "profile_details_updated": "Údaje profilu aktualizovány",
@@ -5343,6 +5357,7 @@
                 "failed_to_update_avatar_cloning_setting": "Nepodařilo se aktualizovat nastavení klonování avatarů",
                 "failed_to_update_booping_setting": "Nepodařilo se aktualizovat nastavení Boopů",
                 "failed_to_update_shared_connections_setting": "Nepodařilo se aktualizovat nastavení sdílených propojení",
+                "failed_to_update_age_verification_setting": "Nepodařilo se aktualizovat nastavení ověření věku",
                 "failed_to_update_discord_connections_setting": "Nepodařilo se aktualizovat nastavení propojení s Discordem",
                 "failed_to_update_badge": "Nepodařilo se aktualizovat odznak",
                 "failed_to_unfriend_user": "Nepodařilo se odebrat uživatele z přátel",
@@ -5541,6 +5556,8 @@
                 "copy_vrcx_url": "Zkopírovat odkaz ke sdílení",
                 "youtube_preview": "Náhled YouTube",
                 "author_tags": "Štítky autora",
+                "ai_tags": "Štítky AI",
+                "ai_disclosure": "Prohlášení o použití AI",
                 "players": "Hráči",
                 "favorites": "Oblíbené",
                 "visits": "Návštěvy",
@@ -6597,6 +6614,21 @@
             "loading_gallery_description": "Čte se indexovaný seznam snímků obrazovky.",
             "gallery_load_failed": "Nepodařilo se načíst galerii snímků obrazovky",
             "scan_failed": "Nepodařilo se prohledat knihovnu snímků obrazovky",
+            "external_directories": {
+                "title": "Externí složky",
+                "on_demand_hint": "Pokud se složka synchronizuje s OneDrive nebo jiným cloudovým úložištěm, skenování stáhne všechny její fotografie do tohoto počítače.",
+                "overlaps_primary": "Překrývá se se složkou fotek VRChatu, nepoužívá se",
+                "offline": "Nedostupná",
+                "remove_directory": "Odebrat {{path}} z knihovny snímků obrazovky",
+                "remove": "Odebrat",
+                "scan_running": "Počkejte na dokončení prohledávání snímků obrazovky.",
+                "add": "Přidat složku",
+                "overlaps": "Vyberte složku, která není podřazená ani nadřazená existující složce snímků obrazovky.",
+                "unavailable": "Vybraná složka není dostupná.",
+                "failed": "Externí složky se nepodařilo aktualizovat.",
+                "original_unavailable": "Složka je nedostupná. Původní fotografii nelze otevřít.",
+                "badge": "Externí"
+            },
             "thumbnail_failed": "Náhled není k dispozici",
             "hide_details": "Skrýt informace",
             "show_details": "Zobrazit informace",
@@ -6894,6 +6926,9 @@
             "filter_type": "Typ filtru",
             "date_range": "Rozsah dat",
             "clear_user_filter": "Zrušit filtr uživatele",
+            "clear_moderator_filter": "Zrušit filtr moderátora",
+            "filter_moderator": "Moderátor",
+            "show_moderator_actions": "Zobrazit jen akce uživatele {value}",
             "group_history": "Zobrazit historii ve skupině",
             "members": "Členové",
             "bans": "Zákazy",
@@ -8149,7 +8184,10 @@
                 "select_a_group_title": "Select a group",
                 "select_a_group_description": "Choose a group from the list to manage members, bans, invites, and join requests.",
                 "moderator_hint": "You have moderation access in this group",
-                "member_online_count": "{members} members · {online} online"
+                "member_online_count": "{members} members · {online} online",
+                "join_request_count": "Čekající žádosti o vstup: {value}",
+                "refresh_join_request_counts": "Obnovit počet žádostí o vstup",
+                "feedback_hint": "Mnoho z těchto nástrojů vzniklo z návrhů moderátorů. Pokud vám něco chybí nebo vás něco zdržuje, dejte nám vědět."
             }
         }
     },

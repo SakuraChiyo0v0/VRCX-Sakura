@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{atomic::Ordering, Mutex};
 
 use vrcx_0_core::time::now_unix_seconds;
 use vrcx_0_media::screenshot_thumbnail::{
@@ -11,12 +11,12 @@ use vrcx_0_media::screenshot_thumbnail::{
 };
 
 use super::paths::{
-    is_png_path, path_string, SCREENSHOT_DETAIL_HARD_LIMIT_BYTES, SCREENSHOT_DETAIL_TARGET_BYTES,
+    path_string, SCREENSHOT_DETAIL_HARD_LIMIT_BYTES, SCREENSHOT_DETAIL_TARGET_BYTES,
     SCREENSHOT_THUMBNAIL_CLEANUP_INTERVAL_SECONDS, SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES,
     SCREENSHOT_THUMBNAIL_LAST_CLEANUP_AT, SCREENSHOT_THUMBNAIL_TARGET_BYTES,
 };
 use super::{
-    is_path_inside_directory, is_png_file, Error, HashSet, MetadataCacheDb, Ordering, Path,
+    is_path_inside_directory, screenshot_image_content_type, Error, HashSet, MetadataCacheDb, Path,
     PathBuf, Result,
 };
 
@@ -137,6 +137,7 @@ pub(super) fn delete_stale_thumbnail_cache_for_source(
     }
 }
 
+#[cfg(test)]
 pub(super) fn delete_all_thumbnail_cache_files(cache_dir: &Path, cache: &MetadataCacheDb) {
     for file in screenshot_thumbnail_files(cache_dir) {
         let record_path = thumbnail_record_path(&file.path, cache_dir);
@@ -216,21 +217,37 @@ fn cleanup_screenshot_thumbnail_cache_if_due(cache_dir: &Path, cache: &MetadataC
     }
 }
 
+pub fn cached_screenshot_thumbnail(
+    path: &str,
+    cache_dir: &Path,
+    cache: &MetadataCacheDb,
+    source_root: &str,
+) -> Result<Option<String>> {
+    let Some(entry) = cache.indexed_thumbnail(path, source_root)? else {
+        return Ok(None);
+    };
+    let key = screenshot_thumbnail_cache_key(path, entry.size_bytes, entry.modified_at);
+    let thumb_path = cache_dir.join(format!("{key}.webp"));
+    Ok((entry.cache_key == key
+        && thumb_path.is_file()
+        && is_path_inside_directory(&thumb_path, cache_dir))
+    .then(|| path_string(&thumb_path)))
+}
+
 fn validate_screenshot_path(path: &Path, source_root: &Path) -> Result<()> {
     if source_root.as_os_str().is_empty() {
         return Err(Error::Custom(
             "VRChat photos folder is not configured.".into(),
         ));
     }
-    if !is_png_path(path) {
-        return Err(Error::Custom("Screenshot file is not a PNG.".into()));
-    }
     if !is_path_inside_directory(path, source_root) {
         return Err(Error::Custom(
-            "Screenshot thumbnail source is outside the VRChat photos folder.".into(),
+            "Screenshot thumbnail source is outside the screenshot folder.".into(),
         ));
     }
-
+    if !path.is_file() || screenshot_image_content_type(path).is_none() {
+        return Err(Error::Custom("Unsupported screenshot image.".into()));
+    }
     Ok(())
 }
 
@@ -250,7 +267,7 @@ pub fn ensure_screenshot_thumbnail(
     ensure_screenshot_thumbnail_in_root(path, cache_dir, cache, Path::new(source_root))
 }
 
-fn ensure_screenshot_thumbnail_in_root(
+pub(super) fn ensure_screenshot_thumbnail_in_root(
     path: &str,
     cache_dir: &Path,
     cache: &MetadataCacheDb,
@@ -332,12 +349,9 @@ pub fn ensure_screenshot_preview(
     source_root: &str,
 ) -> Result<String> {
     let source_path = PathBuf::from(path);
-    if !source_path.is_file() || !is_png_file(path) {
-        return Err(Error::Custom("Screenshot file is not a PNG.".into()));
-    }
+    validate_screenshot_path(&source_path, Path::new(source_root))?;
     let (size_bytes, modified_at) =
         screenshot_thumbnail_source_state(&source_path).map_err(map_thumbnail_media_error)?;
-    validate_screenshot_path(&source_path, Path::new(source_root))?;
     validate_thumbnail_media_source(&source_path, size_bytes).map_err(map_thumbnail_media_error)?;
 
     let cache_key = screenshot_preview_cache_key(path, size_bytes, modified_at);

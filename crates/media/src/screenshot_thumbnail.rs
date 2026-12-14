@@ -181,7 +181,16 @@ fn validate_source_dimensions((width, height): (u32, u32)) -> Result<(), Error> 
     Ok(())
 }
 
-fn decode_screenshot_png(source_path: &Path) -> Result<DynamicImage, Error> {
+fn decode_screenshot_image(source_path: &Path) -> Result<DynamicImage, Error> {
+    if !source_path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+    {
+        let (size, _) = screenshot_thumbnail_source_state(source_path)?;
+        validate_screenshot_thumbnail_source(source_path, size)?;
+        return image::open(source_path)
+            .map_err(|error| Error::Custom(format!("decode screenshot image: {error}")));
+    }
     // Reuse the same buffered file for PNG validation and decoding on network shares.
     let file = std::fs::File::open(source_path)?;
     validate_source_size(file.metadata()?.len() as i64)?;
@@ -199,7 +208,7 @@ fn decode_screenshot_png(source_path: &Path) -> Result<DynamicImage, Error> {
 }
 
 pub fn encode_screenshot_thumbnail_webp(source_path: &Path) -> Result<Vec<u8>, Error> {
-    let image = decode_screenshot_png(source_path)?;
+    let image = decode_screenshot_image(source_path)?;
 
     let thumbnail = resize_screenshot_thumbnail(image)?
         .unsharpen(THUMBNAIL_SHARPEN_SIGMA, THUMBNAIL_SHARPEN_THRESHOLD);
@@ -218,7 +227,7 @@ pub fn encode_screenshot_detail_preview_webp(source_path: &Path) -> Result<Vec<u
 }
 
 fn encode_preview_webp(source_path: &Path, spec: PreviewSpec) -> Result<Vec<u8>, Error> {
-    let image = decode_screenshot_png(source_path)?;
+    let image = decode_screenshot_image(source_path)?;
     let (width, height) = preview_size(image.width(), image.height(), spec);
     let preview = match image {
         DynamicImage::ImageRgb8(source) => {

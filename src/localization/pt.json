@@ -103,6 +103,9 @@
         "mutual_friends_title": "Veja como seus amigos estão conectados",
         "mutual_friends_description": "Carregue os amigos em comum para criar um mapa das comunidades da sua lista de amigos.",
         "load_mutual_friends": "Carregar amigos em comum",
+        "mutual_friends_sharing_off_title": "O compartilhamento de amigos em comum está desativado",
+        "mutual_friends_sharing_off_description": "Este mapa precisa do compartilhamento de amigos em comum. Ao ativá-lo, outras pessoas também poderão ver os amigos que vocês têm em comum.",
+        "turn_on_mutual_friends_sharing": "Ativar compartilhamento",
         "gallery_images_title": "Ainda não há imagens",
         "gallery_images_description": "As imagens enviadas ao VRChat aparecerão aqui.",
         "inventory_title": "Ainda não há itens no inventário",
@@ -1090,6 +1093,8 @@
         "settings": "Configurações",
         "expand_nav": "Expandir navegação",
         "collapse_nav": "Recolher navegação",
+        "pin_nav": "Fixar Navegação",
+        "unpin_nav": "Desafixar Navegação",
         "toggle_theme": "Alternar Tema"
     },
     "nav_menu": {
@@ -1098,6 +1103,7 @@
         "update_downloading": "Baixando",
         "update_downloaded": "Reiniciar",
         "mark_all_read": "Marcar Tudo como Lido",
+        "peek_on_hover": "Expandir ao Passar o Cursor Quando Recolhida",
         "edit_dashboard": "Editar Painel",
         "delete_dashboard": "Excluir Painel",
         "custom_nav": {
@@ -1496,6 +1502,7 @@
             "marking_all_read": "Marcando como lidas…",
             "mark_read_failed": "Não sincronizou com o VRChat",
             "mark_as_read": "Marcar como lido",
+            "clear": "Remover",
             "more_actions": "Mais ações",
             "join_now": "Entrar agora",
             "group_action": "Requer Ação",
@@ -2228,7 +2235,8 @@
                 "decline": "Recusar",
                 "ignore": "Ignorar",
                 "delete_log": "Excluir notificação",
-                "decline_with_message": "Recusar com mensagem"
+                "decline_with_message": "Recusar com mensagem",
+                "open_moderation": "Abrir moderação"
             },
             "filters": {
                 "requestInvite": "Solicitar Convite",
@@ -3352,7 +3360,11 @@
             "interface": {
                 "navigation": {
                     "header": "Navegação",
-                    "show_new_dashboard_button": "Mostrar Botão \"Novo Painel\""
+                    "show_new_dashboard_button": "Mostrar Botão \"Novo Painel\"",
+                    "collapse_mode": "Navegação Recolhida",
+                    "collapse_mode_hover": "Expandir ao Passar o Cursor",
+                    "collapse_mode_icons": "Somente Ícones",
+                    "collapse_mode_description": "Expandir ao passar o cursor: deixar o cursor sobre a barra de ícones mostra a navegação completa, e o botão inferior a fixa ou desafixa. Somente ícones: só os ícones são mostrados, e o botão inferior expande ou recolhe a navegação."
                 },
                 "lists_tables": {
                     "header": "Listas e Tabelas"
@@ -5098,6 +5110,7 @@
                 "instance_age_restricted": "Restrito",
                 "instance_age_restricted_tooltip": "Em uma instância com restrição de idade",
                 "show_mutual_friends": "Mostrar Amigos Mútuos",
+                "show_age_verification": "Mostrar Verificação de Idade",
                 "show_discord_connections": "Mostrar Conexões do Discord"
             },
             "groups": {
@@ -5262,6 +5275,7 @@
                 "avatar_cloning_setting_updated": "Configuração de clonagem de avatar atualizada",
                 "booping_setting_updated": "Configuração de booping atualizada",
                 "shared_connections_setting_updated": "Configuração de conexões compartilhadas atualizada",
+                "age_verification_setting_updated": "Configuração de verificação de idade atualizada",
                 "discord_connections_setting_updated": "Configuração de conexões do Discord atualizada",
                 "report_sent": "Denúncia enviada",
                 "profile_details_updated": "Detalhes do perfil atualizados",
@@ -5304,6 +5318,7 @@
                 "failed_to_update_avatar_cloning_setting": "Falha ao atualizar a configuração de clonagem de avatar",
                 "failed_to_update_booping_setting": "Falha ao atualizar a configuração de boop",
                 "failed_to_update_shared_connections_setting": "Falha ao atualizar a configuração de conexões compartilhadas",
+                "failed_to_update_age_verification_setting": "Falha ao atualizar a configuração de verificação de idade",
                 "failed_to_update_discord_connections_setting": "Falha ao atualizar a configuração de conexões do Discord",
                 "failed_to_update_badge": "Falha ao atualizar o emblema",
                 "failed_to_unfriend_user": "Falha ao remover a amizade do usuário",
@@ -5502,6 +5517,8 @@
                 "copy_vrcx_url": "Copiar link de compartilhamento",
                 "youtube_preview": "Prévia do YouTube",
                 "author_tags": "Tags do Autor",
+                "ai_tags": "Tags de IA",
+                "ai_disclosure": "Declaração de uso de IA",
                 "players": "Usuários",
                 "favorites": "Favoritos",
                 "visits": "Visitas",
@@ -6562,6 +6579,21 @@
             "loading_gallery_description": "Lendo a lista indexada de capturas de tela.",
             "gallery_load_failed": "Falha ao carregar a galeria de capturas de tela",
             "scan_failed": "Falha ao verificar a biblioteca de capturas de tela",
+            "external_directories": {
+                "title": "Pastas externas",
+                "on_demand_hint": "Se a pasta for sincronizada com o OneDrive ou outro serviço de nuvem, a verificação baixará todas as fotos dela para este computador.",
+                "overlaps_primary": "Sobrepõe a pasta de fotos do VRChat; não está em uso",
+                "offline": "Offline",
+                "remove_directory": "Remover {{path}} da biblioteca de capturas de tela",
+                "remove": "Remover",
+                "scan_running": "Aguarde o término da verificação das capturas de tela.",
+                "add": "Adicionar pasta",
+                "overlaps": "Escolha uma pasta que não esteja dentro de uma pasta de capturas existente nem a contenha.",
+                "unavailable": "A pasta selecionada está indisponível.",
+                "failed": "Não foi possível atualizar as pastas externas.",
+                "original_unavailable": "A pasta está offline. A foto original está indisponível.",
+                "badge": "Externa"
+            },
             "thumbnail_failed": "Miniatura indisponível",
             "hide_details": "Ocultar informações",
             "show_details": "Mostrar informações",
@@ -6859,6 +6891,9 @@
             "filter_type": "Tipo de Filtro",
             "date_range": "Intervalo de datas",
             "clear_user_filter": "Remover filtro de usuário",
+            "clear_moderator_filter": "Remover filtro de moderador",
+            "filter_moderator": "Moderador",
+            "show_moderator_actions": "Mostrar apenas as ações de {value}",
             "group_history": "Ver histórico no grupo",
             "members": "Membros",
             "bans": "Banimentos",
@@ -8114,7 +8149,10 @@
                 "select_a_group_title": "Select a group",
                 "select_a_group_description": "Choose a group from the list to manage members, bans, invites, and join requests.",
                 "moderator_hint": "You have moderation access in this group",
-                "member_online_count": "{members} members · {online} online"
+                "member_online_count": "{members} members · {online} online",
+                "join_request_count": "Solicitações de entrada pendentes: {value}",
+                "refresh_join_request_counts": "Atualizar contagem de solicitações",
+                "feedback_hint": "Muitas destas ferramentas surgiram de sugestões de moderadores. Se faltar algo ou algo atrapalhar seu trabalho, conte para nós."
             }
         }
     },

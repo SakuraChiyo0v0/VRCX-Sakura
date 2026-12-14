@@ -33,6 +33,8 @@ function detail(imageUrl: string, previewUrl?: string) {
     const noop = () => {};
     return (
         <ScreenshotDetailViewer
+            offline={false}
+            readOnly={false}
             metadata={normalizeScreenshotMetadata(
                 {},
                 { filePath: imageUrl, resolution: '7680x4320' }

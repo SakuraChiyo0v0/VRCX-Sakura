@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use crate::{Error, Result};
@@ -8,14 +7,16 @@ pub use vrcx_0_core::screenshots::{
     ScreenshotFolderTree, ScreenshotLibraryImage, ScreenshotLibraryScanStatus, ScreenshotMetadata,
     ScreenshotTimeWindow, ScreenshotWindowImages,
 };
+#[cfg(test)]
 use vrcx_0_media::png;
 use vrcx_0_media::screenshot_metadata as media_metadata;
-use vrcx_0_media::screenshot_metadata::PngDimensions;
+use vrcx_0_media::screenshot_metadata::{read_image_dimensions, PngDimensions};
 use vrcx_0_persistence::screenshot_cache::MetadataCacheDb;
 use vrcx_0_persistence::screenshot_cache::{
     ScreenshotLibraryEntry, SCREENSHOT_LIBRARY_INDEX_VERSION,
 };
 
+mod directories;
 mod export;
 mod favorites;
 mod library;
@@ -23,19 +24,22 @@ mod metadata;
 mod paths;
 mod thumbnail;
 
+pub use directories::{path_starts_with, ScreenshotDirectories};
 pub use export::{total_screenshot_export_bytes, write_screenshots_zip, ScreenshotExportOutcome};
 pub use favorites::{LocalScreenshotFavoriteStore, LocalScreenshotLibraryAdapter};
 pub use library::{
-    forget_screenshot_file, index_new_screenshot, list_screenshot_folder_images,
-    list_screenshots_in_windows, list_world_screenshots, random_screenshot_path_in_folder_tree,
-    screenshot_folder_tree, start_screenshot_library_scan, top_screenshot_world,
+    forget_screenshot_file, forget_screenshot_root, index_new_screenshot,
+    list_screenshot_folder_images, list_screenshots_in_windows, list_world_screenshots,
+    random_screenshot_path_in_folder_tree, screenshot_folder_tree, start_screenshot_library_scan,
+    top_screenshot_world,
 };
 pub use metadata::{
     add_screenshot_metadata, delete_all_screenshot_metadata, extra_screenshot_data,
     last_screenshot, screenshot_metadata_json,
 };
 pub use thumbnail::{
-    ensure_screenshot_detail_preview, ensure_screenshot_preview, ensure_screenshot_thumbnail,
+    cached_screenshot_thumbnail, ensure_screenshot_detail_preview, ensure_screenshot_preview,
+    ensure_screenshot_thumbnail,
 };
 
 pub fn can_decode_image(path: &Path) -> bool {
@@ -58,12 +62,19 @@ pub fn is_png_file(path: &str) -> bool {
     media_metadata::is_png_file(path)
 }
 
-pub fn read_png_dimensions(path: &str) -> PngDimensions {
-    media_metadata::read_png_dimensions(path)
-}
-
 pub fn write_vrcx_metadata(text: &str, path: &str) -> bool {
     media_metadata::write_vrcx_metadata(text, path)
+}
+
+pub fn screenshot_image_content_type(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        _ => None,
+    }
 }
 
 pub fn is_vrchat_screenshot_file_path(path: impl AsRef<Path>) -> bool {
@@ -75,7 +86,7 @@ pub fn is_screenshot_library_file_path(
     root_path: impl AsRef<Path>,
 ) -> bool {
     let path = path.as_ref();
-    paths::is_png_path(path)
+    screenshot_image_content_type(path).is_some()
         && is_path_inside_directory(path, root_path.as_ref())
         && !metadata::is_screenshot_content_asset_path(path)
 }
@@ -95,5 +106,5 @@ pub fn is_path_inside_directory(path: &Path, directory: &Path) -> bool {
     let Ok(directory) = directory.canonicalize() else {
         return false;
     };
-    path.starts_with(directory)
+    path_starts_with(&path, &directory)
 }

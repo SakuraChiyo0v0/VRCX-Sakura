@@ -113,6 +113,9 @@
         "mutual_friends_title": "看看你的好友彼此如何相连",
         "mutual_friends_description": "加载共同好友后，就能用关系图查看好友列表中的不同圈子。",
         "load_mutual_friends": "加载共同好友",
+        "mutual_friends_sharing_off_title": "共同好友分享已关闭",
+        "mutual_friends_sharing_off_description": "关系图需要开启共同好友分享。开启后，其他人也能看到你们的共同好友。",
+        "turn_on_mutual_friends_sharing": "开启分享",
         "gallery_images_title": "这里还没有图片",
         "gallery_images_description": "你上传到 VRChat 的图片会显示在这里。",
         "inventory_title": "库存里还没有内容",
@@ -1107,6 +1110,8 @@
         "settings": "设置",
         "expand_nav": "展开导航栏",
         "collapse_nav": "收起导航栏",
+        "pin_nav": "固定导航栏",
+        "unpin_nav": "取消固定导航栏",
         "toggle_theme": "切换日/夜间模式"
     },
     "nav_menu": {
@@ -1115,6 +1120,7 @@
         "update_downloading": "下载中",
         "update_downloaded": "重启",
         "mark_all_read": "全部标为已读",
+        "peek_on_hover": "收起后悬停展开",
         "edit_dashboard": "编辑仪表板",
         "delete_dashboard": "删除仪表板",
         "custom_nav": {
@@ -1511,6 +1517,7 @@
             "marking_all_read": "正在标记已读…",
             "mark_read_failed": "未能同步到 VRChat",
             "mark_as_read": "标记已读",
+            "clear": "清除",
             "more_actions": "更多操作",
             "join_now": "立即加入",
             "group_action": "待处理",
@@ -2240,7 +2247,8 @@
                 "decline": "拒绝",
                 "ignore": "忽略",
                 "delete_log": "删除通知",
-                "decline_with_message": "拒绝并回复"
+                "decline_with_message": "拒绝并回复",
+                "open_moderation": "打开群组管理"
             },
             "filters": {
                 "requestInvite": "申请加入",
@@ -3418,7 +3426,11 @@
             "interface": {
                 "navigation": {
                     "header": "导航",
-                    "show_new_dashboard_button": "显示“新建仪表板”按钮"
+                    "show_new_dashboard_button": "显示“新建仪表板”按钮",
+                    "collapse_mode": "导航栏收起方式",
+                    "collapse_mode_hover": "悬停展开",
+                    "collapse_mode_icons": "仅图标",
+                    "collapse_mode_description": "悬停展开：鼠标停在图标栏上会浮出完整导航，底部按钮用来固定或取消固定。仅图标：只显示图标，底部按钮用来展开或折叠导航。"
                 },
                 "lists_tables": {
                     "header": "列表与表格"
@@ -5227,6 +5239,7 @@
                 "instance_age_restricted": "年龄限制",
                 "instance_age_restricted_tooltip": "位于年龄限制房间",
                 "show_mutual_friends": "是否允许查看共同好友",
+                "show_age_verification": "是否允许查看年龄验证状态",
                 "show_discord_connections": "是否允许查看绑定的 Discord 账号信息"
             },
             "groups": {
@@ -5391,6 +5404,7 @@
                 "avatar_cloning_setting_updated": "模型克隆设置已更新",
                 "booping_setting_updated": "戳一戳设置已更新",
                 "shared_connections_setting_updated": "共享连接设置已更新",
+                "age_verification_setting_updated": "年龄验证设置已更新",
                 "discord_connections_setting_updated": "Discord 连接设置已更新",
                 "report_sent": "举报已发送",
                 "profile_details_updated": "个人资料详情已更新",
@@ -5433,6 +5447,7 @@
                 "failed_to_update_avatar_cloning_setting": "更新模型克隆设置失败",
                 "failed_to_update_booping_setting": "更新戳一戳设置失败",
                 "failed_to_update_shared_connections_setting": "更新共同好友设置失败",
+                "failed_to_update_age_verification_setting": "更新年龄验证设置失败",
                 "failed_to_update_discord_connections_setting": "更新 Discord 连接设置失败",
                 "failed_to_update_badge": "更新徽章失败",
                 "failed_to_unfriend_user": "移除好友失败",
@@ -5631,6 +5646,8 @@
                 "copy_vrcx_url": "复制分享链接",
                 "youtube_preview": "YouTube 预览链接",
                 "author_tags": "作者添加的标签",
+                "ai_tags": "AI 标签",
+                "ai_disclosure": "AI 说明",
                 "players": "地图内总在线人数",
                 "favorites": "收藏人数",
                 "visits": "总游玩人次",
@@ -6745,6 +6762,21 @@
             "loading_gallery_description": "正在读取已索引的截图列表。",
             "gallery_load_failed": "加载图库失败",
             "scan_failed": "扫描截图图库失败",
+            "external_directories": {
+                "title": "外部文件夹",
+                "on_demand_hint": "如果文件夹由 OneDrive 等网盘同步，扫描会把其中的照片全部下载到本机。",
+                "overlaps_primary": "与 VRChat 照片文件夹重叠，已停用",
+                "offline": "离线",
+                "remove_directory": "从截图库移除 {{path}}",
+                "remove": "移除",
+                "scan_running": "请等待截图扫描完成。",
+                "add": "添加文件夹",
+                "overlaps": "请选择与现有截图文件夹互不包含的文件夹。",
+                "unavailable": "无法访问所选文件夹。",
+                "failed": "无法更新外部文件夹。",
+                "original_unavailable": "此文件夹已离线，暂时无法打开原图。",
+                "badge": "外部"
+            },
             "thumbnail_failed": "缩略图不可用",
             "hide_details": "隐藏图片信息",
             "show_details": "显示图片信息",
@@ -7042,6 +7074,9 @@
             "filter_type": "筛选",
             "date_range": "日期范围",
             "clear_user_filter": "清除用户筛选",
+            "clear_moderator_filter": "清除管理员筛选",
+            "filter_moderator": "管理员",
+            "show_moderator_actions": "只看 {value} 的操作",
             "group_history": "查看群组记录",
             "members": "成员",
             "bans": "封禁列表",
@@ -8326,7 +8361,10 @@
                 "select_a_group_title": "选择群组",
                 "select_a_group_description": "从列表中选择一个群组，以管理成员、封禁、邀请与加入申请。",
                 "moderator_hint": "你在此群组拥有管理权限",
-                "member_online_count": "{members} 名成员 · 在线 {online}"
+                "member_online_count": "{members} 名成员 · 在线 {online}",
+                "join_request_count": "待处理的加入申请：{value}",
+                "refresh_join_request_counts": "刷新加入申请数量",
+                "feedback_hint": "群组管理的不少功能来自管理员的建议。缺什么或哪里不顺手，欢迎告诉我们。"
             }
         }
     },

@@ -103,6 +103,9 @@
         "mutual_friends_title": "친구들이 어떻게 이어져 있는지 확인해 보세요",
         "mutual_friends_description": "공통 친구를 불러오면 친구 목록의 커뮤니티를 지도로 볼 수 있습니다.",
         "load_mutual_friends": "공통 친구 불러오기",
+        "mutual_friends_sharing_off_title": "공통 친구 공유가 꺼져 있습니다",
+        "mutual_friends_sharing_off_description": "이 지도를 보려면 공통 친구 공유를 켜야 합니다. 켜면 다른 사람도 회원님과의 공통 친구를 볼 수 있습니다.",
+        "turn_on_mutual_friends_sharing": "공유 켜기",
         "gallery_images_title": "아직 이미지가 없습니다",
         "gallery_images_description": "VRChat에 업로드한 이미지가 여기에 표시됩니다.",
         "inventory_title": "아직 인벤토리 아이템이 없습니다",
@@ -1089,6 +1092,8 @@
         "settings": "설정",
         "expand_nav": "내비게이션 펼치기",
         "collapse_nav": "내비게이션 접기",
+        "pin_nav": "내비게이션 고정",
+        "unpin_nav": "내비게이션 고정 해제",
         "toggle_theme": "테마 전환"
     },
     "nav_menu": {
@@ -1097,6 +1102,7 @@
         "update_downloading": "다운로드 중",
         "update_downloaded": "다시 시작",
         "mark_all_read": "모두 읽음으로 표시",
+        "peek_on_hover": "접혀 있을 때 마우스를 올리면 펼치기",
         "edit_dashboard": "대시보드 편집",
         "delete_dashboard": "대시보드 삭제",
         "custom_nav": {
@@ -1430,6 +1436,7 @@
             "marking_all_read": "읽음으로 표시하는 중…",
             "mark_read_failed": "VRChat에 동기화하지 못함",
             "mark_as_read": "읽음으로 표시",
+            "clear": "지우기",
             "more_actions": "추가 작업",
             "join_now": "지금 참가",
             "group_action": "처리 필요",
@@ -2159,7 +2166,8 @@
                 "decline": "거절",
                 "ignore": "무시",
                 "delete_log": "알림 삭제",
-                "decline_with_message": "메시지로 거절"
+                "decline_with_message": "메시지로 거절",
+                "open_moderation": "그룹 관리 열기"
             },
             "filters": {
                 "requestInvite": "참가 요청",
@@ -3282,7 +3290,11 @@
             "interface": {
                 "navigation": {
                     "header": "내비게이션",
-                    "show_new_dashboard_button": "새 대시보드 버튼 표시"
+                    "show_new_dashboard_button": "새 대시보드 버튼 표시",
+                    "collapse_mode": "내비게이션 접기 방식",
+                    "collapse_mode_hover": "마우스를 올리면 펼치기",
+                    "collapse_mode_icons": "아이콘만",
+                    "collapse_mode_description": "마우스를 올리면 펼치기: 아이콘 바에 마우스를 올려 두면 전체 내비게이션이 나타나고, 아래 버튼으로 고정하거나 고정을 해제합니다. 아이콘만: 아이콘만 표시하고, 아래 버튼으로 내비게이션을 펼치거나 접습니다."
                 },
                 "lists_tables": {
                     "header": "목록 및 테이블"
@@ -5024,6 +5036,7 @@
                 "instance_age_restricted": "제한됨",
                 "instance_age_restricted_tooltip": "연령 제한 인스턴스에 있음",
                 "show_mutual_friends": "공통 친구 표시",
+                "show_age_verification": "연령 인증 표시",
                 "show_discord_connections": "Discord 연결 표시"
             },
             "groups": {
@@ -5188,6 +5201,7 @@
                 "avatar_cloning_setting_updated": "아바타 복제 설정이 업데이트되었습니다.",
                 "booping_setting_updated": "콕찌르기 설정이 업데이트되었습니다.",
                 "shared_connections_setting_updated": "공유 연결 설정이 업데이트되었습니다.",
+                "age_verification_setting_updated": "연령 인증 표시 설정이 업데이트되었습니다.",
                 "discord_connections_setting_updated": "Discord 연결 설정이 업데이트되었습니다.",
                 "report_sent": "신고가 전송되었습니다.",
                 "profile_details_updated": "프로필 세부정보가 업데이트되었습니다.",
@@ -5230,6 +5244,7 @@
                 "failed_to_update_avatar_cloning_setting": "아바타 복제 설정을 업데이트하지 못했습니다.",
                 "failed_to_update_booping_setting": "콕찌르기 설정을 업데이트하지 못했습니다.",
                 "failed_to_update_shared_connections_setting": "공유 연결 설정을 업데이트하지 못했습니다.",
+                "failed_to_update_age_verification_setting": "연령 인증 표시 설정을 업데이트하지 못했습니다.",
                 "failed_to_update_discord_connections_setting": "Discord 연결 설정을 업데이트하지 못했습니다.",
                 "failed_to_update_badge": "배지를 업데이트하지 못했습니다.",
                 "failed_to_unfriend_user": "친구를 삭제하지 못했습니다.",
@@ -5428,6 +5443,8 @@
                 "copy_vrcx_url": "공유 링크 복사",
                 "youtube_preview": "YouTube 미리보기",
                 "author_tags": "작성자 태그",
+                "ai_tags": "AI 태그",
+                "ai_disclosure": "AI 사용 설명",
                 "players": "유저 수",
                 "favorites": "즐겨찾기 수",
                 "visits": "방문자 수",
@@ -6519,6 +6536,21 @@
             "loading_gallery_description": "색인이 생성된 스크린샷 목록을 읽는 중입니다.",
             "gallery_load_failed": "스크린샷 갤러리를 불러오지 못했습니다.",
             "scan_failed": "스크린샷 라이브러리를 스캔하지 못했습니다.",
+            "external_directories": {
+                "title": "외부 폴더",
+                "on_demand_hint": "OneDrive 등 클라우드 드라이브와 동기화되는 폴더는 스캔할 때 사진이 모두 이 컴퓨터로 다운로드됩니다.",
+                "overlaps_primary": "VRChat 사진 폴더와 겹쳐 사용하지 않음",
+                "offline": "오프라인",
+                "remove_directory": "스크린샷 라이브러리에서 {{path}} 제거",
+                "remove": "제거",
+                "scan_running": "스크린샷 스캔이 끝날 때까지 기다려 주세요.",
+                "add": "폴더 추가",
+                "overlaps": "기존 스크린샷 폴더의 상위 또는 하위 폴더가 아닌 폴더를 선택하세요.",
+                "unavailable": "선택한 폴더에 접근할 수 없습니다.",
+                "failed": "외부 폴더를 업데이트하지 못했습니다.",
+                "original_unavailable": "폴더가 오프라인 상태라 원본 사진을 열 수 없습니다.",
+                "badge": "외부"
+            },
             "thumbnail_failed": "미리보기를 표시할 수 없습니다.",
             "hide_details": "이미지 정보 숨기기",
             "show_details": "이미지 정보 표시",
@@ -6816,6 +6848,9 @@
             "filter_type": "필터 유형",
             "date_range": "기간",
             "clear_user_filter": "사용자 필터 해제",
+            "clear_moderator_filter": "관리자 필터 해제",
+            "filter_moderator": "관리자",
+            "show_moderator_actions": "{value}의 작업만 표시",
             "group_history": "그룹 기록 보기",
             "members": "멤버",
             "bans": "밴 목록",
@@ -8100,7 +8135,10 @@
                 "select_a_group_title": "그룹 선택",
                 "select_a_group_description": "목록에서 그룹을 선택하여 멤버, 밴, 초대 및 가입 요청을 관리하세요.",
                 "moderator_hint": "이 그룹의 관리 권한이 있습니다",
-                "member_online_count": "멤버 {members}명 · 온라인 {online}명"
+                "member_online_count": "멤버 {members}명 · 온라인 {online}명",
+                "join_request_count": "대기 중인 가입 요청: {value}",
+                "refresh_join_request_counts": "가입 요청 수 새로 고침",
+                "feedback_hint": "그룹 관리 기능의 상당수는 관리자들의 제안에서 나왔습니다. 부족한 기능이나 불편한 점이 있으면 알려 주세요."
             }
         }
     },

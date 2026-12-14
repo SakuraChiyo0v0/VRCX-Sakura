@@ -1481,6 +1481,11 @@ export const commands = {
         __TAURI_INVOKE<HttpApiExecuteResponse>('app__vrchat_group_get', {
             input
         }),
+    appVrchatGroupJoinRequestCountGet: (input: VrchatGroupIdInput) =>
+        __TAURI_INVOKE<number | null>(
+            'app__vrchat_group_join_request_count_get',
+            { input }
+        ),
     appVrchatGroupMemberRoleIdsGet: (input: VrchatGroupUserInput) =>
         __TAURI_INVOKE<string[] | null>(
             'app__vrchat_group_member_role_ids_get',
@@ -2551,6 +2556,19 @@ export const commands = {
         ),
     appGetScreenshotFolderTree: () =>
         __TAURI_INVOKE<ScreenshotFolderTree>('app__get_screenshot_folder_tree'),
+    appGetScreenshotExternalDirectories: () =>
+        __TAURI_INVOKE<ScreenshotExternalDirectory[]>(
+            'app__get_screenshot_external_directories'
+        ),
+    appAddScreenshotExternalDirectory: () =>
+        __TAURI_INVOKE<ScreenshotExternalDirectoryChange | null>(
+            'app__add_screenshot_external_directory'
+        ),
+    appRemoveScreenshotExternalDirectory: (path: string) =>
+        __TAURI_INVOKE<ScreenshotExternalDirectoryChange>(
+            'app__remove_screenshot_external_directory',
+            { path }
+        ),
     appGetScreenshotFolderImages: (folderPath: string) =>
         __TAURI_INVOKE<ScreenshotLibraryImage[]>(
             'app__get_screenshot_folder_images',
@@ -2987,6 +3005,8 @@ export type ActivityViewOutput = {
     builtFromCursor: string;
     builtAt: string;
 };
+
+export type AgeVerificationStatus = '18+' | 'hidden';
 
 export type AncillaryRuntimeSnapshot = {
     communityThemeState: CommunityThemeProjection | null;
@@ -4436,6 +4456,7 @@ export type CurrentUserUpdateRequest = {
     isBoopingEnabled?: boolean | null;
     hasSharedConnectionsOptOut?: boolean | null;
     hasDiscordFriendsOptOut?: boolean | null;
+    ageVerificationStatus?: AgeVerificationStatus | null;
     contentFilters?: ContentFilter[] | null;
 };
 
@@ -8003,6 +8024,18 @@ export type ScreenshotExportProgress = {
     outputPath: string | null;
 };
 
+export type ScreenshotExternalDirectory = {
+    path: string;
+    online: boolean;
+    overlapsPrimary: boolean;
+};
+
+export type ScreenshotExternalDirectoryChange =
+    | 'updated'
+    | 'overlaps'
+    | 'unavailable'
+    | 'scanRunning';
+
 export type ScreenshotFacet = {
     id: string;
     name: string;
@@ -8431,6 +8464,7 @@ export type StartupBootstrapSnapshot = {
 export type TelemetryClientEvent =
     | { type: 'pageVisit'; route: string; landing: boolean }
     | { type: 'pageDwell'; route: string; duration_ms: number }
+    | { type: 'overlayChange'; overlay: string | null }
     | { type: 'toolOpen'; tool: string }
     | { type: 'dialogTabView'; dialog: string; tab: string; landing: boolean }
     | {
@@ -8932,6 +8966,7 @@ export type VrchatGroupLogsInput = {
     startDate?: string;
     endDate?: string;
     targetIds?: string;
+    actorIds?: string;
 };
 
 export type VrchatGroupMemberPropsInput = {

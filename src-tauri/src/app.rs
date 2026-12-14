@@ -366,11 +366,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(
-            tauri_plugin_updater::Builder::new()
-                .pubkey(bootstrap::updater_public_key())
-                .build(),
-        )
+        .plugin({
+            let updater = tauri_plugin_updater::Builder::new();
+            // Sakura signs its releases independently of the upstream configuration.
+            #[cfg(feature = "sakura-build")]
+            let updater = match option_env!("TAURI_UPDATER_PUBLIC_KEY") {
+                Some(key) if !key.trim().is_empty() => updater.pubkey(key),
+                _ => updater,
+            };
+            updater.build()
+        })
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(bootstrap::MAIN_WINDOW_STATE_FLAGS)
@@ -503,7 +508,7 @@ pub fn run() {
             "tray-rebuild-ui" => {
                 let app_handle = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(error) = bootstrap::rebuild_main_window(&app_handle).await {
+                    if let Err(error) = bootstrap::rebuild_main_window(&app_handle, true).await {
                         tracing::warn!(error = %error, "failed to rebuild main window from tray");
                     }
                 });

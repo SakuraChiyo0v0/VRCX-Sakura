@@ -103,6 +103,9 @@
         "mutual_friends_title": "フレンド同士のつながりを見てみましょう",
         "mutual_friends_description": "共通のフレンドを読み込むと、フレンドリスト内のコミュニティをマップで確認できます。",
         "load_mutual_friends": "共通のフレンドを読み込む",
+        "mutual_friends_sharing_off_title": "共通のフレンドを非公開にしています",
+        "mutual_friends_sharing_off_description": "マップを表示するには、共通のフレンドの公開が必要です。公開すると、ほかのユーザーからもあなたとの共通のフレンドが見えるようになります。",
+        "turn_on_mutual_friends_sharing": "共通のフレンドを公開",
         "gallery_images_title": "画像はまだありません",
         "gallery_images_description": "VRChat にアップロードした画像がここに表示されます。",
         "inventory_title": "インベントリアイテムはまだありません",
@@ -1085,6 +1088,8 @@
         "settings": "設定",
         "expand_nav": "ナビを展開",
         "collapse_nav": "ナビを折りたたむ",
+        "pin_nav": "ナビを固定",
+        "unpin_nav": "ナビの固定を解除",
         "toggle_theme": "テーマを切り替える"
     },
     "nav_menu": {
@@ -1093,6 +1098,7 @@
         "update_downloading": "ダウンロード中",
         "update_downloaded": "再起動",
         "mark_all_read": "すべてを既読にする",
+        "peek_on_hover": "折りたたみ時にホバーで展開",
         "edit_dashboard": "ダッシュボードを編集",
         "delete_dashboard": "ダッシュボードを削除",
         "custom_nav": {
@@ -1489,6 +1495,7 @@
             "marking_all_read": "既読にしています…",
             "mark_read_failed": "VRChat に同期できませんでした",
             "mark_as_read": "既読にする",
+            "clear": "クリア",
             "more_actions": "その他の操作",
             "join_now": "今すぐ参加",
             "group_action": "要対応",
@@ -2218,7 +2225,8 @@
                 "decline": "断る",
                 "ignore": "無視",
                 "delete_log": "通知を削除",
-                "decline_with_message": "メッセージを添えて断る"
+                "decline_with_message": "メッセージを添えて断る",
+                "open_moderation": "グループの管理を開く"
             },
             "filters": {
                 "requestInvite": "招待リクエスト",
@@ -3341,7 +3349,11 @@
             "interface": {
                 "navigation": {
                     "header": "ナビゲーション",
-                    "show_new_dashboard_button": "新しいダッシュボードのボタンを表示"
+                    "show_new_dashboard_button": "新しいダッシュボードのボタンを表示",
+                    "collapse_mode": "ナビの折りたたみ方",
+                    "collapse_mode_hover": "ホバーで展開",
+                    "collapse_mode_icons": "アイコンのみ",
+                    "collapse_mode_description": "ホバーで展開：アイコンバーにマウスを乗せるとナビ全体を表示し、下のボタンで固定・固定解除します。アイコンのみ：アイコンだけを表示し、下のボタンでナビを展開・折りたたみます。"
                 },
                 "lists_tables": {
                     "header": "リストとテーブル"
@@ -5083,6 +5095,7 @@
                 "instance_age_restricted": "年齢制限あり",
                 "instance_age_restricted_tooltip": "年齢制限のあるインスタンス",
                 "show_mutual_friends": "共通のフレンドを公開",
+                "show_age_verification": "年齢確認を公開",
                 "show_discord_connections": "連携した Discord を公開"
             },
             "groups": {
@@ -5247,6 +5260,7 @@
                 "avatar_cloning_setting_updated": "アバタークローン設定を更新しました",
                 "booping_setting_updated": "つっつき設定を更新しました",
                 "shared_connections_setting_updated": "共通のフレンドの公開設定を更新しました",
+                "age_verification_setting_updated": "年齢確認の公開設定を更新しました",
                 "discord_connections_setting_updated": "Discord 連携の公開設定を更新しました",
                 "report_sent": "通報を送信しました",
                 "profile_details_updated": "プロフィール詳細を更新しました",
@@ -5289,6 +5303,7 @@
                 "failed_to_update_avatar_cloning_setting": "アバタークローン設定を更新できませんでした",
                 "failed_to_update_booping_setting": "つっつき設定を更新できませんでした",
                 "failed_to_update_shared_connections_setting": "共通のフレンドの公開設定を更新できませんでした",
+                "failed_to_update_age_verification_setting": "年齢確認の公開設定を更新できませんでした",
                 "failed_to_update_discord_connections_setting": "Discord 連携の公開設定を更新できませんでした",
                 "failed_to_update_badge": "バッジを更新できませんでした",
                 "failed_to_unfriend_user": "ユーザーのフレンド解除に失敗しました",
@@ -5487,6 +5502,8 @@
                 "copy_vrcx_url": "共有リンクをコピー",
                 "youtube_preview": "YouTube プレビュー動画",
                 "author_tags": "作者タグ",
+                "ai_tags": "AIタグ",
+                "ai_disclosure": "AI使用についての説明",
                 "players": "プレイヤー数",
                 "favorites": "お気に入り数",
                 "visits": "総参加回数",
@@ -6577,6 +6594,21 @@
             "loading_gallery_description": "インデックス済みのスクリーンショット一覧を読み込んでいます。",
             "gallery_load_failed": "スクリーンショットギャラリーの読み込みに失敗しました",
             "scan_failed": "スクリーンショットライブラリのスキャンに失敗しました",
+            "external_directories": {
+                "title": "外部フォルダー",
+                "on_demand_hint": "OneDrive などのクラウドストレージと同期しているフォルダーは、スキャン時に写真がすべてこのコンピューターにダウンロードされます。",
+                "overlaps_primary": "VRChat の写真フォルダーと重なっているため使用していません",
+                "offline": "オフライン",
+                "remove_directory": "{{path}} のスクリーンショットライブラリへの登録を解除",
+                "remove": "解除",
+                "scan_running": "スクリーンショットのスキャンが終わるまでお待ちください。",
+                "add": "フォルダーを追加",
+                "overlaps": "既存のスクリーンショットフォルダーと親子関係にないフォルダーを選んでください。",
+                "unavailable": "選択したフォルダーにアクセスできません。",
+                "failed": "外部フォルダーを更新できませんでした。",
+                "original_unavailable": "フォルダーがオフラインのため、元の写真を開けません。",
+                "badge": "外部"
+            },
             "thumbnail_failed": "サムネイルを表示できません",
             "hide_details": "画像情報を隠す",
             "show_details": "画像情報を表示",
@@ -6874,6 +6906,9 @@
             "filter_type": "種類でフィルタリング",
             "date_range": "期間",
             "clear_user_filter": "ユーザーの絞り込みを解除",
+            "clear_moderator_filter": "モデレーターの絞り込みを解除",
+            "filter_moderator": "モデレーター",
+            "show_moderator_actions": "{value} の操作だけを表示",
             "group_history": "このグループでの履歴を表示",
             "members": "メンバー",
             "bans": "BAN",
@@ -8158,7 +8193,10 @@
                 "select_a_group_title": "グループを選択",
                 "select_a_group_description": "リストからグループを選択して、メンバー・BAN・招待・参加リクエストを管理します。",
                 "moderator_hint": "このグループの管理権限があります",
-                "member_online_count": "メンバー {members} 人・オンライン {online} 人"
+                "member_online_count": "メンバー {members} 人・オンライン {online} 人",
+                "join_request_count": "未対応の参加リクエスト：{value}",
+                "refresh_join_request_counts": "参加リクエスト数を更新",
+                "feedback_hint": "グループの管理の機能の多くは、管理者からの提案をもとに作られています。足りない機能や使いにくい点があれば、ぜひ教えてください。"
             }
         }
     },
