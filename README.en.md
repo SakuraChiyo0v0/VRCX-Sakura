@@ -107,7 +107,7 @@ In translation mode, choose **Google Translate** or **Baidu Translate**. Baidu r
 
 ### Screenshots and images
 
-**Development build · Read-only external folders** — Add folders under Tools → Screenshot → External folders. Photos with a recorded photographer’s avatar ID also appear under Linked photos. Removing a folder leaves the originals intact. Cached thumbnails remain available offline. Reconnect to open originals. Scanning an on-demand folder such as OneDrive may download every photo to this PC.
+**2.37.0-sakura.12 · Read-only external folders** — Add folders under Tools → Screenshot → External folders. Photos with a recorded photographer’s avatar ID also appear under Linked photos. Removing a folder leaves the originals intact. Cached thumbnails remain available offline. Reconnect to open originals. Scanning an on-demand folder such as OneDrive may download every photo to this PC.
 
 **Avatar details → Linked photos** shows local screenshots taken while wearing that avatar, newest first. Open a photo to browse in fullscreen. New screenshots appear as they are indexed. Only the photographer’s avatar ID counts. Photos without that ID and group shots where only someone else wore the avatar are excluded.
 
