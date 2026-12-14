@@ -25,6 +25,7 @@ import { ZoomLevelQueueSync } from './status-bar/ZoomSegment';
 const DEFAULT_VISIBILITY: StatusBarVisibility = {
     vrchat: true,
     steamvr: true,
+    nas: true,
     proxy: true,
     ws: true,
     instanceQueue: true,

@@ -10,6 +10,10 @@ import {
 } from '@/services/datasetSyncService';
 import { profileRestoreFailureKey } from '@/services/profileBackupI18n';
 import { toast } from '@/services/toastService';
+import {
+    datasetStatusKey as statusKey,
+    datasetCollectorKey
+} from '@/services/useCollectorStatus';
 import { formatDateTimeWithPreferences } from '@/shared/utils/dateTime';
 import { useProfileBackupStore } from '@/state/profileBackupStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
@@ -25,10 +29,7 @@ import { Badge } from '@/ui/shadcn/badge';
 import { Button } from '@/ui/shadcn/button';
 
 import { Field } from '../SettingsField';
-import {
-    DatasetCollector,
-    datasetCollectorKey
-} from './dataset-sync/DatasetCollector';
+import { DatasetCollector } from './dataset-sync/DatasetCollector';
 import {
     DatasetSyncConflicts,
     datasetSyncConflictsKey
@@ -43,7 +44,6 @@ import {
 import { DatasetUploadOptions } from './dataset-sync/DatasetUploadOptions';
 
 const scope = 'view.settings.integrations.dataset_sync';
-const statusKey = ['dataset-sync', 'status'] as const;
 const historyScope = 'dialog.user.profile_history';
 
 export function DatasetSyncSettingsGroup() {

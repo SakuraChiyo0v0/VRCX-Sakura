@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,7 +7,11 @@ import {
     type CollectorStatus,
     type DatasetSyncStatus
 } from '@/services/datasetSyncService';
-import { formatDateTimeWithPreferences } from '@/shared/utils/dateTime';
+import {
+    collectorMessage,
+    collectorTime,
+    useCollectorStatus
+} from '@/services/useCollectorStatus';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import {
     AlertDialog,
@@ -25,7 +29,6 @@ import { Field } from '../../SettingsField';
 import type { RunDatasetSyncAction } from './DatasetSyncDialogs';
 
 const scope = 'view.settings.integrations.dataset_sync.collector';
-export const datasetCollectorKey = ['dataset-sync', 'collector'] as const;
 
 function canSwitch(info: CollectorStatus) {
     return Boolean(
@@ -35,17 +38,6 @@ function canSwitch(info: CollectorStatus) {
         info.online &&
         (info.managed || (info.ready && info.pending === 0))
     );
-}
-
-function collectorMessage(info: CollectorStatus | null, unavailable: boolean) {
-    if (!info || unavailable || (!info.online && info.blocker))
-        return 'unavailable';
-    if (!info.device) return 'setup';
-    if (!info.online) return 'offline';
-    if (info.releasing) return 'return';
-    if (!info.managed && info.pending > 0) return 'clear_pending';
-    if (!info.ready) return 'attention';
-    return info.managed ? 'active' : 'ready';
 }
 
 function CollectorConfirmation({
@@ -163,17 +155,7 @@ export function DatasetCollector({
     const { t, i18n } = useTranslation();
     const client = useQueryClient();
     const owner = useRuntimeStore((state) => state.auth.currentUserId);
-    const queryKey = [...datasetCollectorKey, status.target, owner] as const;
-    const query = useQuery({
-        queryKey,
-        queryFn: () => datasetSyncService.collectorStatus(owner ?? ''),
-        enabled: Boolean(owner),
-        retry: false,
-        gcTime: 0,
-        refetchInterval: (query) =>
-            query.state.data?.releasing ? 4_000 : 15_000
-    });
-    const info = owner && query.data?.owner === owner ? query.data : null;
+    const { queryKey, query, info } = useCollectorStatus(status.target, owner);
     const unavailable = query.isError || status.phase !== 'ready';
     const mode = info?.releasing
         ? 'releasing'
@@ -196,20 +178,6 @@ export function DatasetCollector({
             (next) => {
                 if (next.owner === owner) client.setQueryData(queryKey, next);
             }
-        );
-    }
-
-    function time(value: string | null) {
-        if (!value) return '—';
-        return formatDateTimeWithPreferences(
-            value,
-            {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-            },
-            { appLocale: i18n?.language }
         );
     }
 
@@ -255,8 +223,14 @@ export function DatasetCollector({
                             </span>
                             <span>
                                 {t(`${scope}.times`, {
-                                    heartbeat: time(info.lastHeartbeatAt),
-                                    upload: time(info.lastUploadAt)
+                                    heartbeat: collectorTime(
+                                        info.lastHeartbeatAt,
+                                        i18n?.language
+                                    ),
+                                    upload: collectorTime(
+                                        info.lastUploadAt,
+                                        i18n?.language
+                                    )
                                 })}
                             </span>
                             <span>

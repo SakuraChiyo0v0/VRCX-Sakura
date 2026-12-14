@@ -31,6 +31,7 @@ const VISIBILITY_MENU_ITEMS: Array<readonly [StatusBarVisibilityKey, string]> =
         ['vrchat', 'status_bar.game'],
         ['servers', 'status_bar.servers'],
         ['steamvr', 'SteamVR'],
+        ['nas', 'view.settings.integrations.dataset_sync.collector.managed'],
         ['instanceQueue', 'status_bar.instance_queue'],
         ['ws', 'status_bar.realtime_connection'],
         ['uptime', 'status_bar.app_uptime_short'],

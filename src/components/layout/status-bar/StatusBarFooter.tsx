@@ -23,6 +23,7 @@ import {
     SteamVrSegment,
     VrchatSegment
 } from './GameSegments';
+import { NasSegment } from './NasSegment';
 import { NowPlayingSegment } from './NowPlayingSegment';
 import { OfflineRecordIndicator } from './OfflineRecordIndicator';
 import { ProxySegment } from './ProxySegment';
@@ -100,6 +101,7 @@ export const StatusBarFooter = forwardRef<HTMLElement, StatusBarFooterProps>(
                         {connections}
                         {visibility.vrchat ? <VrchatSegment /> : null}
                         {visibility.steamvr ? <SteamVrSegment /> : null}
+                        {visibility.nas ? <NasSegment /> : null}
                         {visibility.instanceQueue ? (
                             <InstanceQueueSegment />
                         ) : null}

@@ -5,6 +5,7 @@ import type { InstanceQueueState, NowPlayingState } from '@/state/runtimeStore';
 export type StatusBarVisibilityKey =
     | 'vrchat'
     | 'steamvr'
+    | 'nas'
     | 'proxy'
     | 'ws'
     | 'instanceQueue'
