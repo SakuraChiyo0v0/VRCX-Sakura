@@ -1,7 +1,11 @@
-import type { FavoriteKind } from '@/domain/favorites/types';
+import type { FavoriteKind, FavoriteSource } from '@/domain/favorites/types';
+
+export type {
+    FavoriteGroupView,
+    FavoriteSource
+} from '@/domain/favorites/types';
 
 export type FavoriteSearchMode = 'name' | 'tag';
-export type FavoriteSource = 'remote' | 'local' | 'history';
 
 export type FavoriteSeedData = Record<string, unknown> & {
     displayName?: string;
@@ -10,17 +14,6 @@ export type FavoriteSeedData = Record<string, unknown> & {
     releaseStatus?: string;
     status?: string | null;
     worldName?: string;
-};
-
-export type FavoriteGroupView = {
-    key: string;
-    source: FavoriteSource;
-    label: string;
-    name?: string;
-    type?: string;
-    count?: number;
-    capacity?: number;
-    visibility?: string;
 };
 
 export type FavoriteItem = {

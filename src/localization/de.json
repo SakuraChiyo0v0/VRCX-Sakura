@@ -86,7 +86,7 @@
         "avatar_history_description": "Kürzlich verwendete Avatare erscheinen hier für einen schnellen Zugriff.",
         "favorite_choose_group_description": "Wähle eine Gruppe aus, um die darin gespeicherten Favoriten zu sehen.",
         "favorite_friends_title": "Noch keine favorisierten Freunde in dieser Gruppe",
-        "favorite_friends_description": "Personen, die du dieser Favoritengruppe hinzufügst, erscheinen hier.",
+        "favorite_friends_description": "Ziehe einen Freund aus der rechten Seitenleiste hierher oder klicke ihn mit der rechten Maustaste an und wähle „Zu Favoriten hinzufügen“.",
         "favorite_worlds_title": "Noch keine favorisierten Welten in dieser Gruppe",
         "favorite_worlds_description": "Welten, die du in dieser Favoritengruppe speicherst, erscheinen hier.",
         "favorite_avatars_title": "Noch keine favorisierten Avatare in dieser Gruppe",
@@ -7925,6 +7925,18 @@
         "desktop_widget_failed": "Desktop-Overlay konnte nicht geändert werden"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "Hierher ziehen",
+            "add_to": "Zu Favoriten hinzufügen",
+            "drop_add": "Zum Hinzufügen loslassen",
+            "drop_move": "Loslassen und Verschieben bestätigen",
+            "full": "Gruppe voll",
+            "unavailable": "Hinzufügen nicht möglich",
+            "move_title": "Online-Favoriten verschieben?",
+            "move_description": "Ein Freund kann nur in einer VRChat-Favoritengruppe sein. {friend} von „{from}“ nach „{to}“ verschieben?",
+            "changed": "Die Favoritengruppen haben sich geändert. Bitte erneut auswählen.",
+            "added": "{friend} zu „{group}“ hinzugefügt"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "Favorit konnte nicht hinzugefügt werden",

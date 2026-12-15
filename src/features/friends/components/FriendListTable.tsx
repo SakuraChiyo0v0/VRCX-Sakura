@@ -15,12 +15,15 @@ import {
     getDataTableSizingStyle
 } from '@/components/data-table/DataTableView';
 import { ResizableTableCell } from '@/components/data-table/ResizableTableParts';
+import { DeferredContextMenu } from '@/components/DeferredContextMenu';
+import { FriendFavoriteSubmenu } from '@/components/favorites/FriendFavoriteSubmenu';
 import {
     EmptyState,
     LoadingState,
     PageBody,
     PageFooter
 } from '@/components/layout/PageScaffold';
+import { ContextMenuContent, ContextMenuItem } from '@/ui/shadcn/context-menu';
 import { Table, TableBody } from '@/ui/shadcn/table';
 
 import type { FriendListRow } from '../friendListRows';
@@ -39,7 +42,7 @@ const FriendListTableRow = memo(
     }) {
         const { t } = useTranslation();
 
-        return (
+        const trigger = (
             <DataTableRow
                 className="cursor-pointer"
                 tabIndex={0}
@@ -64,6 +67,16 @@ const FriendListTableRow = memo(
                     ))}
                 </DataTableColumnSortableContext>
             </DataTableRow>
+        );
+        return (
+            <DeferredContextMenu trigger={trigger}>
+                <ContextMenuContent className="min-w-48">
+                    <ContextMenuItem onClick={() => onOpenUser(row.original)}>
+                        {t('common.actions.view_profile')}
+                    </ContextMenuItem>
+                    <FriendFavoriteSubmenu friend={row.original} />
+                </ContextMenuContent>
+            </DeferredContextMenu>
         );
     },
     (previous, next) =>

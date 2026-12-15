@@ -21,6 +21,7 @@
 | **NAS friend history collector**                          | Run the [headless collector](guides/nas-collector.md) on your NAS to record friend activity while all PCs are off. Check the status light in the desktop app.                                                                                      |
 | **Multi-device sync**                                     | Sync friend activity, instance logs, and player join and leave records across PCs. Read synced history offline. When the connection returns, Sakura uploads changes this device is allowed to send.                                                |
 | **Backup and restore**                                    | Back up local data to PostgreSQL, or preview and restore a cloud backup on another device.                                                                                                                                                         |
+| **Quick friend favorites**                                | Right-click a friend to choose a VRChat or local group, or drag a friend from the sidebar into the group you’re viewing.                                                                                                                           |
 | **Speech transcription, translation, and text-to-speech** | Transcribe a microphone in real time, send the original text or translation to VRChat Chatbox, and read text aloud with system voices.                                                                                                             |
 | **Emoji and thumbnail cache**                             | Reuse downloaded default emoji, avatars, and world covers from disk. The cached thumbnail stays visible until the updated image loads.                                                                                                             |
 | **Avatar IDs in screenshots**                             | With Screenshot Helper enabled, Sakura records the avatar when it can identify it at capture time. Open the avatar from screenshot details, or browse photos under Tools → Screenshot → Avatars. The album updates as new screenshots are indexed. |
@@ -68,6 +69,15 @@ The NAS records friend presence, visible location, status, avatar and relationsh
 - **PostgreSQL offline.** An active collector that stays connected to VRChat queues new events on the NAS and uploads them when the database returns.
 - **PC offline during handoff.** The PC may still be recording independently. When it reconnects and learns that the NAS has taken over, Sakura sets aside that account’s unsent friend activity locally to prevent duplicate uploads. If you notice gaps, keep the original data and compare both histories before making changes.
 - **NAS downtime or lost VRChat connection.** Gaps are possible. Desktops never take over automatically. Restore connectivity and finish the handoff in the original workspace before returning to standalone recording or switching databases. Keep the key separate from the data directory.
+
+### Quick friend favorites
+
+Starting with `2.37.0-sakura.13`, you can add a friend to favorites in two ways.
+
+- **Choose a group.** Right-click a friend in the sidebar, friends list or Friend Locations. Select **Add to favorites**, then choose a VRChat or local group. The menu shows counts and capacity, with a checkmark beside groups the friend has already joined.
+- **Drop into the current group.** Open **Favorites → Favorite Friends** and select a group. Drag a friend from the right sidebar into the highlighted content area, even if the group is empty. Press Esc or drop outside the area to cancel. Dragging is disabled while searching or editing the order.
+
+A friend can belong to multiple local groups and one VRChat favorite group. Before moving a friend between VRChat groups, Sakura shows both group names and asks for confirmation. Full groups and groups that already contain the friend are disabled. Use the existing removal action to remove a favorite.
 
 ### Profile history
 

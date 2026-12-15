@@ -96,7 +96,7 @@
         "avatar_history_description": "最近使用過的角色會顯示在這裡，方便你快速再次開啟。",
         "favorite_choose_group_description": "選擇一個群組，查看其中儲存的收藏。",
         "favorite_friends_title": "這個群組裡還沒有收藏好友",
-        "favorite_friends_description": "你加入這個收藏分組的用戶會顯示在這裡。",
+        "favorite_friends_description": "將右側好友欄的好友卡片拖曳到這裡，或在好友上按右鍵，選擇「加入收藏」。",
         "favorite_worlds_title": "這個群組裡還沒有收藏世界",
         "favorite_worlds_description": "你儲存到這個收藏分組的世界會顯示在這裡。",
         "favorite_avatars_title": "這個群組裡還沒有收藏角色",
@@ -8124,6 +8124,18 @@
         "desktop_widget_failed": "無法更新桌面疊加介面"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "拖曳到此處收藏",
+            "add_to": "加入收藏",
+            "drop_add": "放開即可加入",
+            "drop_move": "放開後確認移動",
+            "full": "此群組已滿",
+            "unavailable": "無法加入此群組",
+            "move_title": "移動線上收藏？",
+            "move_description": "每位好友只能加入一個線上群組。要將 {friend} 從「{from}」移到「{to}」嗎？",
+            "changed": "收藏群組已變更，請重新選擇。",
+            "added": "已將 {friend} 加入「{group}」"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "新增收藏失敗",

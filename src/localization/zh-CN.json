@@ -96,7 +96,7 @@
         "avatar_history_description": "最近使用过的模型会显示在这里，方便你快速再次打开。",
         "favorite_choose_group_description": "选择一个分组，查看其中保存的收藏。",
         "favorite_friends_title": "这个分组里还没有收藏好友",
-        "favorite_friends_description": "你添加到这个收藏分组的用户会显示在这里。",
+        "favorite_friends_description": "从右侧好友栏拖一张好友卡片到这里，也可以右键好友，选择「添加到收藏」。",
         "favorite_worlds_title": "这个分组里还没有收藏世界",
         "favorite_worlds_description": "你保存到这个收藏分组的世界会显示在这里。",
         "favorite_avatars_title": "这个分组里还没有收藏模型",
@@ -8142,6 +8142,18 @@
         "desktop_widget_failed": "无法更新桌面叠加界面"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "拖到这里收藏",
+            "add_to": "添加到收藏",
+            "drop_add": "松开即可加入",
+            "drop_move": "松开后确认移动",
+            "full": "该分组已满",
+            "unavailable": "无法加入此分组",
+            "move_title": "移动在线收藏？",
+            "move_description": "每位好友只能加入一个在线分组。要将 {friend} 从「{from}」移到「{to}」吗？",
+            "changed": "收藏分组有变化，请重新选择。",
+            "added": "已将 {friend} 加入「{group}」"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "添加在线收藏失败",

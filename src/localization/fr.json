@@ -89,7 +89,7 @@
         "avatar_history_description": "Les avatars que vous utilisez apparaîtront ici pour un accès rapide.",
         "favorite_choose_group_description": "Choisissez un groupe pour voir les favoris sauvegardés à l'intérieur.",
         "favorite_friends_title": "Aucun ami favori pour le moment",
-        "favorite_friends_description": "Les personnes que vous ajoutez à ce groupe favori apparaîtront ici.",
+        "favorite_friends_description": "Glissez un ami ici depuis la barre latérale droite ou faites un clic droit sur son nom et choisissez « Ajouter aux favoris ».",
         "favorite_worlds_title": "Aucun monde favori pour le moment",
         "favorite_worlds_description": "Les mondes que vous sauvegardez dans ce groupe favori apparaîtront ici.",
         "favorite_avatars_title": "Aucun avatar favori pour le moment",
@@ -7186,6 +7186,18 @@
         "desktop_widget_menu_hint": "Clic droit pour plus d'options"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "Glisser ici pour ajouter",
+            "add_to": "Ajouter aux favoris",
+            "drop_add": "Déposer pour ajouter",
+            "drop_move": "Déposer pour confirmer le déplacement",
+            "full": "Groupe complet",
+            "unavailable": "Ajout impossible dans ce groupe",
+            "move_title": "Déplacer le favori en ligne ?",
+            "move_description": "Un ami ne peut figurer que dans un seul groupe de favoris VRChat. Déplacer {friend} de « {from} » vers « {to} » ?",
+            "changed": "Les groupes de favoris ont changé. Veuillez choisir à nouveau.",
+            "added": "{friend} a été ajouté à « {group} »"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "Échec de l'ajout aux favoris",

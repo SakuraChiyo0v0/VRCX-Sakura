@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const quick = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock('@/platform/tauri/generatedInvoke', () => ({ invoke: quick.invoke }));
+vi.mock('@/services/toastService', () => ({ toast: { add: vi.fn() } }));
 
 vi.mock('@/components/user-hover-card/UserHoverCard', () => ({
     UserHoverCard: ({ children }: PropsWithChildren) => children
@@ -32,7 +42,13 @@ vi.mock('./AccountSwitcherPopover', () => ({
     AccountSwitcherPopover: () => <button type="button">Switch account</button>
 }));
 
+import {
+    FriendFavoriteDragScope,
+    FriendFavoriteDropZone
+} from '@/components/favorites/FriendFavoriteDrag';
 import { isSidebarAutoHideInteractionBlocked } from '@/services/sidebarAutoHideService';
+import { useFavoriteStore } from '@/state/favoriteStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { useShellStore } from '@/state/shellStore';
 
 import { FriendRow } from './FriendsSidebarFriendRow';
@@ -291,5 +307,177 @@ describe('FriendRow menus', () => {
 
         expect(screen.queryByRole('menu')).toBeNull();
         expect(onOpen).not.toHaveBeenCalled();
+    });
+});
+
+describe('quick favorites from a sidebar friend', () => {
+    const target = {
+        key: 'friend:group_0',
+        source: 'remote' as const,
+        label: 'Games'
+    };
+    beforeEach(() => {
+        quick.invoke.mockReset().mockResolvedValue({ status: 200, data: '{}' });
+        useRuntimeStore.setState((state) => ({
+            auth: { ...state.auth, currentUserId: 'usr_owner' }
+        }));
+        useFavoriteStore.getState().setFavoritesSnapshot({
+            currentUserId: 'usr_owner',
+            favoriteFriendGroups: [
+                {
+                    key: target.key,
+                    name: 'group_0',
+                    displayName: 'Games',
+                    capacity: 150
+                },
+                {
+                    key: 'friend:group_1',
+                    name: 'group_1',
+                    displayName: 'Full',
+                    capacity: 1
+                }
+            ],
+            groupedFavoriteFriendIdsByGroupKey: {
+                'friend:group_1': ['usr_other']
+            },
+            localFriendFavoriteGroups: [
+                { id: 5, kind: 'friend', name: 'Photos', shared: false },
+                { id: 6, kind: 'friend', name: 'Music', shared: false }
+            ],
+            localFriendFavorites: { 5: [friend.id] }
+        });
+    });
+    afterEach(() => {
+        useFavoriteStore.getState().resetFavorites();
+        useRuntimeStore.setState(useRuntimeStore.getInitialState());
+    });
+
+    it.each(['normal', 'sidebar'] as const)(
+        'adds from the %s context menu without opening a profile',
+        async (windowDisplayMode) => {
+            useShellStore.setState({ windowDisplayMode });
+            const user = userEvent.setup();
+            const onOpen = vi.fn();
+            render(<FriendRow friend={friend} rowCommands={{ onOpen }} />);
+            await user.pointer({
+                keys: '[MouseRight]',
+                target: screen.getByRole('button', { name: /^Friend/ })
+            });
+            await user.click(
+                await screen.findByRole('menuitem', {
+                    name: 'component.friend_favorite.add_to'
+                })
+            );
+            await user.keyboard('[ArrowRight]');
+            const present = await screen.findByRole('menuitemcheckbox', {
+                name: /Photos/
+            });
+            expect(present.getAttribute('aria-checked')).toBe('true');
+            expect(present.getAttribute('aria-disabled')).toBe('true');
+            expect(
+                screen
+                    .getByRole('menuitemcheckbox', { name: /Full/ })
+                    .getAttribute('aria-disabled')
+            ).toBe('true');
+            const music = screen.getByRole('menuitemcheckbox', {
+                name: /Music/
+            });
+            await user.keyboard('[End]');
+            await waitFor(() => expect(document.activeElement).toBe(music));
+            await user.keyboard('[Enter]');
+            expect(quick.invoke).toHaveBeenCalledExactlyOnceWith(
+                'app__local_favorite_add',
+                {
+                    input: { kind: 'friend', entityId: friend.id, groupId: 6 }
+                }
+            );
+            expect(onOpen).not.toHaveBeenCalled();
+            await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        }
+    );
+
+    it('has no quick favorite action on the account itself', async () => {
+        const user = userEvent.setup();
+        render(
+            <FriendRow friend={friend} rowModel={{ isCurrentUser: true }} />
+        );
+        await user.pointer({
+            keys: '[MouseRight]',
+            target: screen.getByRole('button', { name: /^Friend/ })
+        });
+        await screen.findByRole('menu');
+        expect(
+            screen.queryByText('component.friend_favorite.add_to')
+        ).toBeNull();
+    });
+
+    it.each([
+        'drop',
+        'escape',
+        'outside',
+        'no group',
+        'changed endpoint'
+    ] as const)('handles a real pointer drag: %s', async (mode) => {
+        const onOpen = vi.fn();
+        render(
+            <FriendFavoriteDragScope>
+                <FriendFavoriteDropZone
+                    group={mode === 'no group' ? null : target}
+                >
+                    <div>Empty group</div>
+                </FriendFavoriteDropZone>
+                <FriendRow friend={friend} rowCommands={{ onOpen }} />
+            </FriendFavoriteDragScope>
+        );
+        const row = screen.getByRole('button', { name: /^Friend/ });
+        const content = screen.getByText('Empty group').parentElement;
+        if (!content) throw new Error('Missing drop zone');
+        vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(
+            new DOMRect(0, 0, 300, 300)
+        );
+        vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(
+            new DOMRect(400, 0, 200, 48)
+        );
+        const pointer = {
+            clientY: 20,
+            pointerId: 1,
+            pointerType: 'mouse',
+            isPrimary: true,
+            button: 0,
+            buttons: 1
+        };
+        fireEvent.pointerDown(row, { ...pointer, clientX: 450 });
+        fireEvent.pointerMove(document, { ...pointer, clientX: 410 });
+        const clientX = mode === 'outside' ? 350 : 100;
+        fireEvent.pointerMove(document, { ...pointer, clientX });
+        if (mode === 'drop' || mode === 'escape') {
+            await screen.findByText('component.friend_favorite.drop_add');
+        }
+        if (mode === 'escape')
+            fireEvent.keyDown(document, { code: 'Escape', key: 'Escape' });
+        if (mode === 'changed endpoint') {
+            useRuntimeStore.setState((state) => ({
+                auth: { ...state.auth, currentUserEndpoint: 'other.example' }
+            }));
+        }
+        fireEvent.pointerUp(document, { ...pointer, clientX, buttons: 0 });
+        expect(onOpen).not.toHaveBeenCalled();
+        if (mode === 'drop') {
+            expect(quick.invoke).toHaveBeenCalledExactlyOnceWith(
+                'app__vrchat_favorite_add',
+                {
+                    input: {
+                        type: 'friend',
+                        favoriteId: friend.id,
+                        tags: 'group_0'
+                    }
+                }
+            );
+        } else {
+            expect(quick.invoke).not.toHaveBeenCalled();
+        }
+        expect(
+            screen.queryByText('component.friend_favorite.drop_add')
+        ).toBeNull();
     });
 });

@@ -15,7 +15,10 @@ import type {
     FavoriteSource
 } from './favoritesTypes';
 
-export const FAVORITE_TRANSFER_RECOVERED_GROUP_NAME = 'Recovered';
+export {
+    FAVORITE_TRANSFER_RECOVERED_GROUP_NAME,
+    isFavoriteMoveTargetOverCapacity
+} from '@/domain/favorites/favoriteGroups';
 
 type BuildFavoriteTransferTargetsInput = {
     remoteGroups: FavoriteGroupView[];
@@ -107,17 +110,6 @@ export function buildFavoriteTransferFailureDescription({
             return `${label} [${result.stage}]: ${message}`;
         })
         .join('\n');
-}
-
-export function isFavoriteMoveTargetOverCapacity(
-    target: FavoriteGroupView,
-    additionalCount: number
-): boolean {
-    if (typeof target.capacity !== 'number' || target.capacity <= 0) {
-        return false;
-    }
-    const currentCount = typeof target.count === 'number' ? target.count : 0;
-    return currentCount + additionalCount > target.capacity;
 }
 
 function favoriteItemSourceGroupBatchKey(item: FavoriteItem): string {

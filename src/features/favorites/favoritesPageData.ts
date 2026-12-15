@@ -1,3 +1,7 @@
+import {
+    buildLocalFavoriteGroups,
+    buildRemoteFavoriteGroups
+} from '@/domain/favorites/favoriteGroups';
 import type {
     FavoriteEntityDetail,
     FavoriteGroup,
@@ -19,7 +23,6 @@ import { userImage } from '@/services/entityMediaService';
 
 import { hasDisplayableEntityDetail } from './favoriteEntityDetails';
 import {
-    favoriteGroupType,
     normalizeFavoriteEntityId as normalizeEntityId,
     resolveFavoriteImage,
     shrinkFavoriteImage as shrinkImage,
@@ -124,47 +127,6 @@ function favoriteImagePair(
         imageUrl: largeImageUrl || thumbnailImageUrl,
         imageSmallUrl: shrinkImage(thumbnailImageUrl || largeImageUrl)
     };
-}
-
-function buildRemoteFavoriteGroups(
-    kind: FavoriteKind,
-    sourceGroups: readonly FavoriteGroupRecord[]
-): FavoriteGroupView[] {
-    return sourceGroups.map((group) => {
-        const key = textValue(group.key);
-        const name =
-            textValue(group.name) ||
-            String(key || '')
-                .split(':')
-                .pop() ||
-            '';
-        return {
-            source: 'remote',
-            key,
-            name,
-            type: textValue(group.type) || favoriteGroupType(kind, group),
-            label: textValue(group.displayName || group.name || group.key),
-            count: Number(group.count) || 0,
-            capacity: Number(group.capacity) || 0,
-            visibility: textValue(group.visibility)
-        };
-    });
-}
-
-function buildLocalFavoriteGroups(
-    groups: readonly LocalFavoriteGroup[],
-    source: FavoriteGroupSourceMap
-): FavoriteGroupView[] {
-    return groups.map((group) => {
-        const key = String(group.id);
-        return {
-            source: 'local',
-            key,
-            label: group.name,
-            count: Array.isArray(source[key]) ? source[key].length : 0,
-            visibility: ''
-        };
-    });
 }
 
 function isTranslateFn(value: unknown): value is TranslateFn {

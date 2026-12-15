@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 
+import { FriendFavoriteDragScope } from '@/components/favorites/FriendFavoriteDrag';
 import { SidePanel } from '@/components/sidebar/SidePanel';
 import {
     STORAGE_KEYS,
@@ -205,18 +206,20 @@ export function AppShellLayout() {
                             }
                             className="vrcx-0-workspace flex min-h-0 min-w-0 flex-1 overflow-hidden"
                         >
-                            <div
-                                data-vrcx-0-surface="main-content"
-                                className={cn(
-                                    'vrcx-0-main-content flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-                                    sidebarWindowMode && 'hidden'
-                                )}
-                            >
-                                <Outlet />
-                            </div>
-                            <ShellSidePanel
-                                sidebarWindowMode={sidebarWindowMode}
-                            />
+                            <FriendFavoriteDragScope>
+                                <div
+                                    data-vrcx-0-surface="main-content"
+                                    className={cn(
+                                        'vrcx-0-main-content flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+                                        sidebarWindowMode && 'hidden'
+                                    )}
+                                >
+                                    <Outlet />
+                                </div>
+                                <ShellSidePanel
+                                    sidebarWindowMode={sidebarWindowMode}
+                                />
+                            </FriendFavoriteDragScope>
                         </div>
                     </div>
                 </AppSidebar>

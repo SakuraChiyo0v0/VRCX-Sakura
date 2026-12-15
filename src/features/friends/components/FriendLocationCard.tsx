@@ -7,6 +7,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { DeferredContextMenu } from '@/components/DeferredContextMenu';
+import { FriendFavoriteSubmenu } from '@/components/favorites/FriendFavoriteSubmenu';
 import { FriendInstanceTimer } from '@/components/friends/FriendInstanceTimer';
 import { usePendingOfflineBlink } from '@/components/friends/usePendingOfflineBlink';
 import { useRecentlyOnline } from '@/components/friends/useRecentlyOnline';
@@ -531,6 +532,7 @@ export function FriendLocationCard({
                         <UserIcon />
                         {t('table.playerList.user')}
                     </ContextMenuItem>
+                    <FriendFavoriteSubmenu friend={friend} />
                     <ContextMenuItem
                         disabled={!canOpenWorld}
                         onClick={onOpenWorld}

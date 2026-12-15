@@ -86,7 +86,7 @@
         "avatar_history_description": "최근 사용한 아바타가 빠르게 다시 찾을 수 있도록 여기에 표시됩니다.",
         "favorite_choose_group_description": "그룹을 선택하면 그 안에 저장한 즐겨찾기를 볼 수 있습니다.",
         "favorite_friends_title": "이 그룹에는 아직 즐겨찾기한 친구가 없습니다",
-        "favorite_friends_description": "이 즐겨찾기 그룹에 추가한 사용자가 여기에 표시됩니다.",
+        "favorite_friends_description": "오른쪽 사이드바에서 친구를 여기로 드래그하거나 친구를 마우스 오른쪽 버튼으로 클릭하고 ‘즐겨찾기에 추가’를 선택하세요.",
         "favorite_worlds_title": "이 그룹에는 아직 즐겨찾기한 월드가 없습니다",
         "favorite_worlds_description": "이 즐겨찾기 그룹에 저장한 월드가 여기에 표시됩니다.",
         "favorite_avatars_title": "이 그룹에는 아직 즐겨찾기한 아바타가 없습니다",
@@ -7916,6 +7916,18 @@
         "desktop_widget_failed": "데스크톱 오버레이를 변경하지 못했습니다"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "여기로 드래그하세요",
+            "add_to": "즐겨찾기에 추가",
+            "drop_add": "놓아서 추가",
+            "drop_move": "놓은 후 이동 확인",
+            "full": "그룹이 가득 찼습니다",
+            "unavailable": "이 그룹에 추가할 수 없습니다",
+            "move_title": "온라인 즐겨찾기를 이동할까요?",
+            "move_description": "친구 한 명은 VRChat 즐겨찾기 그룹 하나에만 속할 수 있습니다. {friend} 님을 ‘{from}’에서 ‘{to}’(으)로 이동할까요?",
+            "changed": "즐겨찾기 그룹이 변경되었습니다. 다시 선택하세요.",
+            "added": "{friend} 님을 ‘{group}’에 추가했습니다"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "즐겨찾기를 추가하지 못했습니다.",

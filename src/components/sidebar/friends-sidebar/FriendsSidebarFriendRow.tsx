@@ -1,7 +1,8 @@
-import type { CSSProperties } from 'react';
+import { useCallback, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DeferredContextMenu } from '@/components/DeferredContextMenu';
+import { useFriendFavoriteDrag } from '@/components/favorites/FriendFavoriteDrag';
 import {
     FriendInstanceTimer,
     FriendLocationTimer
@@ -241,13 +242,24 @@ export function FriendRow({
     );
     const podButtonRef =
         usePendingOfflineBlink<HTMLButtonElement>(isPendingOffline);
+    const { setNodeRef, listeners, isDragging } = useFriendFavoriteDrag(
+        friend,
+        Boolean(isCurrentUser || sidebarWindowMode)
+    );
+    const setButtonRef = useCallback(
+        (node: HTMLButtonElement | null) => {
+            podButtonRef.current = node;
+            setNodeRef(node);
+        },
+        [podButtonRef, setNodeRef]
+    );
     const subline = isPendingOffline
         ? t('side_panel.pending_offline')
         : String(displaySource?.statusDescription || '');
 
     const podButton = (
         <button
-            ref={podButtonRef}
+            ref={setButtonRef}
             type="button"
             data-slot="button"
             data-variant="ghost"
@@ -256,11 +268,15 @@ export function FriendRow({
                 variant: 'ghost',
                 className: cn(
                     'relative isolate h-auto w-full min-w-0 justify-start gap-2 text-left font-normal',
+                    listeners &&
+                        'cursor-grab active:cursor-grabbing [&_img]:[-webkit-user-drag:none]',
+                    isDragging && 'opacity-50',
                     compact ? 'px-1.5 py-1' : 'p-1.5'
                 )
             })}
             data-pending-offline={isPendingOffline || undefined}
             onClick={sidebarWindowMode ? undefined : onOpen}
+            {...listeners}
             {...decorationHover.hoverProps}
         >
             {nameplateId ? (

@@ -1,6 +1,17 @@
 import type { LoadStatus } from '../shared/types';
 
 export type FavoriteKind = 'friend' | 'avatar' | 'world';
+export type FavoriteSource = 'remote' | 'local' | 'history';
+export type FavoriteGroupView = {
+    key: string;
+    source: FavoriteSource;
+    label: string;
+    name?: string;
+    type?: string;
+    count?: number;
+    capacity?: number;
+    visibility?: string;
+};
 export type LocalFavoriteGroup = {
     id: number;
     kind: FavoriteKind;

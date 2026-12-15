@@ -30,6 +30,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import { FriendFavoriteDropZone } from '@/components/favorites/FriendFavoriteDrag';
 import { isTextEntryTarget } from '@/components/keyboard/keyboardShortcutGuards';
 import type { FavoriteKind } from '@/domain/favorites/types';
 import { useStableEvent } from '@/lib/useStableEvent';
@@ -587,7 +588,7 @@ export function FavoritesContentPanel({
         </div>
     );
 
-    return (
+    const panel = (
         <div className="flex h-full min-h-0 min-w-0 flex-col pl-[26px]">
             <div className="mb-3 flex min-w-0 items-center justify-between gap-3 pl-0.5">
                 <div className="flex min-w-0 flex-col gap-0.5 text-base font-semibold">
@@ -631,6 +632,7 @@ export function FavoritesContentPanel({
                         />
                     ) : !viewData.contentItems.length ? (
                         <FavoritesEmptyState
+                            className="group-data-dragging/friend-drop:invisible"
                             icon={
                                 viewData.isSearchActive ? SearchXIcon : StarIcon
                             }
@@ -714,5 +716,16 @@ export function FavoritesContentPanel({
                 />
             </div>
         </div>
+    );
+    if (kind !== 'friend') return panel;
+    const canDrop =
+        !viewData.hasSearchInput &&
+        !order.editing &&
+        !favoriteCommands.refreshing &&
+        collections.favoriteLoadStatus === 'ready';
+    return (
+        <FriendFavoriteDropZone group={canDrop ? viewData.selectedGroup : null}>
+            {panel}
+        </FriendFavoriteDropZone>
     );
 }

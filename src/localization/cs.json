@@ -86,7 +86,7 @@
         "avatar_history_description": "Nedávno použité avatary se zde zobrazí pro rychlý přístup.",
         "favorite_choose_group_description": "Vyberte skupinu a zobrazte oblíbené položky, které jsou v ní uložené.",
         "favorite_friends_title": "V této skupině zatím nejsou oblíbení přátelé",
-        "favorite_friends_description": "Lidé, které přidáte do této skupiny oblíbených, se zobrazí zde.",
+        "favorite_friends_description": "Přetáhněte sem přítele z pravého panelu nebo na něj klikněte pravým tlačítkem a vyberte „Přidat do oblíbených“.",
         "favorite_worlds_title": "V této skupině zatím nejsou oblíbené světy",
         "favorite_worlds_description": "Světy, které uložíte do této skupiny oblíbených, se zobrazí zde.",
         "favorite_avatars_title": "V této skupině zatím nejsou oblíbení avataři",
@@ -7965,6 +7965,18 @@
         "desktop_widget_failed": "Desktopový overlay se nepodařilo změnit"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "Přetáhněte sem",
+            "add_to": "Přidat do oblíbených",
+            "drop_add": "Přetažením přidat",
+            "drop_move": "Puštěním potvrdit přesun",
+            "full": "Skupina je plná",
+            "unavailable": "Do této skupiny nelze přidat",
+            "move_title": "Přesunout online oblíbenou položku?",
+            "move_description": "Přítel může být jen v jedné skupině oblíbených ve VRChat. Přesunout {friend} ze skupiny „{from}“ do „{to}“?",
+            "changed": "Skupiny oblíbených se změnily. Vyberte znovu.",
+            "added": "{friend} přidán do skupiny „{group}“"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "Nepodařilo se přidat oblíbenou položku",

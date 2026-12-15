@@ -9,6 +9,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { SocialStatusPreset } from '@/components/dialogs/user-dialog/userProfileFields';
+import { FriendFavoriteSubmenu } from '@/components/favorites/FriendFavoriteSubmenu';
 import type { SidebarFriendRecord } from '@/components/friends/friendStatusModel';
 import { LaunchModeContextMenuGroup } from '@/components/launch/LaunchModeContextMenuGroup';
 import type { UserStatus } from '@/platform/tauri/bindings';
@@ -251,6 +252,7 @@ export function FriendActionItems({
                 <MenuItem onClick={onOpen}>
                     {t('common.actions.view_profile')}
                 </MenuItem>
+                <FriendFavoriteSubmenu friend={friend} />
             </Group>
             <Separator />
             <LaunchModeContextMenuGroup

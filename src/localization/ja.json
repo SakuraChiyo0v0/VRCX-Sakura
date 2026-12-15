@@ -86,7 +86,7 @@
         "avatar_history_description": "最近使用したアバターが、すぐ開けるようにここに表示されます。",
         "favorite_choose_group_description": "グループを選ぶと、その中に保存したお気に入りを確認できます。",
         "favorite_friends_title": "このグループにはお気に入りのフレンドがまだいません",
-        "favorite_friends_description": "このお気に入りグループに追加したユーザーがここに表示されます。",
+        "favorite_friends_description": "右のサイドバーからフレンドをここにドラッグするか、フレンドを右クリックして「お気に入りに追加」を選択してください。",
         "favorite_worlds_title": "このグループにはお気に入りのワールドがまだありません",
         "favorite_worlds_description": "このお気に入りグループに保存したワールドがここに表示されます。",
         "favorite_avatars_title": "このグループにはお気に入りのアバターがまだありません",
@@ -7974,6 +7974,18 @@
         "desktop_widget_failed": "デスクトップのオーバーレイを変更できませんでした"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "ここにドラッグして追加",
+            "add_to": "お気に入りに追加",
+            "drop_add": "ドロップして追加",
+            "drop_move": "ドロップして移動を確認",
+            "full": "グループは満員です",
+            "unavailable": "このグループには追加できません",
+            "move_title": "オンラインのお気に入りを移動しますか？",
+            "move_description": "フレンドを登録できる VRChat のお気に入りグループは 1 つだけです。{friend} を「{from}」から「{to}」に移動しますか？",
+            "changed": "お気に入りグループが変更されました。もう一度選択してください。",
+            "added": "{friend} を「{group}」に追加しました"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "お気に入りに追加できませんでした",

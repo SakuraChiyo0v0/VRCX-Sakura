@@ -3,6 +3,34 @@ import { expect, it } from 'vitest';
 import languageCodes from './languageCodes.json';
 
 it.each(languageCodes)(
+    'describes quick friend favorites in %s',
+    async (locale) => {
+        const { default: messages } = await import(
+            `../localization/${locale}.json`
+        );
+        const labels = messages.component.friend_favorite;
+        for (const name of [
+            'add_to',
+            'drag_here',
+            'drop_add',
+            'drop_move',
+            'full',
+            'unavailable',
+            'move_title',
+            'changed'
+        ]) {
+            expect(labels[name]).toMatch(/\S/);
+        }
+        expect(labels.move_description).toContain('{friend}');
+        expect(labels.move_description).toContain('{from}');
+        expect(labels.move_description).toContain('{to}');
+        expect(labels.added).toContain('{friend}');
+        expect(labels.added).toContain('{group}');
+        expect(messages.empty_state.favorite_friends_description).toMatch(/\S/);
+    }
+);
+
+it.each(languageCodes)(
     'has usable conflict actions and profile fields in %s',
     async (locale) => {
         const { default: messages } = await import(

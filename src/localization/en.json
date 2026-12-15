@@ -96,7 +96,7 @@
         "avatar_history_description": "Avatars you use will appear here for quick access.",
         "favorite_choose_group_description": "Choose a group to see the favorites saved inside it.",
         "favorite_friends_title": "No favorite friends here yet",
-        "favorite_friends_description": "People you add to this favorite group will appear here.",
+        "favorite_friends_description": "Drag a friend here from the right sidebar, or right-click a friend and choose “Add to favorites”.",
         "favorite_worlds_title": "No favorite worlds here yet",
         "favorite_worlds_description": "Worlds you save to this favorite group will appear here.",
         "favorite_avatars_title": "No favorite avatars here yet",
@@ -8157,6 +8157,18 @@
         "desktop_widget_failed": "Failed to update Desktop Overlay"
     },
     "component": {
+        "friend_favorite": {
+            "drag_here": "Drag here to favorite",
+            "add_to": "Add to favorites",
+            "drop_add": "Drop to add",
+            "drop_move": "Drop to confirm move",
+            "full": "Group full",
+            "unavailable": "Cannot add to this group",
+            "move_title": "Move online favorite?",
+            "move_description": "A friend can only be in one VRChat favorite group. Move {friend} from “{from}” to “{to}”?",
+            "changed": "Favorite groups changed. Please choose again.",
+            "added": "Added {friend} to “{group}”"
+        },
         "favorite_action_menu": {
             "toast": {
                 "failed_to_add_favorite": "Failed to add favorite",
