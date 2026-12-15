@@ -3,7 +3,29 @@
 use crate::commands::blocking::run_blocking;
 use crate::commands::host::host_capabilities::{require_host_capability, HostCapability};
 use crate::error::AppError;
-use vrcx_0_host_desktop::asset_bundle_cache::{self, CacheCheckResult};
+use vrcx_0_host_desktop::asset_bundle_cache::{self, CacheCheckResult, GameDownload, Inventory};
+
+#[tauri::command]
+#[specta::specta]
+pub async fn asset_bundle__scan_inventory() -> Result<Inventory, AppError> {
+    require_host_capability(HostCapability::VrchatPathDiscovery)?;
+    run_blocking(
+        "scan VRChat cache inventory",
+        asset_bundle_cache::scan_inventory,
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn asset_bundle__recent_downloads() -> Result<Vec<GameDownload>, AppError> {
+    require_host_capability(HostCapability::VrchatPathDiscovery)?;
+    run_blocking(
+        "read VRChat download summaries",
+        asset_bundle_cache::recent_downloads,
+    )
+    .await
+}
 
 #[tauri::command(async)]
 #[specta::specta]
@@ -52,8 +74,7 @@ pub async fn asset_bundle__delete_cache(
 ) -> Result<(), AppError> {
     require_host_capability(HostCapability::VrchatPathDiscovery)?;
     run_blocking("asset bundle cache delete", move || {
-        asset_bundle_cache::delete_cache(&file_id, file_version, &variant, variant_version);
-        Ok::<_, AppError>(())
+        asset_bundle_cache::delete_cache(&file_id, file_version, &variant, variant_version)
     })
     .await
 }

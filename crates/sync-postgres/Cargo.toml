@@ -14,6 +14,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "j
 thiserror = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+vrcx-0-asset-cache = { path = "../asset-cache" }
 vrcx-0-sync-protocol = { path = "../sync-protocol" }
 
 [dev-dependencies]

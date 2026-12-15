@@ -1,0 +1,30 @@
+services:
+    cache-indexer:
+        build:
+            context: ../..
+            dockerfile: crates/cache-indexer/Dockerfile
+        image: vrcx-sakura-cache-indexer:local
+        restart: unless-stopped
+        read_only: true
+        user: '${VRCX_CACHE_UID:-10001}:${VRCX_CACHE_GID:-10001}'
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        environment:
+            VRCX_CACHE_ROOT: /cache
+            VRCX_CACHE_OWNER: '${VRCX_CACHE_OWNER:?Set the VRChat account ID}'
+            VRCX_CACHE_STORE: '${VRCX_CACHE_STORE:?Set a stable store ID}'
+            VRCX_CACHE_LABEL: '${VRCX_CACHE_LABEL:-Shared cache}'
+            VRCX_CACHE_DATABASE_FILE: /run/secrets/cache_pg
+        secrets:
+            - cache_pg
+        volumes:
+            - type: bind
+              source: '${VRCX_CACHE_ROOT:?Set the absolute Cache-WindowsPlayer path}'
+              target: /cache
+              read_only: true
+              bind:
+                  create_host_path: false
+
+secrets:
+    cache_pg:
+        file: '${VRCX_CACHE_DATABASE_FILE:?Set an absolute connection file path outside the repository}'

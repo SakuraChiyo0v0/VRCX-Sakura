@@ -1,3 +1,5 @@
+mod cache;
+pub use vrcx_0_sync_postgres::dataset::cache::{CacheSnapshot, StoreList, WorldMapping};
 mod cloud_backup;
 mod collector;
 pub use collector::{CollectorStatus, CollectorSwitch};

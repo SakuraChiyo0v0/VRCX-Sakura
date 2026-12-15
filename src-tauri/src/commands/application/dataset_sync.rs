@@ -5,9 +5,9 @@ use std::{fmt::Display, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
 use vrcx_0_application::profile::ProfileRestoreValidationOutcome;
 use vrcx_0_runtime_host_desktop::dataset_sync::{
-    CollectorStatus, CollectorSwitch, DatabaseConnectionInput, DatasetBackup, DatasetConflict,
-    DatasetDedupPreview, DatasetDedupResult, DatasetPhase, DatasetPreview, DatasetResolution,
-    DatasetStatus, DatasetUploads,
+    CacheSnapshot, CollectorStatus, CollectorSwitch, DatabaseConnectionInput, DatasetBackup,
+    DatasetConflict, DatasetDedupPreview, DatasetDedupResult, DatasetPhase, DatasetPreview,
+    DatasetResolution, DatasetStatus, DatasetUploads, StoreList, WorldMapping,
 };
 
 use crate::{error::AppError, state::AppState};
@@ -79,6 +79,79 @@ pub(crate) fn start_worker(app: AppHandle) {
             }
         }
     });
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_cache_stores(
+    state: State<'_, AppState>,
+    owner: String,
+) -> Result<StoreList, AppError> {
+    let host = state.runtime_host();
+    let scope = host.require_active_scope("Cache catalog").map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    let outcome = host
+        .dataset_sync()
+        .cache_stores(&owner)
+        .await
+        .map_err(custom);
+    if !host.auth_scope_snapshot().generation_matches(&scope) {
+        return Err(custom("当前账号已经变化"));
+    }
+    outcome
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_cache_snapshot(
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    store: String,
+) -> Result<CacheSnapshot, AppError> {
+    let host = state.runtime_host();
+    let scope = host.require_active_scope("Cache catalog").map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    let outcome = host
+        .dataset_sync()
+        .cache_snapshot(&workspace, &owner, &store)
+        .await
+        .map_err(custom);
+    if !host.auth_scope_snapshot().generation_matches(&scope) {
+        return Err(custom("当前账号已经变化"));
+    }
+    outcome
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_remember_cache_worlds(
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    store: String,
+    values: Vec<WorldMapping>,
+) -> Result<(), AppError> {
+    let host = state.runtime_host();
+    let scope = host.require_active_scope("Cache catalog").map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    let outcome = host
+        .dataset_sync()
+        .remember_cache_worlds(&workspace, &owner, &store, &values, || {
+            host.auth_scope_snapshot().generation_matches(&scope)
+        })
+        .await
+        .map_err(custom);
+    if !host.auth_scope_snapshot().generation_matches(&scope) {
+        return Err(custom("当前账号已经变化"));
+    }
+    outcome
 }
 
 #[tauri::command]

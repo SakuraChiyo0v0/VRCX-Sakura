@@ -16,10 +16,17 @@ import {
     CardHeader,
     CardTitle
 } from '@/ui/shadcn/card';
+import { Input } from '@/ui/shadcn/input';
+import { Tabs, TabsList, TabsTab, TabsPanel } from '@/ui/shadcn/tabs';
 
+import { CachePanel } from './CachePanel';
+import { GameDownloads } from './GameDownloads';
 import {
     evaluateSpeedTest,
     formatSpeed,
+    isVariantUrl,
+    overallSpeed,
+    specificTarget,
     loadAvatarSpeedTestTargets,
     loadWorldSpeedTestTargets,
     MIN_EVALUABLE_BYTES,
@@ -124,13 +131,20 @@ function Stat({ label, value }: { label: string; value: string }) {
     return (
         <div className="flex min-w-0 flex-col gap-0.5">
             <span className="text-muted-foreground text-xs">{label}</span>
-            <span className="truncate font-medium tabular-nums">{value}</span>
+            <span className="text-sm font-medium wrap-anywhere tabular-nums">
+                {value}
+            </span>
         </div>
     );
 }
 
 export function SpeedTestPage() {
     const { t } = useTranslation();
+    const [tab, setTab] = useState('network');
+    const [inputs, setInputs] = useState<Slots<string>>({
+        world: '',
+        avatar: ''
+    });
     const [targets, setTargets] =
         useState<Slots<TargetSlot>>(createTargetSlots);
     const [results, setResults] =
@@ -180,7 +194,7 @@ export function SpeedTestPage() {
     );
 
     const loadTargets = useCallback(
-        async (kind: SpeedTestTargetKind) => {
+        async (kind: SpeedTestTargetKind, input = '') => {
             const token = ++targetLoads.current[kind];
             updateResult(kind, createSlotResult);
             updateTargets(kind, (slot) => ({
@@ -191,20 +205,28 @@ export function SpeedTestPage() {
                 error: null
             }));
             try {
-                const list =
-                    kind === 'world'
-                        ? await loadWorldSpeedTestTargets()
-                        : await loadAvatarSpeedTestTargets(
-                              useRuntimeStore.getState().auth
-                                  .currentUserSnapshot?.currentAvatar,
-                              useFavoriteStore.getState().favoriteAvatarIds
-                          );
+                const custom = input ? await specificTarget(kind, input) : null;
+                const list = input
+                    ? custom
+                        ? [custom]
+                        : []
+                    : kind === 'world'
+                      ? await loadWorldSpeedTestTargets()
+                      : await loadAvatarSpeedTestTargets(
+                            useRuntimeStore.getState().auth.currentUserSnapshot
+                                ?.currentAvatar,
+                            useFavoriteStore.getState().favoriteAvatarIds
+                        );
                 if (token !== targetLoads.current[kind]) return;
                 updateTargets(kind, (slot) => ({
                     ...slot,
                     targets: list,
                     index: 0,
-                    loading: false
+                    loading: false,
+                    error:
+                        input && !list.length
+                            ? t('catalog.invalidTarget')
+                            : null
                 }));
             } catch (error) {
                 if (token !== targetLoads.current[kind]) return;
@@ -216,11 +238,12 @@ export function SpeedTestPage() {
                 }));
             }
         },
-        [describeError, updateTargets, updateResult]
+        [describeError, updateTargets, updateResult, t]
     );
 
     useEffect(() => {
         const loads = targetLoads.current;
+        setInputs({ world: '', avatar: '' });
         setActiveKind(null);
         setStopping(false);
         for (const kind of TARGET_KINDS) {
@@ -385,11 +408,12 @@ export function SpeedTestPage() {
     );
     const measuredRates = TARGET_KINDS.flatMap((kind) => {
         const report = results[kind].report;
+        const average = report ? overallSpeed(report) : null;
         return results[kind].status === 'done' &&
             report &&
             report.bytes >= MIN_EVALUABLE_BYTES &&
-            report.averageBytesPerSecond !== null
-            ? [report.averageBytesPerSecond]
+            average !== null
+            ? [average]
             : [];
     });
     const overallVerdict = evaluateSpeedTest(
@@ -420,7 +444,7 @@ export function SpeedTestPage() {
                   : 0;
         const verdict = evaluateSpeedTest(
             report && report.bytes >= MIN_EVALUABLE_BYTES
-                ? report.averageBytesPerSecond
+                ? overallSpeed(report)
                 : null
         );
         const statusText =
@@ -478,6 +502,49 @@ export function SpeedTestPage() {
                                   ? t(`${I18N_PREFIX}.no_target_hint`)
                                   : t('common.no_data')}
                     </CardDescription>
+                    {target ? (
+                        <p className="text-muted-foreground text-xs">
+                            {t(
+                                isVariantUrl(target.url)
+                                    ? 'catalog.securitySource'
+                                    : 'catalog.otherSource'
+                            )}
+                        </p>
+                    ) : null}
+                    <form
+                        className="flex min-w-0 gap-2"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            if (
+                                !activeKind &&
+                                !slot.loading &&
+                                inputs[kind].trim()
+                            )
+                                void loadTargets(kind, inputs[kind].trim());
+                        }}
+                    >
+                        <Input
+                            aria-label={t('catalog.input_' + kind)}
+                            placeholder={t('catalog.input_' + kind)}
+                            value={inputs[kind]}
+                            onChange={(e) =>
+                                setInputs({ ...inputs, [kind]: e.target.value })
+                            }
+                            disabled={Boolean(activeKind) || slot.loading}
+                        />
+                        <Button
+                            type="submit"
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                                Boolean(activeKind) ||
+                                slot.loading ||
+                                !inputs[kind].trim()
+                            }
+                        >
+                            {t('catalog.useTarget')}
+                        </Button>
+                    </form>
                 </CardHeader>
                 {target ? (
                     <CardContent className="flex flex-col gap-4">
@@ -486,15 +553,15 @@ export function SpeedTestPage() {
                                 {running
                                     ? formatSpeed(speeds[speeds.length - 1])
                                     : report && result.status === 'done'
-                                      ? formatSpeed(
-                                            report.averageBytesPerSecond
-                                        )
+                                      ? overallSpeed(report) === null
+                                          ? '—'
+                                          : formatSpeed(overallSpeed(report))
                                       : '—'}
                             </span>
                             <span className="text-muted-foreground text-sm">
                                 {running
                                     ? t(`${I18N_PREFIX}.live_speed`)
-                                    : t(`${I18N_PREFIX}.average_speed`)}
+                                    : t('catalog.overallSpeed')}
                             </span>
                         </div>
                         <SpeedChart active={running} samples={result.samples} />
@@ -510,9 +577,9 @@ export function SpeedTestPage() {
                                 style={{ width: `${progress}%` }}
                             />
                         </div>
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_1fr_1.35fr]">
                             <Stat
-                                label={t(`${I18N_PREFIX}.average_speed`)}
+                                label={t('catalog.transferSpeed')}
                                 value={
                                     report?.averageBytesPerSecond == null
                                         ? '—'
@@ -541,7 +608,7 @@ export function SpeedTestPage() {
                                 label={t(`${I18N_PREFIX}.downloaded`)}
                                 value={
                                     report
-                                        ? `${formatMiB(report.bytes)} · ${formatSeconds(report.elapsedMs)}`
+                                        ? `${formatMiB(report.bytes)} · ${formatSeconds(report.timeToFirstByteMs + report.elapsedMs)}`
                                         : '—'
                                 }
                             />
@@ -571,7 +638,7 @@ export function SpeedTestPage() {
         <PageScaffold>
             <ToolPageHeader
                 actions={
-                    activeKind ? (
+                    tab !== 'network' && !activeKind ? null : activeKind ? (
                         <Button
                             type="button"
                             onClick={() => void stop()}
@@ -601,31 +668,75 @@ export function SpeedTestPage() {
                 toolKey="speed-test"
             />
             <PageBody>
-                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-                    <div className="grid gap-4 lg:grid-cols-2">
-                        {TARGET_KINDS.map(renderSlot)}
-                    </div>
-                    <Card>
-                        <CardContent className="flex flex-col gap-1">
-                            <span className="text-muted-foreground text-xs">
-                                {t(`${I18N_PREFIX}.overall_title`)}
-                            </span>
-                            <span className="text-sm">
-                                {measuredRates.length === TARGET_KINDS.length
-                                    ? t(overallVerdict.key)
-                                    : hasResult && !activeKind
-                                      ? t(`${I18N_PREFIX}.overall_incomplete`)
-                                      : t(`${I18N_PREFIX}.overall_pending`)}
-                            </span>
-                            <p className="text-muted-foreground mt-2 text-xs">
-                                {t(`${I18N_PREFIX}.note`, {
-                                    size: formatMiB(64 * 1024 * 1024),
-                                    seconds: MAX_DURATION_MS / 1000
-                                })}
+                <Tabs
+                    value={tab}
+                    onValueChange={(v) => setTab(String(v))}
+                    className="min-h-0 flex-1 gap-4"
+                >
+                    <TabsList>
+                        {['network', 'records', 'cache'].map((key) => (
+                            <TabsTab key={key} value={key}>
+                                {t('catalog.' + key)}
+                            </TabsTab>
+                        ))}
+                    </TabsList>
+                    <TabsPanel
+                        value="network"
+                        className="min-h-0 overflow-y-auto"
+                    >
+                        <div className="flex flex-col gap-4">
+                            <p className="text-muted-foreground text-xs">
+                                {t('catalog.networkNote')}
                             </p>
-                        </CardContent>
-                    </Card>
-                </div>
+                            <div className="grid gap-4 lg:grid-cols-2">
+                                {TARGET_KINDS.map(renderSlot)}
+                            </div>
+                            <Card>
+                                <CardContent className="flex flex-col gap-1">
+                                    <span className="text-muted-foreground text-xs">
+                                        {t(`${I18N_PREFIX}.overall_title`)}
+                                    </span>
+                                    <span className="text-sm">
+                                        {measuredRates.length ===
+                                        TARGET_KINDS.length
+                                            ? t(overallVerdict.key)
+                                            : hasResult && !activeKind
+                                              ? t(
+                                                    `${I18N_PREFIX}.overall_incomplete`
+                                                )
+                                              : t(
+                                                    `${I18N_PREFIX}.overall_pending`
+                                                )}
+                                    </span>
+                                    <p className="text-muted-foreground mt-2 text-xs">
+                                        {t(`${I18N_PREFIX}.note`, {
+                                            size: formatMiB(64 * 1024 * 1024),
+                                            seconds: MAX_DURATION_MS / 1000
+                                        })}
+                                    </p>
+                                </CardContent>
+                            </Card>
+                        </div>
+                    </TabsPanel>
+                    <TabsPanel
+                        value="records"
+                        className="min-h-0 overflow-y-auto"
+                    >
+                        <GameDownloads
+                            key={currentUserId}
+                            owner={currentUserId ?? ''}
+                        />
+                    </TabsPanel>
+                    <TabsPanel
+                        value="cache"
+                        className="min-h-0 overflow-y-auto"
+                    >
+                        <CachePanel
+                            key={currentUserId}
+                            owner={currentUserId ?? ''}
+                        />
+                    </TabsPanel>
+                </Tabs>
             </PageBody>
         </PageScaffold>
     );

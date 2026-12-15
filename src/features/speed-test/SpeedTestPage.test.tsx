@@ -17,6 +17,7 @@ const mock = vi.hoisted(() => ({
     appSpeedTestProgress: vi.fn(),
     appSpeedTestCancel: vi.fn()
 }));
+vi.mock('@/services/dialogService', () => ({ openWorldDialog: vi.fn() }));
 vi.mock('@/platform/tauri/bindings', () => ({ commands: mock }));
 vi.mock('./speedTest', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./speedTest')>()),
@@ -103,6 +104,9 @@ describe('SpeedTestPage', () => {
                 screen.getAllByText('speed_test.resource_excellent')
             ).toHaveLength(2)
         );
+        expect(screen.getAllByText('12.00 MB · 1.1 s')).toHaveLength(2);
+        expect(screen.getAllByText('11.11 MB/s')).toHaveLength(2);
+        expect(screen.getAllByText('12.00 MB/s')).toHaveLength(2);
         await user.click(
             screen.getByRole('button', { name: 'speed_test.change_target' })
         );

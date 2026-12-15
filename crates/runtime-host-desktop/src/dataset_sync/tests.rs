@@ -12,6 +12,7 @@ use vrcx_0_persistence::{dataset, secrets, storage::StorageService, DatabaseServ
 use super::*;
 use super::{DatabaseEngine, DatabaseParameters};
 
+mod cache;
 mod collector;
 
 fn new_profile(path: &Path) -> (Arc<DatabaseService>, DatasetSyncRuntime) {

@@ -41,6 +41,10 @@ export const commands = {
             variant,
             variantVersion
         }),
+    assetBundleScanInventory: () =>
+        __TAURI_INVOKE<Inventory>('asset_bundle__scan_inventory'),
+    assetBundleRecentDownloads: () =>
+        __TAURI_INVOKE<GameDownload[]>('asset_bundle__recent_downloads'),
     assetBundleCheckVrchatCache: (
         fileId: string,
         fileVersion: number,
@@ -905,6 +909,8 @@ export const commands = {
             'app__game_log_previous_instances_by_world_id',
             { worldId }
         ),
+    appGameLogRecentWorldIds: (owner: string) =>
+        __TAURI_INVOKE<string[]>('app__game_log_recent_world_ids', { owner }),
     appGameLogSessionsQuery: (input: GameLogSessionsQueryInput) =>
         __TAURI_INVOKE<GameLogSessionDto[]>('app__game_log_sessions_query', {
             input
@@ -1059,6 +1065,30 @@ export const commands = {
         }),
     appDatasetSyncStatus: () =>
         __TAURI_INVOKE<DatasetStatus>('app__dataset_sync_status'),
+    appDatasetSyncCacheStores: (owner: string) =>
+        __TAURI_INVOKE<StoreList>('app__dataset_sync_cache_stores', { owner }),
+    appDatasetSyncCacheSnapshot: (
+        owner: string,
+        workspace: string,
+        store: string
+    ) =>
+        __TAURI_INVOKE<CacheSnapshot>('app__dataset_sync_cache_snapshot', {
+            owner,
+            workspace,
+            store
+        }),
+    appDatasetSyncRememberCacheWorlds: (
+        owner: string,
+        workspace: string,
+        store: string,
+        values: WorldMapping[]
+    ) =>
+        __TAURI_INVOKE<null>('app__dataset_sync_remember_cache_worlds', {
+            owner,
+            workspace,
+            store,
+            values
+        }),
     appDatasetSyncCollectorStatus: (owner: string) =>
         __TAURI_INVOKE<CollectorStatus>('app__dataset_sync_collector_status', {
             owner
@@ -4131,6 +4161,19 @@ export type CacheCheckResult = {
     Item3: string;
 };
 
+export type CacheSnapshot = {
+    store: CacheStore;
+    inventory: Inventory;
+    mappings: WorldMapping[];
+};
+
+export type CacheStore = {
+    id: string;
+    label: string;
+    scannedAt: number;
+    online: boolean;
+};
+
 export type CalendarDiscoverParams = {
     scope?: CalendarDiscoverScope | null;
     upcomingSort?: CalendarDiscoverSort | null;
@@ -4768,6 +4811,8 @@ export type DesktopWidgetSnapshot = {
     clickThrough: boolean;
 };
 
+export type DownloadKind = 'world' | 'avatar';
+
 export type EmojiLoopStyle = 'pingpong';
 
 export type EmojiUploadParams =
@@ -4794,6 +4839,17 @@ export type Entity = {
 };
 
 export type EntityKind = 'user' | 'world';
+
+export type Entry = {
+    directory: string;
+    version: string;
+    kind: PackageKind;
+    bytes: number;
+    modified: number;
+    touched: number | null;
+    locked: boolean;
+    complete: boolean;
+};
 
 export type ExternalApiAvatarSearchInput = {
     url?: string;
@@ -5575,6 +5631,14 @@ export type GameClientEvent =
     | { kind: 'crashRelaunchDecision'; payload: CrashRelaunchDecisionPayload }
     | { kind: 'debugLoggingOutcome'; payload: DebugLoggingOutcome }
     | { kind: 'notification'; payload: RuntimeNotificationPayload };
+
+export type GameDownload = {
+    localTime: string;
+    kind: DownloadKind;
+    megabytes: number | null;
+    queuedSeconds: number;
+    transferSeconds: number;
+};
 
 export type GameIsolationSnapshot = {
     revision: number;
@@ -6589,6 +6653,11 @@ export type IntegrationApiStatus = {
     lastError: IntegrationApiFailure | null;
 };
 
+export type Inventory = {
+    entries: Entry[];
+    skipped: number;
+};
+
 export type InventoryItemUpdateRequest = {
     isArchived: boolean;
 };
@@ -7311,6 +7380,8 @@ export type NowPlayingSnapshot = {
 };
 
 export type OwnerId = string;
+
+export type PackageKind = 'world' | 'other' | 'unknown';
 
 export type ParsedLocation = {
     tag: string;
@@ -8435,7 +8506,7 @@ export type SpeedTestProgress = {
 
 export type SpeedTestReport = {
     bytes: number;
-    /**  从发起请求到收到响应头的时间（毫秒）。 */
+    /**  从发起请求到收到响应体首字节的时间（毫秒）。 */
     timeToFirstByteMs: number;
     /**  收到首字节后到下载结束的时间（毫秒）。 */
     elapsedMs: number;
@@ -8459,6 +8530,11 @@ export type StartupBootstrapSnapshot = {
     configEntries: ConfigReadEntry[];
     systemLanguage: string;
     systemCulture: string;
+};
+
+export type StoreList = {
+    workspace: string;
+    stores: CacheStore[];
 };
 
 export type TelemetryClientEvent =
@@ -9441,6 +9517,18 @@ export type WorldGetInput = {
     worldId?: string;
     force?: boolean;
     full?: boolean;
+};
+
+/**
+ *  Only stable resource identifiers are shared. URLs, signatures, local paths
+ *  and the contents of the game logs do not belong in the index.
+ */
+export type WorldMapping = {
+    directory: string;
+    version: string;
+    worldId: string;
+    name: string;
+    checkedAt: number;
 };
 
 export type WorldMemoOutput = {

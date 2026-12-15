@@ -54,6 +54,29 @@ fn set_cache_entry_modified(path: &Path, seconds: u64) {
 }
 
 #[test]
+fn configured_cache_never_substitutes_default_when_share_is_offline() {
+    let dir = TestDir::new("cache-config");
+    let config = dir.path.join("config.json");
+    let default = dir.path.join("Cache-WindowsPlayer");
+    fs::create_dir_all(&default).unwrap();
+    assert_eq!(configured_root_in(&dir.path).unwrap(), default);
+    let share = dir.path.join("not-mounted");
+    fs::write(
+        &config,
+        serde_json::to_vec(&serde_json::json!({"cache_directory":share})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        configured_root_in(&dir.path).unwrap(),
+        share.join("Cache-WindowsPlayer")
+    );
+    fs::write(&config, br#"{"cache_directory":"relative"}"#).unwrap();
+    assert!(configured_root_in(&dir.path).is_err());
+    fs::write(&config, b"{").unwrap();
+    assert!(configured_root_in(&dir.path).is_err());
+}
+
+#[test]
 fn checks_cache_size_lock_and_location_without_touching_real_vrchat_cache() {
     let dir = TestDir::new("asset-cache-check");
     let cache_path = write_cache_entry(
@@ -89,12 +112,33 @@ fn deletes_specific_standard_and_variant_cache_entries() {
     );
     let other_path = write_cache_entry(&dir.path, "file_other", 1, "", 0, b"other", false);
 
-    delete_cache_in(&dir.path, "file_avatar", 9, "security", 2);
+    delete_cache_in(&dir.path, "file_avatar", 9, "security", 2).unwrap();
 
     assert!(!standard_path.exists());
     assert!(!variant_path.exists());
     assert!(other_path.exists());
     assert_eq!(cache_size_in(&dir.path), 5);
+}
+
+#[test]
+fn changed_world_variant_is_neither_a_hit_nor_a_deletion_target() {
+    let dir = TestDir::new("variant");
+    let old = write_cache_entry(
+        &dir.path, "file_map", 19, "security", 1795446179, b"old", false,
+    );
+    let plain = write_cache_entry(&dir.path, "file_map", 19, "", 0, b"legacy", false);
+    assert_eq!(old.file_name().unwrap(), "a355046b000000000000000013000000");
+    let lookup = || check_vrchat_cache_in(&dir.path, "file_map", 19, "security", 1797270096);
+    assert_eq!(lookup().item1, -1);
+    assert!(delete_cache_in(&dir.path, "file_map", 19, "security", 1797270096).is_err());
+    assert!(old.exists() && plain.exists());
+    let current = write_cache_entry(
+        &dir.path, "file_map", 19, "security", 1797270096, b"newer", true,
+    );
+    assert_eq!(lookup().item1, 5);
+    assert!(lookup().item2);
+    assert!(delete_cache_in(&dir.path, "file_map", 19, "security", 1797270096).is_err());
+    assert!(current.exists() && old.exists() && plain.exists());
 }
 
 #[test]

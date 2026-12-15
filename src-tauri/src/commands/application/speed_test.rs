@@ -33,7 +33,7 @@ pub enum SpeedTestEnd {
 #[serde(rename_all = "camelCase")]
 pub struct SpeedTestReport {
     pub bytes: u64,
-    /// 从发起请求到收到响应头的时间（毫秒）。
+    /// 从发起请求到收到响应体首字节的时间（毫秒）。
     pub time_to_first_byte_ms: u64,
     /// 收到首字节后到下载结束的时间（毫秒）。
     pub elapsed_ms: u64,

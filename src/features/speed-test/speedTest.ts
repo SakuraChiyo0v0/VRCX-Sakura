@@ -1,6 +1,9 @@
-import { commands } from '@/platform/tauri/bindings';
+import { windowsPackages } from '@/lib/windowsAsset';
+import { commands, type SpeedTestReport } from '@/platform/tauri/bindings';
 import { PlatformCommandError } from '@/platform/tauri/errors';
+import { worldInput } from '@/services/resourceCatalog';
 import { isRecord } from '@/shared/utils/record';
+import { useVrchatConfigStore } from '@/state/vrchatConfigStore';
 
 export type SpeedTestTargetKind = 'world' | 'avatar';
 
@@ -43,6 +46,8 @@ export const VERDICT_THRESHOLDS: {
 
 const API_FILE_PATH =
     /^\/api\/1\/file\/file_[a-z0-9-]+\/[0-9]+(?:\/[0-9]+)?\/file$/i;
+const SECURITY_FILE_PATH =
+    /^\/api\/1\/file\/file_[a-z0-9-]+\/[0-9]+\/variant\/security$/i;
 const S3_FILE_HOST =
     /^files\.vrchat\.cloud\.s3(?:\.[a-z0-9-]+)?\.amazonaws\.com$/;
 
@@ -60,7 +65,12 @@ export function resolveAssetDownloadUrl(assetUrl: string): string {
         }
         const host = url.hostname;
         if (host === 'api.vrchat.cloud') {
-            return API_FILE_PATH.test(url.pathname) ? trimmed : '';
+            if (API_FILE_PATH.test(url.pathname)) return trimmed;
+            return SECURITY_FILE_PATH.test(url.pathname) &&
+                /^\?v=[1-9]\d*$/.test(url.search) &&
+                !url.hash
+                ? trimmed
+                : '';
         }
         const officialCdn =
             host.endsWith('.vrchat.cloud') ||
@@ -119,27 +129,18 @@ async function searchWorlds() {
 }
 
 function resolveWindowsAssetUrl(asset: Record<string, unknown>): string {
-    const packages = Array.isArray(asset.unityPackages)
-        ? asset.unityPackages
-        : [];
-    for (let index = packages.length - 1; index >= 0; index -= 1) {
-        const unityPackage = packages[index];
-        if (
-            !isRecord(unityPackage) ||
-            unityPackage.platform !== 'standalonewindows'
-        ) {
-            continue;
-        }
-        const url = resolveAssetDownloadUrl(pickString(unityPackage.assetUrl));
-        if (url) {
-            return url;
-        }
+    const packages = windowsPackages(
+        asset,
+        String(useVrchatConfigStore.getState().snapshot?.sdkUnityVersion || '')
+    );
+    for (const pkg of packages) {
+        const url = resolveAssetDownloadUrl(pickString(pkg.assetUrl));
+        if (url) return url;
     }
     if (
-        packages.length &&
-        !packages.some(
-            (entry) => isRecord(entry) && entry.platform === 'standalonewindows'
-        )
+        Array.isArray(asset.unityPackages) &&
+        asset.unityPackages.length &&
+        !packages.length
     )
         return '';
     return resolveAssetDownloadUrl(pickString(asset.assetUrl));
@@ -174,13 +175,17 @@ function collectRecords(
 
 function uniqueByUrls(targets: SpeedTestTarget[]): SpeedTestTarget[] {
     const seen = new Set<string>();
-    return targets.filter((target) => {
-        if (seen.has(target.url)) {
-            return false;
-        }
-        seen.add(target.url);
-        return true;
-    });
+    return targets
+        .filter((target) => {
+            if (seen.has(target.url)) {
+                return false;
+            }
+            seen.add(target.url);
+            return true;
+        })
+        .sort(
+            (a, b) => Number(isVariantUrl(b.url)) - Number(isVariantUrl(a.url))
+        );
 }
 
 export async function loadWorldSpeedTestTargets(): Promise<SpeedTestTarget[]> {
@@ -188,25 +193,47 @@ export async function loadWorldSpeedTestTargets(): Promise<SpeedTestTarget[]> {
         if (speedTestFailure(error).key !== 'connection_failed') throw error;
         return searchWorlds();
     });
-    const candidates = collectRecords(worlds, 'worlds').slice(0, 5);
+    const candidates = collectRecords(worlds, 'worlds')
+        .slice(0, 5)
+        .map((world) => ({
+            worldId: pickString(world.id),
+            name: pickString(world.name),
+            url: resolveWindowsAssetUrl(world)
+        }));
+    // Search can return only the ordinary file. Check the default candidate
+    // once, without expanding every complete search result into a detail request.
+    const upgrade = candidates.some((item) => isVariantUrl(item.url))
+        ? undefined
+        : candidates.find((item) => item.worldId && item.url);
     const results = await Promise.allSettled(
-        candidates.map(async (world) => {
-            const worldId = pickString(world.id);
+        candidates.map(async (candidate) => {
+            const { worldId, name } = candidate;
             if (!worldId) return null;
-            let url = resolveWindowsAssetUrl(world);
-            if (!url) {
-                const detail = requireSuccess(
-                    await commands.appWorldGet({
-                        worldId,
-                        force: false,
-                        full: true
-                    })
-                );
-                url = isRecord(detail) ? resolveWindowsAssetUrl(detail) : '';
+            let { url } = candidate;
+            if (!url || candidate === upgrade) {
+                try {
+                    const detail = requireSuccess(
+                        await commands.appWorldGet({
+                            worldId,
+                            force: false,
+                            full: true
+                        })
+                    );
+                    if (
+                        isRecord(detail) &&
+                        (!detail.id || detail.id === worldId)
+                    ) {
+                        url = resolveWindowsAssetUrl(detail) || url;
+                    }
+                } catch (error) {
+                    if (
+                        !url ||
+                        speedTestFailure(error).key !== 'connection_failed'
+                    )
+                        throw error;
+                }
             }
-            return url
-                ? { kind: 'world' as const, name: pickString(world.name), url }
-                : null;
+            return url ? { kind: 'world' as const, name, url } : null;
         })
     );
     const targets = results.flatMap((result) =>
@@ -221,6 +248,34 @@ function avatarTarget(avatar: Record<string, unknown>): SpeedTestTarget | null {
     if (avatar.releaseStatus !== 'public') return null;
     const url = resolveWindowsAssetUrl(avatar);
     return url ? { kind: 'avatar', name: pickString(avatar.name), url } : null;
+}
+
+async function publicListTargets(items: Record<string, unknown>[]) {
+    const targets = items.flatMap((item) => {
+        const target = avatarTarget(item);
+        return target ? [{ id: pickString(item.id), target }] : [];
+    });
+    const first = targets[0];
+    if (
+        first?.id.startsWith('avtr_') &&
+        !targets.some(({ target }) => isVariantUrl(target.url))
+    ) {
+        try {
+            const detail = await commands.appAvatarGet({
+                avatarId: first.id,
+                full: true,
+                fresh: false
+            });
+            if (isRecord(detail) && detail.id === first.id) {
+                if (detail.releaseStatus !== 'public') targets.shift();
+                else first.target = avatarTarget(detail) ?? first.target;
+            }
+        } catch (error) {
+            if (speedTestFailure(error).key !== 'connection_failed')
+                throw error;
+        }
+    }
+    return targets.map(({ target }) => target);
 }
 
 async function loadAvatarDetails(
@@ -275,7 +330,7 @@ export async function loadAvatarSpeedTestTargets(
         own?.status === 200
             ? collectRecords(unwrapJson(own.data), 'avatars')
             : [];
-    const targets = owned.flatMap((avatar) => avatarTarget(avatar) ?? []);
+    const targets = await publicListTargets(owned);
     if (!targets.length) {
         targets.push(
             ...(await loadAvatarDetails([
@@ -304,9 +359,7 @@ export async function loadAvatarSpeedTestTargets(
         if (targets.length) return uniqueByUrls(targets);
         throw error;
     }
-    const featuredTargets = featured.flatMap(
-        (avatar) => avatarTarget(avatar) ?? []
-    );
+    const featuredTargets = await publicListTargets(featured);
     targets.push(...featuredTargets);
     if (!featuredTargets.length) {
         targets.push(
@@ -316,6 +369,61 @@ export async function loadAvatarSpeedTestTargets(
         );
     }
     return uniqueByUrls(targets);
+}
+
+export function overallSpeed(report: SpeedTestReport): number | null {
+    const elapsed = report.timeToFirstByteMs + report.elapsedMs;
+    return elapsed > 0 && report.bytes > 0
+        ? (report.bytes * 1000) / elapsed
+        : null;
+}
+
+export function isVariantUrl(url: string) {
+    try {
+        const parsed = new URL(url);
+        return (
+            parsed.hostname === 'file-variants.vrchat.cloud' ||
+            SECURITY_FILE_PATH.test(parsed.pathname)
+        );
+    } catch {
+        return false;
+    }
+}
+
+export async function specificTarget(
+    kind: SpeedTestTargetKind,
+    input: string
+): Promise<SpeedTestTarget | null> {
+    if (kind === 'world') {
+        const worldId = worldInput(input);
+        if (!worldId) return null;
+        const world = requireSuccess(
+            await commands.appWorldGet({ worldId, full: true, force: true })
+        );
+        if (!isRecord(world) || world.id !== worldId) return null;
+        const url = resolveWindowsAssetUrl(world);
+        return url ? { kind, url, name: pickString(world.name) } : null;
+    }
+    const avatarId = input
+        .trim()
+        .replace(
+            /^https:\/\/vrchat\.com\/home\/avatar\/([^/?#]+)\/?(?:[?#].*)?$/,
+            '$1'
+        );
+    if (
+        !/^avtr_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+            avatarId
+        )
+    )
+        return null;
+    const avatar = await commands.appAvatarGet({
+        avatarId,
+        full: true,
+        fresh: true
+    });
+    return isRecord(avatar) && avatar.id === avatarId
+        ? avatarTarget(avatar)
+        : null;
 }
 
 export function evaluateSpeedTest(

@@ -339,7 +339,7 @@ export function useWorldActions({
                 targetWorld,
                 sdkUnityVersion
             );
-            if (!args) {
+            if (!args?.variantVersion) {
                 toast.add({
                     type: 'error',
                     title: t(

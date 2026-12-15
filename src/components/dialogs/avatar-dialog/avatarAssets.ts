@@ -1,10 +1,5 @@
+import { isWindowsAsset, windowsAssetArgs } from '@/lib/windowsAsset';
 import type { AvatarGalleryFile } from '@/repositories/avatarProfileRepository';
-import { compareUnityVersion } from '@/shared/utils/avatar';
-import {
-    extractFileId,
-    extractFileVersion,
-    extractVariantVersion
-} from '@/shared/utils/fileUtils';
 import { isRecord } from '@/shared/utils/record';
 
 import type { AvatarSideData } from './avatarDialogTypes';
@@ -41,68 +36,5 @@ export function avatarGalleryImageUrl(file: unknown): string {
     );
 }
 
-export function isCacheCandidatePackage(
-    unityPackage: unknown,
-    sdkUnityVersion = ''
-): boolean {
-    if (!isRecord(unityPackage)) {
-        return false;
-    }
-    if (unityPackage.platform !== 'standalonewindows') {
-        return false;
-    }
-    if (
-        unityPackage.variant &&
-        unityPackage.variant !== 'standard' &&
-        unityPackage.variant !== 'security'
-    ) {
-        return false;
-    }
-    if (
-        sdkUnityVersion &&
-        unityPackage.unitySortNumber &&
-        !compareUnityVersion(
-            String(unityPackage.unitySortNumber),
-            sdkUnityVersion
-        )
-    ) {
-        return false;
-    }
-    return true;
-}
-
-export function resolveAssetBundleArgs(avatar: unknown, sdkUnityVersion = '') {
-    const source = isRecord(avatar) ? avatar : {};
-    const unityPackages = Array.isArray(source.unityPackages)
-        ? source.unityPackages
-        : [];
-    let selectedPackage: Record<string, unknown> | null = null;
-    for (let index = unityPackages.length - 1; index >= 0; index -= 1) {
-        const unityPackage = unityPackages[index];
-        if (isCacheCandidatePackage(unityPackage, sdkUnityVersion)) {
-            selectedPackage = isRecord(unityPackage) ? unityPackage : null;
-            break;
-        }
-    }
-    if (!selectedPackage && sdkUnityVersion) {
-        return resolveAssetBundleArgs(avatar, '');
-    }
-    const assetUrl = String(selectedPackage?.assetUrl || source.assetUrl || '');
-    const fileId = extractFileId(assetUrl);
-    const fileVersion = Number.parseInt(extractFileVersion(assetUrl), 10);
-    const variant =
-        !selectedPackage?.variant || selectedPackage.variant === 'standard'
-            ? 'security'
-            : String(selectedPackage.variant);
-    const variantVersion =
-        Number.parseInt(extractVariantVersion(assetUrl), 10) || 0;
-    if (!fileId || !Number.isFinite(fileVersion)) {
-        return null;
-    }
-    return {
-        fileId,
-        fileVersion,
-        variant,
-        variantVersion
-    };
-}
+export const isCacheCandidatePackage = isWindowsAsset;
+export const resolveAssetBundleArgs = windowsAssetArgs;

@@ -1,18 +1,5 @@
+import { windowsAssetArgs } from '@/lib/windowsAsset';
 import { commands } from '@/platform/tauri/bindings';
-import { compareUnityVersion } from '@/shared/utils/avatar';
-import {
-    extractFileId,
-    extractFileVersion,
-    extractVariantVersion
-} from '@/shared/utils/fileUtils';
-import { isRecord } from '@/shared/utils/record';
-
-type UnityPackage = Record<string, unknown> & {
-    assetUrl?: string;
-    platform?: string;
-    unitySortNumber?: string | number;
-    variant?: string;
-};
 
 type WorldRecord = Record<string, unknown> & {
     assetUrl?: string;
@@ -42,73 +29,11 @@ export function defaultWorldCacheInfo(): WorldCacheInfo {
     };
 }
 
-function isWorldCacheCandidatePackage(
-    unityPackage: unknown,
-    sdkUnityVersion: string = ''
-): unityPackage is UnityPackage {
-    if (!isRecord(unityPackage)) {
-        return false;
-    }
-    const source = unityPackage;
-    if (source.platform !== 'standalonewindows') {
-        return false;
-    }
-    if (
-        source.variant &&
-        source.variant !== 'standard' &&
-        source.variant !== 'security'
-    ) {
-        return false;
-    }
-    if (
-        sdkUnityVersion &&
-        source.unitySortNumber &&
-        !compareUnityVersion(
-            String(source.unitySortNumber),
-            String(sdkUnityVersion)
-        )
-    ) {
-        return false;
-    }
-    return true;
-}
-
 export function resolveWorldAssetBundleArgs(
     world: WorldRecord | null | undefined,
-    sdkUnityVersion: string = ''
+    sdkUnityVersion = ''
 ): WorldAssetBundleArgs | null {
-    const unityPackages = Array.isArray(world?.unityPackages)
-        ? world.unityPackages
-        : [];
-    let selectedPackage = null;
-    for (let index = unityPackages.length - 1; index >= 0; index -= 1) {
-        const unityPackage = unityPackages[index];
-        if (isWorldCacheCandidatePackage(unityPackage, sdkUnityVersion)) {
-            selectedPackage = unityPackage;
-            break;
-        }
-    }
-    if (!selectedPackage && sdkUnityVersion) {
-        return resolveWorldAssetBundleArgs(world, '');
-    }
-    const assetUrl = String(selectedPackage?.assetUrl || world?.assetUrl || '');
-    const fileId = extractFileId(assetUrl);
-    const fileVersion = Number.parseInt(extractFileVersion(assetUrl), 10);
-    const variant =
-        !selectedPackage?.variant || selectedPackage.variant === 'standard'
-            ? 'security'
-            : selectedPackage.variant;
-    const variantVersion =
-        Number.parseInt(extractVariantVersion(assetUrl), 10) || 0;
-    if (!fileId || !Number.isFinite(fileVersion)) {
-        return null;
-    }
-    return {
-        fileId,
-        fileVersion,
-        variant,
-        variantVersion
-    };
+    return windowsAssetArgs(world, sdkUnityVersion);
 }
 
 export async function readWorldCacheInfo(
@@ -116,7 +41,8 @@ export async function readWorldCacheInfo(
     sdkUnityVersion: string
 ): Promise<WorldCacheInfo> {
     const args = resolveWorldAssetBundleArgs(world, sdkUnityVersion);
-    if (!args) {
+    // A legacy partial directory lookup cannot prove that the current world is cached.
+    if (!args?.variantVersion) {
         return defaultWorldCacheInfo();
     }
     const cacheInfo = await commands.assetBundleCheckVrchatCache(

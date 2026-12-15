@@ -11,10 +11,24 @@ use vrcx_0_sync_protocol::dataset::{
 };
 
 use super::connection::{dataset_connection_options, DatabaseConnectionInput, DatabaseEngine};
-use super::{DatasetError, Result};
+use super::{CacheSnapshot, DatasetError, Result, StoreList, WorldMapping};
 
 #[async_trait::async_trait]
 pub(super) trait DatasetBackend: Send + Sync {
+    async fn cache_stores(&self, workspace: &str, owner: &str) -> Result<StoreList>;
+    async fn cache_snapshot(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+    ) -> Result<CacheSnapshot>;
+    async fn remember_cache_worlds(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        values: &[WorldMapping],
+    ) -> Result<()>;
     async fn controls(&self, workspace: &str) -> Result<Vec<Control>>;
     async fn request_collection(
         &self,
@@ -86,6 +100,28 @@ impl Remote {
 
 #[async_trait::async_trait]
 impl DatasetBackend for DatasetStore {
+    async fn cache_stores(&self, workspace: &str, owner: &str) -> Result<StoreList> {
+        Ok(self.cache_stores(workspace, owner).await?)
+    }
+    async fn cache_snapshot(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+    ) -> Result<CacheSnapshot> {
+        Ok(self.cache_snapshot(workspace, owner, store).await?)
+    }
+    async fn remember_cache_worlds(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        values: &[WorldMapping],
+    ) -> Result<()> {
+        Ok(self
+            .remember_cache_worlds(workspace, owner, store, values)
+            .await?)
+    }
     async fn controls(&self, workspace: &str) -> Result<Vec<Control>> {
         Ok(self.collection_controls(workspace).await?)
     }

@@ -5,6 +5,48 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::vrchat_paths;
+use vrcx_0_asset_cache::{asset_id, asset_version, downloads, scan};
+pub use vrcx_0_asset_cache::{downloads::GameDownload, scan::Inventory};
+
+pub fn recent_downloads() -> std::io::Result<Vec<GameDownload>> {
+    downloads::recent(&vrchat_paths::vrchat_app_data())
+}
+
+pub fn scan_inventory() -> std::io::Result<Inventory> {
+    scan::scan_mounted(&configured_root()?)
+}
+
+// A temporarily unreachable custom folder must never target another local cache.
+fn configured_root() -> std::io::Result<PathBuf> {
+    configured_root_in(&vrchat_paths::vrchat_app_data())
+}
+
+fn configured_root_in(app_data: &Path) -> std::io::Result<PathBuf> {
+    if !app_data.is_absolute() {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
+    let mut root = app_data.to_path_buf();
+    match fs::read(app_data.join("config.json")) {
+        Ok(config) => {
+            let json: serde_json::Value = serde_json::from_slice(
+                config.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&config),
+            )?;
+            match json.get("cache_directory") {
+                Some(serde_json::Value::String(path)) if !path.is_empty() => {
+                    root = PathBuf::from(path)
+                }
+                Some(serde_json::Value::String(_) | serde_json::Value::Null) | None => {}
+                _ => return Err(std::io::ErrorKind::InvalidData.into()),
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    if !root.is_absolute() {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(root.join("Cache-WindowsPlayer"))
+}
 
 #[derive(Serialize, specta::Type)]
 pub struct CacheCheckResult {
@@ -22,7 +64,9 @@ pub fn get_vrchat_cache_full_location(
     variant: &str,
     variant_version: i32,
 ) -> String {
-    let cache_path = PathBuf::from(vrchat_paths::vrchat_cache_location());
+    let Ok(cache_path) = configured_root() else {
+        return String::new();
+    };
     get_vrchat_cache_full_location_in(&cache_path, file_id, file_version, variant, variant_version)
 }
 
@@ -33,46 +77,9 @@ fn get_vrchat_cache_full_location_in(
     variant: &str,
     variant_version: i32,
 ) -> String {
-    let id_hash = asset_id(file_id, variant);
-    let top_dir = cache_path.join(id_hash);
-    let version_location = asset_version(file_version, variant_version);
-
-    if !top_dir.exists() {
-        return top_dir
-            .join(version_location)
-            .to_string_lossy()
-            .into_owned();
-    }
-
-    let suffix = &version_location[16..];
-    let mut matches: Vec<PathBuf> = match fs::read_dir(&top_dir) {
-        Ok(entries) => entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|name| name.ends_with(suffix))
-                    .unwrap_or(false)
-            })
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-
-    if !matches.is_empty() {
-        matches.sort_by(|a, b| {
-            let a_name = a.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            let b_name = b.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            reverse_hex_to_decimal(b_name)
-                .variant_version
-                .cmp(&reverse_hex_to_decimal(a_name).variant_version)
-        });
-        return matches[0].to_string_lossy().into_owned();
-    }
-
-    top_dir
-        .join(version_location)
+    cache_path
+        .join(asset_id(file_id, variant))
+        .join(asset_version(file_version, variant_version))
         .to_string_lossy()
         .into_owned()
 }
@@ -83,7 +90,13 @@ pub fn check_vrchat_cache(
     variant: &str,
     variant_version: i32,
 ) -> CacheCheckResult {
-    let cache_path = PathBuf::from(vrchat_paths::vrchat_cache_location());
+    let Ok(cache_path) = configured_root() else {
+        return CacheCheckResult {
+            item1: -1,
+            item2: false,
+            item3: String::new(),
+        };
+    };
     check_vrchat_cache_in(&cache_path, file_id, file_version, variant, variant_version)
 }
 
@@ -97,16 +110,23 @@ fn check_vrchat_cache_in(
     let mut file_size = -1i64;
     let mut is_locked = false;
 
-    let mut full_location =
-        get_vrchat_cache_full_location_in(cache_path, file_id, file_version, "", 0);
-    if !Path::new(&full_location).exists() {
-        full_location = get_vrchat_cache_full_location_in(
-            cache_path,
-            file_id,
-            file_version,
-            variant,
-            variant_version,
-        );
+    let mut full_location = get_vrchat_cache_full_location_in(
+        cache_path,
+        file_id,
+        file_version,
+        variant,
+        variant_version,
+    );
+    // Only unversioned legacy requests can fall back to an older package layout.
+    // A known security version must match all 128 bits, including the first word.
+    if variant_version == 0 && !Path::new(&full_location).is_dir() {
+        let plain = get_vrchat_cache_full_location_in(cache_path, file_id, file_version, "", 0);
+        if Path::new(&plain).is_dir() {
+            full_location = plain;
+        } else if let Some(found) = unique_legacy_entry(cache_path, file_id, file_version, variant)
+        {
+            full_location = found.to_string_lossy().into_owned();
+        }
     }
 
     let file_location = PathBuf::from(&full_location).join("__data");
@@ -128,9 +148,14 @@ fn check_vrchat_cache_in(
     }
 }
 
-pub fn delete_cache(file_id: &str, file_version: i32, variant: &str, variant_version: i32) {
-    let cache_path = PathBuf::from(vrchat_paths::vrchat_cache_location());
-    delete_cache_in(&cache_path, file_id, file_version, variant, variant_version);
+pub fn delete_cache(
+    file_id: &str,
+    file_version: i32,
+    variant: &str,
+    variant_version: i32,
+) -> std::io::Result<()> {
+    let cache_path = configured_root()?;
+    delete_cache_in(&cache_path, file_id, file_version, variant, variant_version)
 }
 
 fn delete_cache_in(
@@ -139,22 +164,34 @@ fn delete_cache_in(
     file_version: i32,
     variant: &str,
     variant_version: i32,
-) {
-    let path = get_vrchat_cache_full_location_in(cache_path, file_id, file_version, "", 0);
-    if Path::new(&path).exists() {
-        let _ = fs::remove_dir_all(&path);
+) -> std::io::Result<()> {
+    let requested = cache_path
+        .join(asset_id(file_id, variant))
+        .join(asset_version(file_version, variant_version));
+    let plain = cache_path
+        .join(asset_id(file_id, ""))
+        .join(asset_version(file_version, 0));
+    if variant_version != 0 && !requested.try_exists()? {
+        return Err(std::io::ErrorKind::NotFound.into());
     }
-
-    let path = get_vrchat_cache_full_location_in(
-        cache_path,
-        file_id,
-        file_version,
-        variant,
-        variant_version,
-    );
-    if Path::new(&path).exists() {
-        let _ = fs::remove_dir_all(&path);
+    let mut paths = vec![requested];
+    if paths[0] != plain {
+        paths.push(plain);
     }
+    for path in &paths {
+        if path.join("__lock").try_exists()? {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+    }
+    for path in paths {
+        if path.try_exists()? {
+            if path.join("__lock").try_exists()? {
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            fs::remove_dir_all(path)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn delete_all_cache() -> std::io::Result<()> {
@@ -355,63 +392,23 @@ fn cache_size_in(cache_path: &Path) -> i64 {
     dir_size(cache_path)
 }
 
-fn asset_id(id: &str, variant: &str) -> String {
-    use sha2::{Digest, Sha256};
-
-    let mut hasher = Sha256::new();
-    hasher.update(id.as_bytes());
-    hasher.update(variant.as_bytes());
-    let hash = hasher.finalize();
-    let hex = hex::encode_upper(hash);
-    hex[..16].to_string()
-}
-
-fn asset_version(version: i32, variant_version: i32) -> String {
-    let mut bytes = Vec::with_capacity(8);
-    bytes.extend_from_slice(&variant_version.to_le_bytes());
-    bytes.extend_from_slice(&version.to_le_bytes());
-
-    let mut out = String::with_capacity(32);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    format!("{out:0>32}")
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct AssetVersionParts {
-    file_version: i32,
-    variant_version: i32,
-}
-
-fn reverse_hex_to_decimal(hex_string: &str) -> AssetVersionParts {
-    if hex_string.len() != 32 {
-        return AssetVersionParts::default();
-    }
-
-    let variant_hex = &hex_string[..8];
-    let version_hex = &hex_string[24..32];
-
-    let parse_part = |s: &str| -> Option<[u8; 4]> {
-        let mut out = [0u8; 4];
-        for (i, slot) in out.iter_mut().enumerate() {
-            let start = i * 2;
-            *slot = u8::from_str_radix(&s[start..start + 2], 16).ok()?;
-        }
-        Some(out)
-    };
-
-    let Some(version_bytes) = parse_part(version_hex) else {
-        return AssetVersionParts::default();
-    };
-    let Some(variant_bytes) = parse_part(variant_hex) else {
-        return AssetVersionParts::default();
-    };
-
-    AssetVersionParts {
-        file_version: i32::from_le_bytes(version_bytes),
-        variant_version: i32::from_le_bytes(variant_bytes),
-    }
+/// Some older API responses and avatars omit a version token. Only show an
+/// unambiguous local file. Never use this approximate lookup for deletion.
+fn unique_legacy_entry(root: &Path, file: &str, version: i32, variant: &str) -> Option<PathBuf> {
+    let suffix = asset_version(version, 0);
+    let mut candidates = fs::read_dir(root.join(asset_id(file, variant)))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.len() == 32
+                && name.bytes().all(|b| b.is_ascii_hexdigit())
+                && name.ends_with(&suffix[16..])
+        });
+    let first = candidates.next()?;
+    candidates.next().is_none().then(|| first.path())
 }
 
 fn dir_size(path: &Path) -> i64 {

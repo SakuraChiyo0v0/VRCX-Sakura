@@ -1,4 +1,5 @@
 mod backup;
+pub mod cache;
 pub mod collection;
 mod dedup;
 mod events;

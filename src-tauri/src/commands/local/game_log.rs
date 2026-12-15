@@ -123,6 +123,27 @@ pub async fn app__game_log_previous_instances_by_world_id(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__game_log_recent_world_ids(
+    state: State<'_, AppState>,
+    owner: String,
+) -> Result<Vec<String>, AppError> {
+    let host = state.runtime_host();
+    let scope = host
+        .require_active_scope("Cache catalog")
+        .map_err(|e| AppError::Custom(e.to_string()))?;
+    if scope.current_user_id != owner {
+        return Err(AppError::Custom("当前账号已经变化".into()));
+    }
+    let local = host.local_data().clone();
+    let ids = run_blocking("recent world ids", move || local.recent_world_ids()).await?;
+    if !host.auth_scope_snapshot().generation_matches(&scope) {
+        return Err(AppError::Custom("当前账号已经变化".into()));
+    }
+    Ok(ids)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__game_log_sessions_query(
     state: State<'_, AppState>,
     input: GameLogSessionsQueryInput,

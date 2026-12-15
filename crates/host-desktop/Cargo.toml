@@ -26,6 +26,7 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing = { workspace = true }
 trash = "5"
 url = { workspace = true }
+vrcx-0-asset-cache = { path = "../asset-cache" }
 vrcx-0-core = { path = "../core" }
 vrchat-output-log = { path = "../vrchat-output-log" }
 vrcx-0-platform = { path = "../platform" }

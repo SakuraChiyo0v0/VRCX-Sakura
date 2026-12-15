@@ -18,8 +18,8 @@ use vrcx_0_application_core::{
     WorldCache,
 };
 use vrcx_0_application_game::{
-    GameLogSessionDto, GameLogSessionsQueryInput, InstanceHistoryEntryOutput,
-    InstanceHistoryQueryInput,
+    GameLogSessionDto, GameLogSessionQueries, GameLogSessionsQueryInput,
+    InstanceHistoryEntryOutput, InstanceHistoryQueryInput,
 };
 use vrcx_0_application_realtime::RealtimeHostRuntime;
 use vrcx_0_contracts::activity_page::{
@@ -636,6 +636,34 @@ impl LocalDataRuntime {
     ) -> Result<Vec<WorldRecentFriendCountRow>> {
         self.store
             .world_recent_friend_counts(&self.current_owner(), world_ids)
+    }
+
+    /// Recently visited worlds come from location history. A profile can have
+    /// locations but no matching OnPlayerJoined events for its own account.
+    pub fn recent_world_ids(&self) -> Result<Vec<String>> {
+        let rows =
+            self.game_state_store()
+                .session_location_segments(&self.current_owner(), None, 500)?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let id = if row.world_id.is_empty() {
+                    row.location.split(':').next()?
+                } else {
+                    row.world_id.as_str()
+                };
+                if id.starts_with("wrld_")
+                    && id.len() == 41
+                    && id[5..].bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+                    && seen.insert(id.to_owned())
+                {
+                    Some(id.to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect())
     }
 
     pub fn game_log_sessions_query(

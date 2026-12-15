@@ -9,6 +9,7 @@ import {
 import { formatDateFilterOrFallback, timeToText } from '@/lib/dateTime';
 import { openExternalLink } from '@/services/entityMediaService';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { Badge } from '@/ui/shadcn/badge';
 
 import {
@@ -19,6 +20,7 @@ import {
 } from '../EntityDialogScaffold';
 import { ExpandableText } from '../ExpandableText';
 import { formatPreviousInstanceCount } from '../previous-instances-table/previousInstancesRows';
+import { SharedWorldCache } from './SharedWorldCache';
 import type { WorldDialogTabModel } from './WorldDialogTabbedView';
 import { friendVisitSummary, worldAiTagLabels } from './worldDialogUtils';
 import {
@@ -75,6 +77,9 @@ export function WorldInfoSections({
     onSaveMemo: (value: string, expectedMemo: string) => void | Promise<void>;
 }) {
     const { t } = useTranslation();
+    const canCheckShared =
+        useRuntimeStore((s) => Boolean(s.auth.currentUserId)) &&
+        Boolean(world.id);
     const [domainsOpen, setDomainsOpen] = useState(false);
     const friendsById = useFriendRosterStore((state) => state.friendsById);
     const visitorAvatars = (friendVisits?.friends ?? [])
@@ -245,7 +250,10 @@ export function WorldInfoSections({
                 ) : null}
             </EntityInfoSection>
 
-            {platformSizes.length || hasPersistData || cacheSize ? (
+            {platformSizes.length ||
+            hasPersistData ||
+            cacheSize ||
+            canCheckShared ? (
                 <EntityInfoSection
                     title={t('dialog.world.info.sections.technical')}
                 >
@@ -261,6 +269,14 @@ export function WorldInfoSections({
                             label={t('dialog.world.info.persistent_data')}
                             value="✓"
                         />
+                    ) : null}
+                    {canCheckShared ? (
+                        <EntityInfoBlock full label={t('catalog.shared')}>
+                            <SharedWorldCache
+                                key={world.id}
+                                worldId={world.id}
+                            />
+                        </EntityInfoBlock>
                     ) : null}
                     {cacheSize ? (
                         <EntityInfoBlock

@@ -28,6 +28,69 @@ const FILE = 'https://api.vrchat.cloud/api/1/file';
 beforeEach(() => vi.resetAllMocks());
 
 describe('loadWorldSpeedTestTargets', () => {
+    it('checks only the first ordinary result for a more representative variant', async () => {
+        const base = FILE + '/file_abcd/4/';
+        const candidates = ['wrld_1', 'wrld_2'].map((id, i) => ({
+            id,
+            name: id,
+            assetUrl: FILE + '/file_abcd/' + (4 + i) + '/file'
+        }));
+        vi.mocked(commands.appVrchatSearchWorldsGet).mockResolvedValue({
+            status: 200,
+            data: JSON.stringify(candidates)
+        });
+        vi.mocked(commands.appWorldGet).mockResolvedValue({
+            status: 200,
+            data: JSON.stringify({
+                id: 'wrld_1',
+                unityPackages: [
+                    {
+                        platform: 'standalonewindows',
+                        assetUrl: base + 'variant/security?v=10'
+                    },
+                    { platform: 'standalonewindows', assetUrl: base + 'file' }
+                ]
+            })
+        });
+        const result = await loadWorldSpeedTestTargets();
+        expect(commands.appWorldGet).toHaveBeenCalledTimes(1);
+        expect(result.map((x) => x.url)).toEqual([
+            base + 'variant/security?v=10',
+            candidates[1].assetUrl
+        ]);
+    });
+    it('prefers an available variant without additional requests', async () => {
+        const url = FILE + '/file_abcd/4/variant/security?v=10';
+        vi.mocked(commands.appVrchatSearchWorldsGet).mockResolvedValue({
+            status: 200,
+            data: JSON.stringify([
+                { id: 'wrld_1', assetUrl: FILE + '/file_1234/4/file' },
+                { id: 'wrld_2', assetUrl: url }
+            ])
+        });
+        const result = await loadWorldSpeedTestTargets();
+        expect(commands.appWorldGet).not.toHaveBeenCalled();
+        expect(result[0].url).toBe(url);
+    });
+    it.each([401, 429])(
+        'never retries a %i while upgrading an ordinary file',
+        async (status) => {
+            vi.mocked(commands.appVrchatSearchWorldsGet).mockResolvedValue({
+                status: 200,
+                data: JSON.stringify([
+                    { id: 'wrld_1', assetUrl: FILE + '/file_1234/4/file' }
+                ])
+            });
+            vi.mocked(commands.appWorldGet).mockResolvedValue({
+                status,
+                data: ''
+            });
+            await expect(loadWorldSpeedTestTargets()).rejects.toMatchObject({
+                statusCode: status
+            });
+            expect(commands.appWorldGet).toHaveBeenCalledTimes(1);
+        }
+    );
     it('keeps usable targets when another world is unavailable', async () => {
         vi.mocked(commands.appVrchatSearchWorldsGet).mockResolvedValue({
             status: 200,
@@ -106,6 +169,34 @@ describe('loadWorldSpeedTestTargets', () => {
 });
 
 describe('loadAvatarSpeedTestTargets', () => {
+    it('uses the security version from the first public model detail when omitted by the list', async () => {
+        const avatar = {
+            id: 'avtr_1',
+            name: 'Av',
+            releaseStatus: 'public',
+            assetUrl: FILE + '/file_123/4/file'
+        };
+        const updated = {
+            ...avatar,
+            assetUrl: FILE + '/file_123/4/variant/security?v=11'
+        };
+        const list = [
+            avatar,
+            { ...avatar, id: 'avtr_2', assetUrl: FILE + '/file_234/3/file' }
+        ];
+        vi.mocked(commands.appVrchatAvatarListByUserGet).mockResolvedValue({
+            status: 200,
+            data: JSON.stringify(list)
+        });
+        vi.mocked(commands.appFavoriteList).mockResolvedValue([]);
+        vi.mocked(commands.appAvatarGet).mockResolvedValue(updated);
+        const targets = await loadAvatarSpeedTestTargets();
+        expect(commands.appAvatarGet).toHaveBeenCalledTimes(1);
+        expect(targets.map((t) => t.url)).toEqual([
+            updated.assetUrl,
+            list[1].assetUrl
+        ]);
+    });
     it('uses a featured PC avatar when no user model or favorite is available', async () => {
         vi.mocked(commands.appFavoriteList).mockResolvedValue([]);
         vi.mocked(commands.appVrchatAvatarListByUserGet).mockImplementation(

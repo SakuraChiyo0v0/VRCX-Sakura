@@ -125,6 +125,19 @@ describe('worldAssetBundle', () => {
         });
     });
 
+    it('never probes a world using a partial cache version', async () => {
+        mocks.checkVRChatCache.mockClear();
+        for (const url of [
+            assetUrl('file_world', 8),
+            assetUrl('file_world', 8).split('?')[0],
+            assetUrl('file_world', 8).replace('file?v=0', 'variant/security')
+        ]) {
+            const info = await readWorldCacheInfo({ assetUrl: url }, '');
+            expect(info.inCache).toBe(false);
+        }
+        expect(mocks.checkVRChatCache).not.toHaveBeenCalled();
+    });
+
     it('reads visible VRChat cache size, lock state, and cache path', async () => {
         vi.mocked(commands.assetBundleCheckVrchatCache).mockResolvedValue({
             Item1: 2 * 1048576,

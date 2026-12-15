@@ -1,0 +1,16 @@
+**
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!NOTICE
+!LICENSES/MIT.txt
+!crates/*/Cargo.toml
+!crates/*/build.rs
+!crates/*/src/**
+!src-tauri/Cargo.toml
+!src-tauri/tauri.conf.json
+!src-tauri/src/**
+**/.env*
+**/*.sqlite*
+**/*.pem
+**/*.key

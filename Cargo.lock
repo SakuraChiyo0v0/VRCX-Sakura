@@ -9940,6 +9940,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vrcx-0-asset-cache"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "regex",
+ "serde",
+ "sha2",
+ "specta",
+ "tempfile",
+]
+
+[[package]]
 name = "vrcx-0-assistant"
 version = "0.1.0"
 dependencies = [
@@ -9957,6 +9970,16 @@ dependencies = [
  "vrcx-0-contracts",
  "vrcx-0-core",
  "vrcx-0-mcp",
+]
+
+[[package]]
+name = "vrcx-0-cache-indexer"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "tokio",
+ "vrcx-0-asset-cache",
+ "vrcx-0-sync-postgres",
 ]
 
 [[package]]
@@ -10075,6 +10098,7 @@ dependencies = [
  "trash",
  "url",
  "vrchat-output-log",
+ "vrcx-0-asset-cache",
  "vrcx-0-core",
  "vrcx-0-platform",
  "walkdir",
@@ -10414,6 +10438,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "vrcx-0-asset-cache",
  "vrcx-0-sync-protocol",
 ]
 
