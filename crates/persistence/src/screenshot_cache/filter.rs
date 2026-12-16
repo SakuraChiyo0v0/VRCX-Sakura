@@ -55,6 +55,15 @@ impl Clause {
         self.sql.push_str(condition);
         self.params.extend(values);
     }
+
+    fn count_screenshots(&self, conn: &Connection) -> Result<i64> {
+        conn.query_row(
+            &format!("SELECT COUNT(*) FROM screenshot_files f WHERE {}", self.sql),
+            rusqlite::params_from_iter(&self.params),
+            |row| row.get(0),
+        )
+        .map_err(|error| Error::sqlite_with_context("count filtered screenshots", error))
+    }
 }
 
 fn placeholders(count: usize) -> String {
@@ -90,11 +99,10 @@ fn filter_clause(
             "FROM json_each(f.metadata_json, '$.players') p WHERE {PLAYER_ID} IN ({})",
             placeholders(count)
         );
-        let condition = match filter.people_match {
-            ScreenshotPeopleMatch::All => {
-                format!("(SELECT COUNT(DISTINCT {PLAYER_ID}) {members}) = {count}")
-            }
-            ScreenshotPeopleMatch::Any => format!("EXISTS (SELECT 1 {members})"),
+        let condition = if count == 1 || filter.people_match == ScreenshotPeopleMatch::Any {
+            format!("EXISTS (SELECT 1 {members})")
+        } else {
+            format!("(SELECT COUNT(DISTINCT {PLAYER_ID}) {members}) = {count}")
         };
         clause.push(&condition, people.into_iter().map(Value::Text));
     }
@@ -133,6 +141,15 @@ fn trimmed(values: &[String]) -> Vec<String> {
 }
 
 impl MetadataCacheDb {
+    pub fn count_screenshots_for_roots(
+        &self,
+        root_paths: &[String],
+        filter: &ScreenshotFilter,
+    ) -> Result<i64> {
+        let clause = filter_clause(root_paths, filter, true)?;
+        self.with_conn(|conn| clause.count_screenshots(conn))
+    }
+
     pub fn query_screenshots_for_roots(
         &self,
         root_paths: &[String],
@@ -141,16 +158,7 @@ impl MetadataCacheDb {
     ) -> Result<ScreenshotQueryResult> {
         self.with_conn(|conn| {
             let clause = filter_clause(root_paths, filter, true)?;
-            let total = conn
-                .query_row(
-                    &format!(
-                        "SELECT COUNT(*) FROM screenshot_files f WHERE {}",
-                        clause.sql
-                    ),
-                    rusqlite::params_from_iter(&clause.params),
-                    |row| row.get(0),
-                )
-                .map_err(|error| Error::sqlite_with_context("count filtered screenshots", error))?;
+            let total = clause.count_screenshots(conn)?;
             let without_people = if trimmed(&filter.people).is_empty() {
                 0
             } else {

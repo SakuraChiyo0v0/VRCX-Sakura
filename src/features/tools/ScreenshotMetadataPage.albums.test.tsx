@@ -10,7 +10,7 @@ import {
     waitFor
 } from '@testing-library/react';
 import type { ComponentProps } from 'react';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { useRuntimeStore } from '@/state/runtimeStore';
@@ -110,11 +110,13 @@ vi.mock('./components/ScreenshotGalleryView', () => ({
 }));
 vi.mock('./components/ScreenshotMetadataSections', () => ({
     ScreenshotSearchToolbar: ({
+        scope,
         draft,
         onDraftChange,
         onScopeChange
     }: ComponentProps<typeof ScreenshotSearchToolbar>) => (
         <>
+            <span>{scope.personLabel?.name}</span>
             <input
                 value={draft}
                 onChange={(event) => onDraftChange(event.target.value)}
@@ -157,6 +159,48 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it('replaces previous filters with one profile and consumes the link without a duplicate history entry', async () => {
+    const router = createMemoryRouter([
+        { path: '/', element: <div>Source</div> },
+        { path: '/photos', element: <ScreenshotMetadataPage /> }
+    ]);
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <RouterProvider router={router} />
+        </QueryClientProvider>
+    );
+    await act(() => router.navigate('/photos'));
+    fireEvent.click(await screen.findByText('avtr_first'));
+    await screen.findByText('one.png');
+    fireEvent.click(screen.getByText('Select world'));
+    fireEvent.change(screen.getByRole('textbox'), {
+        target: { value: 'old draft' }
+    });
+    mocks.query.mockResolvedValue({ images: [{ path: 'profile.png' }] });
+    const filter = JSON.stringify({ people: ['usr_alex'] });
+    await act(() =>
+        router.navigate('/photos?' + new URLSearchParams({ filter }), {
+            state: { screenshotPersonName: 'Alex' }
+        })
+    );
+    await screen.findByText('profile.png');
+    expect(screen.getByText('Alex')).toBeTruthy();
+    expect(screen.getByDisplayValue('')).toBeTruthy();
+    expect(mocks.query).toHaveBeenLastCalledWith({
+        people: ['usr_alex'],
+        peopleMatch: 'all',
+        worldIds: [],
+        fromMs: null,
+        toMs: null,
+        text: ''
+    });
+    expect(router.state.location.search).toBe('');
+    await act(() => router.navigate(-1));
+    expect(router.state.location.search).toBe('');
+    await act(() => router.navigate(-1));
+    expect(screen.getByText('Source')).toBeTruthy();
+});
 
 it('refreshes the committed album after a burst and drops its text when selecting a world', async () => {
     showGallery();

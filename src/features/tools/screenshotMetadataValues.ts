@@ -17,6 +17,7 @@ import { parseVrchatScreenshotDateFromFileName } from '@/shared/utils/screenshot
 
 export type ScreenshotSearchScope = {
     people: string[];
+    personLabel?: { id: string; name: string };
     worlds: string[];
     peopleMatch: ScreenshotPeopleMatch;
     dateFrom: string;

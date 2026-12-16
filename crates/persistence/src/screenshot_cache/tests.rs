@@ -841,6 +841,46 @@ fn filter_matches_people_together_or_any_newest_first() {
 }
 
 #[test]
+fn player_photo_count_matches_search_across_enabled_roots() -> Result<()> {
+    let (_dir, cache, root) = filter_fixture("player-photo-count");
+    let external = format!("{root}-external");
+    let world = ("wrld_pier", "Night Pier");
+    let renamed = ("usr_alice", "New Name");
+    store_entries(
+        &cache,
+        &external,
+        &[
+            shot(&external, "again.png", 5_000, world, &[renamed, renamed]),
+            shot(
+                &external,
+                "other.png",
+                6_000,
+                world,
+                &[("usr_other", "Alice")],
+            ),
+        ],
+    )?;
+    let filter = ScreenshotFilter {
+        people: vec!["usr_alice".into()],
+        ..ScreenshotFilter::default()
+    };
+    let roots = [root, external];
+    assert_eq!(cache.count_screenshots_for_roots(&roots[..1], &filter)?, 2);
+    let count = cache.count_screenshots_for_roots(&roots, &filter)?;
+    let result = cache.query_screenshots_for_roots(&roots, &filter, None)?;
+    assert_eq!(names(&result), ["again.png", "b.png", "a.png"]);
+    assert_eq!(count, result.total);
+    assert_eq!(count, result.images.len() as i64);
+    assert_eq!(result.without_people, 1);
+    let missing = ScreenshotFilter {
+        people: vec!["usr_missing".into()],
+        ..ScreenshotFilter::default()
+    };
+    assert_eq!(cache.count_screenshots_for_roots(&roots, &missing)?, 0);
+    Ok(())
+}
+
+#[test]
 fn filter_combines_world_time_and_text() {
     let (_dir, cache, root) = filter_fixture("filter-combined");
     let filter = ScreenshotFilter {

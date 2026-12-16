@@ -7,7 +7,7 @@ import {
     useState
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 
 import { FileDropOverlay } from '@/components/file-drop/FileDropOverlay';
 import { useFileDropTarget } from '@/components/file-drop/useFileDropTarget';
@@ -107,6 +107,7 @@ function recordFromUnknown(value: unknown): Record<string, unknown> {
 
 export function ScreenshotMetadataPage() {
     const [searchParams, setSearchParams] = useSearchParams();
+    const { state: routeState } = useLocation();
     const { i18n, t } = useTranslation();
     const confirm = useModalStore((state) => state.confirm);
     const screenshotCacheStatus = useRuntimeStore(
@@ -991,15 +992,23 @@ export function ScreenshotMetadataPage() {
 
     const applyRouteFilter = useEffectEvent((value: string) => {
         const filter = parseScreenshotFilterParam(value);
-        setSearchParams((current) => {
-            const next = new URLSearchParams(current);
-            next.delete('filter');
-            return next;
-        });
+        const next = new URLSearchParams(searchParams);
+        next.delete('filter');
+        setSearchParams(next, { replace: true });
         if (!filter) {
             return;
         }
         const scope = screenshotScopeFromFilter(filter);
+        // A profile can be missing from the top people facets or have a newer name.
+        const name = recordFromUnknown(routeState).screenshotPersonName;
+        if (
+            scope.people.length === 1 &&
+            typeof name === 'string' &&
+            name.trim()
+        ) {
+            scope.personLabel = { id: scope.people[0], name: name.trim() };
+        }
+        resetSearchResults();
         setSearchScope(scope);
         setSearchDraft(scope.text);
         void runSearch(scope);

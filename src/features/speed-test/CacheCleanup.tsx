@@ -31,6 +31,12 @@ import {
 } from '@/ui/shadcn/dialog';
 import { Progress } from '@/ui/shadcn/progress';
 
+import {
+    CacheEntryDetails,
+    cacheTime,
+    cacheWorldName
+} from './CacheEntryDetails';
+
 type Phase =
     | 'select'
     | 'checking'
@@ -38,11 +44,6 @@ type Phase =
     | 'cleaning'
     | 'done'
     | 'unknown';
-
-function version(value: string) {
-    const parsed = versionNumbers(value);
-    return parsed ? 'v' + parsed.file + ' · ' + parsed.variant : value;
-}
 
 function VersionRow({
     item,
@@ -58,6 +59,10 @@ function VersionRow({
     toggle?: (item: CacheCleanupItem, checked: boolean) => void;
 }) {
     const { t } = useTranslation();
+    const name = cacheWorldName(item.current) || t('catalog.unnamedWorld');
+    const stored = versionNumbers(item.entry.version)?.file;
+    const current = versionNumbers(item.current.version)?.file;
+    const modified = cacheTime(item.entry.modified);
     const status = result
         ? 'catalog.cleanupStatus_' + result
         : item.allowMissingCurrent
@@ -66,18 +71,23 @@ function VersionRow({
     const detail = (
         <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex flex-wrap justify-between gap-x-2 gap-y-1">
-                <span className="min-w-0 font-medium break-words">
-                    {item.current.name}
-                </span>
+                <span className="min-w-0 font-medium break-words">{name}</span>
                 <span className="text-xs tabular-nums">
                     {formatBytes(item.entry.bytes)}
                 </span>
             </span>
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                <span className="font-mono">{version(item.entry.version)}</span>
-                <ArrowRightIcon className="size-3" />
-                <span className="font-mono">
-                    {version(item.current.version)}
+                {stored ? <span>v{stored}</span> : null}
+                {current && stored && current !== stored ? (
+                    <>
+                        <ArrowRightIcon className="size-3" />
+                        <span>v{current}</span>
+                    </>
+                ) : (
+                    <span>{t('catalog.olderBundle')}</span>
+                )}
+                <span className="tabular-nums">
+                    {t('catalog.modified')} {modified}
                 </span>
                 <span
                     className={cn(
@@ -96,11 +106,16 @@ function VersionRow({
         </span>
     );
     return (
-        <li className={cn(toggle && selected && 'bg-primary/5')}>
+        <li
+            className={cn(
+                'flex items-center pr-2',
+                toggle && selected && 'bg-primary/5'
+            )}
+        >
             {toggle ? (
                 <label
                     className={cn(
-                        'flex items-center gap-3 p-3',
+                        'flex min-w-0 flex-1 items-center gap-3 p-3',
                         !disabled && 'hover:bg-muted/60 cursor-pointer'
                     )}
                 >
@@ -108,17 +123,19 @@ function VersionRow({
                         checked={selected}
                         onCheckedChange={(v) => toggle(item, v)}
                         disabled={disabled}
-                        aria-label={
-                            item.current.name +
-                            ' ' +
-                            version(item.entry.version)
-                        }
+                        aria-label={[
+                            name,
+                            stored ? `v${stored}` : '',
+                            modified,
+                            formatBytes(item.entry.bytes)
+                        ].join(' ')}
                     />
                     {detail}
                 </label>
             ) : (
-                <div className="p-3">{detail}</div>
+                <div className="min-w-0 flex-1 p-3">{detail}</div>
             )}
+            <CacheEntryDetails entry={item.entry} link={item.current} compact />
         </li>
     );
 }

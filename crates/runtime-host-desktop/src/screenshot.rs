@@ -494,6 +494,12 @@ impl DesktopScreenshotRuntime {
             .query_screenshots_for_roots(&self.directories.paths(), filter, limit)?)
     }
 
+    pub fn count(&self, filter: &ScreenshotFilter) -> Result<i64> {
+        Ok(self
+            .cache
+            .count_screenshots_for_roots(&self.directories.paths(), filter)?)
+    }
+
     pub fn people(&self, filter: &ScreenshotFilter, limit: i64) -> Result<Vec<ScreenshotFacet>> {
         Ok(self
             .cache

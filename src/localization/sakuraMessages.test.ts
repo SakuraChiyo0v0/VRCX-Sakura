@@ -2,6 +2,40 @@ import { expect, it } from 'vitest';
 
 import languageCodes from './languageCodes.json';
 
+it.each(['en', 'zh-CN', 'zh-TW'])(
+    'describes cache details in %s',
+    async (locale) => {
+        const { default: messages } = await import(
+            `../localization/${locale}.json`
+        );
+        const { catalog } = messages;
+        for (const key of [
+            'technicalDetails',
+            'cacheDirectory',
+            'unnamedWorld',
+            'olderBundle',
+            'variantHint',
+            'variantChanged'
+        ]) {
+            expect(catalog[key]).toMatch(/\S/);
+        }
+        expect(catalog.fullVersion).toContain('{file}');
+        expect(catalog.fullVersion).toContain('{variant}');
+        expect(catalog.variantChanged).not.toEqual(catalog.fileChanged);
+    }
+);
+
+it.each(languageCodes)('explains photos together in %s', async (locale) => {
+    const { default: messages } = await import(
+        `../localization/${locale}.json`
+    );
+    const info = messages.dialog.user.info;
+    expect(info.shared_photos).toMatch(/\S/);
+    expect(info.shared_photo_count).toContain('{count}');
+    expect(info.shared_photos_hint).toMatch(/\S/);
+    expect(info.shared_photos_unavailable).toMatch(/\S/);
+});
+
 it.each(languageCodes)(
     'explains all friend number sources in %s',
     async (locale) => {

@@ -46,6 +46,7 @@ function splitKeys(keys: readonly string[]) {
 
 type ScreenshotSearchBoxProps = {
     people: string[];
+    personLabel?: Pick<ScreenshotFacet, 'id' | 'name'>;
     worlds: string[];
     peopleFacets: ScreenshotFacet[];
     worldFacets: ScreenshotFacet[];
@@ -60,6 +61,7 @@ type ScreenshotSearchBoxProps = {
 
 export const ScreenshotSearchBox = memo(function ScreenshotSearchBox({
     people,
+    personLabel,
     worlds,
     peopleFacets,
     worldFacets,
@@ -118,12 +120,18 @@ export const ScreenshotSearchBox = memo(function ScreenshotSearchBox({
     }, [peopleFacets, query, selectedKeys, worldFacets]);
 
     const labelOf = (key: string) => {
-        const facet = facetsByKey.get(key);
-        if (facet?.name) {
-            return facet.name;
-        }
         const id = key.slice(key.indexOf(':') + 1);
-        return friendsById[id]?.displayName || id;
+        const facet = facetsByKey.get(key);
+        if (key.startsWith(WORLD_KEY)) return facet?.name || id;
+        const names = [
+            personLabel?.id === id ? personLabel.name : undefined,
+            facet?.name,
+            friendsById[id]?.displayName
+        ];
+        return (
+            names.find((name) => name && name !== id) ||
+            t('dialog.screenshot_metadata.unknown_player')
+        );
     };
 
     return (

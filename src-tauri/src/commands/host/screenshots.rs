@@ -237,6 +237,17 @@ pub async fn app__query_screenshots(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__count_screenshots(
+    state: State<'_, AppState>,
+    filter: ScreenshotFilter,
+) -> Result<i64, AppError> {
+    require_host_capability(HostCapability::ScreenshotCache)?;
+    let screenshots = state.runtime_host().screenshots().clone();
+    run_blocking("count screenshots", move || screenshots.count(&filter)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__get_screenshot_people(
     state: State<'_, AppState>,
     filter: ScreenshotFilter,

@@ -783,6 +783,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::host::screenshots::app__get_world_screenshots,
             commands::host::screenshots::app__get_screenshots_in_windows,
             commands::host::screenshots::app__query_screenshots,
+            commands::host::screenshots::app__count_screenshots,
             commands::host::screenshots::app__get_screenshot_people,
             commands::host::screenshots::app__get_screenshot_worlds,
             commands::host::screenshots::app__get_screenshot_avatars,

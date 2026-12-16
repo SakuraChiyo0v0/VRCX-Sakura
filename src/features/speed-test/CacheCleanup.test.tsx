@@ -132,6 +132,28 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('old version review', () => {
+    it('distinguishes older packages with the same file version without changing the selection', async () => {
+        const catalog = setup();
+        catalog.data.mappings[1].version = '01000000000000000000000015000000';
+        open(catalog);
+        await screen.findByText('catalog.olderBundle');
+        expect(screen.getAllByText('v19')).toHaveLength(2);
+        expect(screen.getByText('v21')).toBeTruthy();
+        expect(document.body.textContent).not.toContain(oldVersion);
+        const check = screen.getAllByRole('checkbox')[0];
+        expect(check.getAttribute('aria-checked')).toBe('false');
+        fireEvent.click(
+            screen.getAllByRole('button', {
+                name: 'catalog.technicalDetails'
+            })[0]
+        );
+        await screen.findByText(world(1).directory + '/' + oldVersion);
+        expect(check.getAttribute('aria-checked')).toBe('false');
+        expect(
+            commands.appDatasetSyncCleanCacheVersions
+        ).not.toHaveBeenCalled();
+    });
+
     it('excludes unknowns, locked and incomplete packages, newer variants and rollbacks', () => {
         const data = setup().data;
         data.inventory.entries.push(

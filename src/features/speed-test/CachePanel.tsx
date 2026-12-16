@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import {
     ChevronRightIcon,
     DatabaseIcon,
@@ -27,28 +28,29 @@ import { Button } from '@/ui/shadcn/button';
 import { Input } from '@/ui/shadcn/input';
 
 import { CacheCleanup } from './CacheCleanup';
+import {
+    CacheEntryDetails,
+    cacheTime,
+    cacheWorldName
+} from './CacheEntryDetails';
 import { WorldLookup } from './WorldLookup';
 import { useWorldLookup } from './WorldLookupProvider';
 
-function when(seconds: number | null) {
-    return seconds ? new Date(seconds * 1000).toLocaleString() : '—';
-}
-
-function Version({ value }: { value: string }) {
-    const pair = versionNumbers(value);
-    return (
-        <span className="font-mono text-xs break-all">
-            {pair ? 'v' + pair.file + ' · ' + pair.variant : value}
-        </span>
-    );
+function entryName({ entry, link }: ResourceRow, t: TFunction) {
+    return link
+        ? cacheWorldName(link) || t('catalog.unnamedWorld')
+        : t('catalog.kind_' + entry.kind);
 }
 
 function ResourceLine({ row }: { row: ResourceRow }) {
     const { t } = useTranslation();
     const { entry, link, state } = row;
     const [expanded, setExpanded] = useState(false);
+    const name = entryName(row, t);
+    const stored = link && versionNumbers(entry.version)?.file;
+    const checked = link && versionNumbers(link.version)?.file;
     return (
-        <li className="border-b last:border-0">
+        <li className="@container border-b last:border-0">
             <button
                 type="button"
                 aria-expanded={expanded}
@@ -66,24 +68,25 @@ function ResourceLine({ row }: { row: ResourceRow }) {
                 ) : (
                     <FolderIcon className="text-muted-foreground size-4" />
                 )}
-                <span className="flex min-w-36 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-sm font-medium">
-                        {link?.name ?? entry.directory}
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate text-sm font-medium" title={name}>
+                        {name}
                     </span>
-                    <span className="text-muted-foreground truncate text-xs">
-                        {link
-                            ? entry.directory
-                            : t('catalog.kind_' + entry.kind)}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                        {stored ? `v${stored} · ` : null}
+                        {t('catalog.modified')} {cacheTime(entry.modified)}
                     </span>
                 </span>
-                {entry.locked ? (
-                    <span className="text-muted-foreground text-xs">
-                        {t('catalog.lock')}
+                <span className="flex items-center gap-x-3 gap-y-0.5 @max-xs:basis-full @max-xs:flex-wrap @max-xs:justify-end @xs:@max-lg:flex-col @xs:@max-lg:items-end">
+                    {entry.locked ? (
+                        <span className="text-muted-foreground text-xs">
+                            {t('catalog.lock')}
+                        </span>
+                    ) : null}
+                    <ResourceBadge state={state} />
+                    <span className="min-w-20 text-right text-xs tabular-nums">
+                        {formatBytes(entry.bytes)}
                     </span>
-                ) : null}
-                <ResourceBadge state={state} />
-                <span className="ml-auto min-w-20 text-right text-xs tabular-nums">
-                    {formatBytes(entry.bytes)}
                 </span>
             </button>
             {expanded ? (
@@ -97,59 +100,39 @@ function ResourceLine({ row }: { row: ResourceRow }) {
                             )}
                         </p>
                     ) : null}
-                    <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-                        {link ? (
-                            <>
-                                <div>
-                                    {t('catalog.onDisk')}{' '}
-                                    <Version value={entry.version} />
-                                </div>
-                                <div>
-                                    {t('catalog.onServer')}{' '}
-                                    <Version value={link.version} />
-                                </div>
-                            </>
-                        ) : null}
-                        <div>
-                            {t('catalog.modified')}{' '}
-                            <span className="tabular-nums">
-                                {when(entry.modified)}
-                            </span>
-                        </div>
-                        <div>
-                            {t('catalog.touched')}{' '}
-                            <span className="tabular-nums">
-                                {when(entry.touched)}
-                            </span>
-                        </div>
-                    </div>
-                    <code className="text-muted-foreground break-all">
-                        {entry.directory}/{entry.version}
-                    </code>
                     {entry.locked ? (
                         <p className="text-muted-foreground">
                             {t('catalog.lockNote')}
                         </p>
                     ) : null}
-                    {link ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <code className="break-all">{link.worldId}</code>
-                            <span className="text-muted-foreground">
-                                {t('catalog.checked')} {when(link.checkedAt)}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {link ? (
+                            <span className="text-muted-foreground tabular-nums">
+                                {t('catalog.checked')}{' '}
+                                {cacheTime(link.checkedAt)}
+                                {state === 'fileChanged' && checked
+                                    ? ` · v${checked}`
+                                    : null}
                             </span>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="ml-auto"
-                                onClick={() =>
-                                    openWorldDialog({ worldId: link.worldId })
-                                }
-                            >
-                                {t('catalog.details')}
-                            </Button>
+                        ) : null}
+                        <div className="ml-auto flex flex-wrap items-center gap-2">
+                            <CacheEntryDetails entry={entry} link={link} />
+                            {link ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                        openWorldDialog({
+                                            worldId: link.worldId
+                                        })
+                                    }
+                                >
+                                    {t('catalog.details')}
+                                </Button>
+                            ) : null}
                         </div>
-                    ) : null}
+                    </div>
                 </div>
             ) : null}
         </li>
@@ -192,18 +175,20 @@ function Contents({ catalog }: { catalog: ResourceCatalog }) {
     );
     const visible = useMemo(() => {
         const needle = search.trim().toLowerCase();
-        return rows.filter(
-            (row) =>
-                matches(row, filter) &&
-                (!needle ||
-                    [
-                        row.link?.name,
-                        row.link?.worldId,
-                        row.entry.directory,
-                        row.entry.version
-                    ].some((s) => s?.toLowerCase().includes(needle)))
-        );
-    }, [rows, filter, search]);
+        return rows.filter((row) => {
+            if (!matches(row, filter)) return false;
+            if (!needle) return true;
+            const { entry, link } = row;
+            const stored = link && versionNumbers(entry.version)?.file;
+            return [
+                entryName(row, t),
+                link?.worldId,
+                entry.directory,
+                entry.version,
+                stored ? `v${stored}` : undefined
+            ].some((s) => s?.toLowerCase().includes(needle));
+        });
+    }, [rows, filter, search, t]);
     if (!data) return null;
     return (
         <>
@@ -324,7 +309,8 @@ export function CachePanel({ owner }: { owner: string }) {
                             )}
                         </Badge>
                         <span className="text-muted-foreground text-xs">
-                            {t('catalog.scanned')} {when(data.store.scannedAt)}
+                            {t('catalog.scanned')}{' '}
+                            {cacheTime(data.store.scannedAt, true)}
                         </span>
                     </>
                 ) : null}

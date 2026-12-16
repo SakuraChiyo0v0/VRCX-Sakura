@@ -1,4 +1,5 @@
 import {
+    CameraIcon,
     ChevronRightIcon,
     CrownIcon,
     ImageIcon,
@@ -8,6 +9,7 @@ import {
 } from 'lucide-react';
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 import { shallow } from 'zustand/shallow';
 
 import { formatCredits } from '@/components/economy/economyDisplay';
@@ -38,9 +40,11 @@ import { openWorldDialog } from '@/services/dialogService';
 import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
 import type { UserDialogPreviousInstance } from '@/services/userDialogSessionCacheService';
 import type { UserDialogRelationshipEvent } from '@/services/userDialogSessionCacheService';
+import { isUserId } from '@/shared/constants/vrchatIds';
 import { parseLocation } from '@/shared/utils/location';
 import { replaceBioSymbols } from '@/shared/utils/string';
 import { useAssistantChatStore } from '@/state/assistantChatStore';
+import { useDialogStore } from '@/state/dialogStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { HintTooltip } from '@/ui/hint-tooltip';
 import { Button } from '@/ui/shadcn/button';
@@ -64,6 +68,7 @@ import { EntityDialogTabContent } from '../../EntityDialogScaffold';
 import type { ProfileTextField } from '../profileHistoryDiff';
 import { formatStatsDuration } from '../userDialogRows';
 import { EntityList } from '../UserDialogViewParts';
+import { useUserScreenshotCount } from '../useUserScreenshotCount';
 import {
     ProfileHistoryButton,
     UserDialogProfileHistory
@@ -204,6 +209,7 @@ function InfoStat({
     label,
     value,
     children,
+    hint,
     mono = false,
     onClick,
     className
@@ -211,6 +217,7 @@ function InfoStat({
     label?: ReactNode;
     value?: string;
     children?: ReactNode;
+    hint?: string;
     mono?: boolean;
     onClick?: () => void;
     className?: string;
@@ -242,7 +249,7 @@ function InfoStat({
     );
 
     if (onClick) {
-        return (
+        const button = (
             <Button
                 type="button"
                 variant="ghost"
@@ -254,6 +261,14 @@ function InfoStat({
             >
                 {body}
             </Button>
+        );
+        return hint ? (
+            <Tooltip>
+                <TooltipTrigger render={button} />
+                <TooltipContent>{hint}</TooltipContent>
+            </Tooltip>
+        ) : (
+            button
         );
     }
 
@@ -905,6 +920,47 @@ function UserRelationshipStat({
     );
 }
 
+function UserSharedPhotosStat({
+    userId,
+    displayName
+}: {
+    userId: string;
+    displayName?: string;
+}) {
+    const { t } = useTranslation();
+    const navigate = useNavigate();
+    const { filter, count } = useUserScreenshotCount(userId);
+
+    return (
+        <InfoStat
+            label={t('dialog.user.info.shared_photos')}
+            hint={t('dialog.user.info.shared_photos_hint')}
+            onClick={() => {
+                const params = new URLSearchParams({
+                    filter: JSON.stringify(filter)
+                });
+                useDialogStore.getState().closeDialog();
+                navigate(`/tools/screenshot-metadata?${params.toString()}`, {
+                    state: { screenshotPersonName: displayName }
+                });
+            }}
+        >
+            <span className="text-content-secondary flex items-center gap-1.5 text-sm leading-snug">
+                <CameraIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="truncate">
+                    {count.isPending
+                        ? '…'
+                        : count.isError
+                          ? t('dialog.user.info.shared_photos_unavailable')
+                          : t('dialog.user.info.shared_photo_count', {
+                                count: count.data
+                            })}
+                </span>
+            </span>
+        </InfoStat>
+    );
+}
+
 function UserCreditsStat({ userId }: { userId: string }) {
     const { t } = useTranslation();
     const balance = useEconomyBalance(userId, true);
@@ -948,6 +1004,9 @@ export function UserDialogActivitySummaryPanel({
         dateLocale
     );
     const timeSpentText = formatStatsDuration(userTimeSpent);
+    const screenshotsAvailable = useRuntimeStore(
+        (state) => state.hostCapabilities.screenshotCache.available
+    );
 
     return (
         <InfoPanel
@@ -1026,6 +1085,14 @@ export function UserDialogActivitySummaryPanel({
                             label={t('dialog.user.info.time_together')}
                             value={timeSpentText}
                         />
+                        {screenshotsAvailable &&
+                        profile.id &&
+                        isUserId(profile.id) ? (
+                            <UserSharedPhotosStat
+                                userId={profile.id.trim()}
+                                displayName={profile.displayName}
+                            />
+                        ) : null}
                         <UserRelationshipStat
                             friendedAt={friendedAt}
                             history={relationshipHistory}

@@ -2661,6 +2661,8 @@ export const commands = {
         __TAURI_INVOKE<ScreenshotQueryResult>('app__query_screenshots', {
             filter
         }),
+    appCountScreenshots: (filter: ScreenshotFilter) =>
+        __TAURI_INVOKE<number>('app__count_screenshots', { filter }),
     appGetScreenshotPeople: (filter: ScreenshotFilter, limit: number) =>
         __TAURI_INVOKE<ScreenshotFacet[]>('app__get_screenshot_people', {
             filter,

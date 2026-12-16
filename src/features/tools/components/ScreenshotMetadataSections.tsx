@@ -168,6 +168,7 @@ export function ScreenshotSearchToolbar({
 
                 <ScreenshotSearchBox
                     people={scope.people}
+                    personLabel={scope.personLabel}
                     worlds={scope.worlds}
                     peopleFacets={peopleFacets}
                     worldFacets={worldFacets}

@@ -675,7 +675,7 @@ export function SpeedTestPage() {
                     onValueChange={(v) => setTab(String(v))}
                     className="min-h-0 flex-1 gap-4"
                 >
-                    <TabsList>
+                    <TabsList className="max-w-full flex-wrap">
                         {['network', 'records', 'cache'].map((key) => (
                             <TabsTab key={key} value={key}>
                                 {t('catalog.' + key)}
