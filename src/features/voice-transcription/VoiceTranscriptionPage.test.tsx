@@ -38,10 +38,13 @@ const idle: VoiceSnapshot = {
     phase: 'idle',
     settings: {
         deviceId: null,
+        inputThresholdEnabled: false,
+        inputThresholdDb: -40,
         sourceLanguage: 'chinese',
         targetLanguage: 'en',
         translationProvider: 'google'
     },
+    inputLevelDb: null,
     baiduConfigured: false,
     issue: null,
     preview: null,
@@ -58,6 +61,16 @@ function renderPage() {
                 <VoiceTranscriptionPage />
             </QueryClientProvider>
         </MemoryRouter>
+    );
+}
+
+function waitForSettingsSave() {
+    return waitFor(() =>
+        expect(
+            screen
+                .getByRole('checkbox', { name: 'voice_tool.input_threshold' })
+                .hasAttribute('data-disabled')
+        ).toBe(false)
     );
 }
 
@@ -465,6 +478,127 @@ describe('VoiceTranscriptionPage', () => {
         });
         await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
         expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+    });
+
+    it('saves the threshold without starting the microphone and restores it in both listening tabs', async () => {
+        const user = userEvent.setup();
+        let snapshot = idle;
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
+        bridge.appVoiceChatboxSave.mockImplementation(async (settings) => {
+            snapshot = { ...snapshot, settings };
+        });
+        const view = renderPage();
+        const name = 'voice_tool.input_threshold';
+        const checkbox = await screen.findByRole('checkbox', { name });
+        const slider = screen.getByRole('slider', { name }) as HTMLInputElement;
+        expect(slider.disabled).toBe(true);
+        expect(slider.value).toBe('-40');
+        expect(screen.queryByRole('meter')).toBeNull();
+        await user.click(checkbox);
+        await waitForSettingsSave();
+        expect(slider.disabled).toBe(false);
+        expect(bridge.appVoiceChatboxSave).toHaveBeenCalledWith(
+            { ...idle.settings, inputThresholdEnabled: true },
+            null
+        );
+        slider.focus();
+        await user.keyboard('{ArrowRight}');
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith(
+                {
+                    ...idle.settings,
+                    inputThresholdEnabled: true,
+                    inputThresholdDb: -39
+                },
+                null
+            )
+        );
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        view.unmount();
+
+        renderPage();
+        await screen.findByText('-39 dBFS');
+        await user.click(
+            screen.getByRole('tab', { name: 'voice_tool.transcribe' })
+        );
+        expect(screen.getByText('-39 dBFS')).toBeTruthy();
+        await user.click(screen.getByRole('checkbox', { name }));
+        await waitFor(() =>
+            expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith(
+                { ...idle.settings, inputThresholdDb: -39 },
+                null
+            )
+        );
+        await waitForSettingsSave();
+        await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
+        expect(screen.queryByRole('slider', { name })).toBeNull();
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+    });
+
+    it('shows live input levels, restores the saved threshold on failure and clears the meter on pause', async () => {
+        const user = userEvent.setup();
+        const active: VoiceSnapshot = {
+            ...idle,
+            listening: true,
+            mode: 'translation',
+            phase: 'listening',
+            inputLevelDb: -58,
+            settings: { ...idle.settings, inputThresholdEnabled: true }
+        };
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue(active);
+        bridge.appVoiceChatboxSave.mockRejectedValueOnce(new Error('storage'));
+        bridge.appVoiceChatboxStop.mockImplementationOnce(async () => {
+            bridge.appVoiceChatboxSnapshot.mockResolvedValue(idle);
+        });
+        renderPage();
+        const meter = await screen.findByRole('meter', {
+            name: 'voice_tool.input_level'
+        });
+        expect(meter.getAttribute('aria-valuetext')).toBe('-58 dBFS');
+        const slider = screen.getByRole('slider') as HTMLInputElement;
+        slider.focus();
+        await user.keyboard('{ArrowLeft}');
+        await screen.findByText('view.tools.chatbox.voice.issue.storage');
+        expect(slider.value).toBe('-40');
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...active,
+            inputLevelDb: -27
+        });
+        await screen.findByText('-27 dBFS');
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.stop_listening' })
+        );
+        await waitFor(() => expect(screen.queryByRole('meter')).toBeNull());
+    });
+
+    it('keeps keyboard focus on the slider without submitting overlapping saves', async () => {
+        const user = userEvent.setup();
+        const pending = Promise.withResolvers<void>();
+        let snapshot = {
+            ...idle,
+            settings: { ...idle.settings, inputThresholdEnabled: true }
+        };
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
+        bridge.appVoiceChatboxSave.mockImplementation(async (settings) => {
+            await pending.promise;
+            snapshot = { ...snapshot, settings };
+        });
+        renderPage();
+        const slider = (await screen.findByRole('slider')) as HTMLInputElement;
+        slider.focus();
+        await user.keyboard('{ArrowRight}');
+        await screen.findByText('-39 dBFS');
+        expect(slider.disabled).toBe(false);
+        expect(document.activeElement).toBe(slider);
+        await user.keyboard('{ArrowRight}');
+        expect(bridge.appVoiceChatboxSave).toHaveBeenCalledTimes(1);
+        pending.resolve();
+        await waitForSettingsSave();
+        await user.keyboard('{ArrowRight}');
+        await screen.findByText('-38 dBFS');
+        expect(bridge.appVoiceChatboxSave).toHaveBeenCalledTimes(2);
     });
 
     it('switches to Baidu after saving credentials and keeps the listener running', async () => {

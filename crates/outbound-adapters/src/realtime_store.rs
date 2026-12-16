@@ -91,7 +91,7 @@ impl RealtimeStore for PersistenceRealtimeStore {
         entries: Vec<FriendLogCurrentEntryInput>,
         options: FriendLogReplaceOptionsInput,
     ) -> crate::Result<FriendLogMutationResult> {
-        Ok(vrcx_0_persistence::friends::friend_log_replace_current(
+        Ok(vrcx_0_persistence::friends::friend_log_initialize(
             &self.db,
             user_id.to_string(),
             entries,

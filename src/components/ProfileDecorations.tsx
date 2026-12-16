@@ -93,6 +93,7 @@ function DecorationImage({
                 alt=""
                 loading="lazy"
                 decoding="async"
+                loadingPlaceholder="transparent"
                 fallback={null}
                 className={cn('size-full', imageClassName)}
             />
@@ -108,6 +109,7 @@ function DecorationImage({
                         src={animatedUrl}
                         alt=""
                         decoding="async"
+                        loadingPlaceholder="transparent"
                         fallback={null}
                         className={cn('size-full', imageClassName)}
                         onError={() => setFailedAnimatedUrl(animatedUrl)}

@@ -424,6 +424,9 @@ impl RealtimeFriendsRuntime {
             .entries
             .iter_mut()
             .filter_map(|(user_id, entry)| {
+                // A sync page can contain only part of the current roster.
+                // Do not clear a live number just because its row is absent.
+                numbers.get(user_id)?;
                 apply_friend_number(user_id, &mut entry.record, numbers).then(|| {
                     FriendProjectionPatch {
                         user_id: user_id.clone(),

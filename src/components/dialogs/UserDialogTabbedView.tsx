@@ -5,6 +5,7 @@ import {
     useEffect,
     useEffectEvent,
     useMemo,
+    useRef,
     useState,
     type ComponentType
 } from 'react';
@@ -35,6 +36,7 @@ import {
 import { UserDialogHeaderSection } from './user-dialog/components/UserDialogHeaderSection';
 import { UserDialogProfileEditPanel } from './user-dialog/components/UserDialogProfileEditPanel';
 import { UserDialogTabsSection } from './user-dialog/components/UserDialogTabsSection';
+import type { ProfileTextField } from './user-dialog/profileHistoryDiff';
 import type {
     resolveFriendRequestState,
     resolvePlatformMeta
@@ -631,6 +633,34 @@ export function UserDialogTabbedView({
         changeTab('info');
     }
 
+    const historyKey =
+        currentUserId && profile.id && (isCurrentUser || isFriend)
+            ? `${currentUserId}:${profile.id}`
+            : '';
+    const [history, setHistory] = useState<{
+        key: string;
+        field: ProfileTextField;
+    } | null>(null);
+    const signatureTrigger = useRef<HTMLButtonElement>(null);
+    if (history && history.key !== historyKey) {
+        setHistory(null);
+    }
+    const historyField = history?.key === historyKey ? history.field : null;
+
+    function openSignatureHistory(trigger: HTMLButtonElement) {
+        signatureTrigger.current = trigger;
+        changeTab('info');
+        setHistory({ key: historyKey, field: 'statusDescription' });
+    }
+
+    function closeProfileHistory() {
+        if (historyField === 'statusDescription') {
+            signatureTrigger.current?.focus({ preventScroll: true });
+            signatureTrigger.current = null;
+        }
+        setHistory(null);
+    }
+
     const headerModel = {
         actionStatus,
         appearanceVisibility,
@@ -723,6 +753,8 @@ export function UserDialogTabbedView({
         onShowVrchatAccount,
         onShowAvatarAuthor: showAvatarAuthor,
         onShowInstanceHistory: openInstanceHistory,
+        onOpenSignatureHistory:
+            historyKey && !activeSelfPanel ? openSignatureHistory : undefined,
         onToggleBadgeShowcased,
         onToggleBadgeVisibility,
         onToggleSelfAgeVerification,
@@ -744,6 +776,10 @@ export function UserDialogTabbedView({
         onBackToInfo: backToInfo,
         onOpenFeed: openFeed,
         onOpenInstanceHistory: openInstanceHistory,
+        onOpenBioHistory: historyKey
+            ? () => setHistory({ key: historyKey, field: 'bio' })
+            : undefined,
+        onCloseProfileHistory: closeProfileHistory,
         onPreviousInstancesChange,
         onRefreshLocation,
         openGroupDialog,
@@ -754,6 +790,7 @@ export function UserDialogTabbedView({
     const tabsModel = {
         root: {
             activeTab,
+            historyField,
             tabCounts,
             tabs
         },

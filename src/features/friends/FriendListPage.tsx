@@ -25,6 +25,7 @@ export function FriendListPage({
     return (
         <PageScaffold embedded={embedded}>
             <FriendListToolbar
+                key={rows.currentUserId}
                 bulkModel={{
                     bulkUnfriendMode: selection.bulkUnfriendMode,
                     isBulkDeleting: selection.isBulkDeleting,

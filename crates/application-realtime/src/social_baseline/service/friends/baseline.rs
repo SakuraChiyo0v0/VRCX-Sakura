@@ -67,12 +67,6 @@ pub(crate) fn friend_log_relationship_candidates(
     user_id: &str,
     friends_by_id: &HashMap<String, FriendBaselineEntry>,
 ) -> Vec<String> {
-    if !config
-        .get_bool(&format!("friendLogInit_{user_id}"), false)
-        .unwrap_or(false)
-    {
-        return Vec::new();
-    }
     let existing = match store.friend_log_current_list(user_id) {
         Ok(rows) => rows,
         Err(error) => {
@@ -80,6 +74,9 @@ pub(crate) fn friend_log_relationship_candidates(
             return Vec::new();
         }
     };
+    if !has_friend_log(config, user_id, &existing) {
+        return Vec::new();
+    }
     let existing_ids: HashSet<&str> = existing.iter().map(|row| row.user_id.as_str()).collect();
     let additions = friends_by_id
         .iter()
@@ -96,18 +93,26 @@ pub(crate) fn friend_log_relationship_candidates(
     additions.chain(removals).collect()
 }
 
+// The init flag is device-local, but a synchronized or imported friend table
+// can already contain years of assigned numbers before the first sign-in.
+fn has_friend_log(
+    config: &dyn ConfigStore,
+    user_id: &str,
+    rows: &[vrcx_0_contracts::friend_log::FriendLogCurrentOutput],
+) -> bool {
+    rows.iter().any(|row| row.friend_number > 0)
+        || config
+            .get_bool(&format!("friendLogInit_{user_id}"), false)
+            .unwrap_or(false)
+}
+
 pub(crate) fn persisted_friend_numbers(
     store: &dyn crate::RealtimeStore,
     config: &dyn ConfigStore,
     user_id: &str,
 ) -> Option<HashMap<String, i64>> {
-    if !config
-        .get_bool(&format!("friendLogInit_{user_id}"), false)
-        .unwrap_or(false)
-    {
-        return None;
-    }
     match store.friend_log_current_list(user_id) {
+        Ok(rows) if !has_friend_log(config, user_id, &rows) => None,
         Ok(rows) => Some(
             rows.into_iter()
                 .map(|row| (row.user_id, row.friend_number))
@@ -410,13 +415,6 @@ pub(crate) fn reconcile_friend_roster_records(
     feed_persistence_disabled: bool,
     verdicts: &FriendStatusVerdicts,
 ) -> FriendRosterReconcileOutcome {
-    let initialized = config
-        .get_bool(&format!("friendLogInit_{user_id}"), false)
-        .unwrap_or(false);
-    if !initialized {
-        return init_friend_roster_records(store, config, user_id, friends_by_id, roster_order);
-    }
-
     let existing = match store.friend_log_current_list(user_id) {
         Ok(rows) => rows,
         Err(error) => {
@@ -425,6 +423,22 @@ pub(crate) fn reconcile_friend_roster_records(
         }
     };
 
+    let init_key = format!("friendLogInit_{user_id}");
+    match config.get_bool(&init_key, false) {
+        Ok(false) if !existing.iter().any(|row| row.friend_number > 0) => {
+            return init_friend_roster_records(store, config, user_id, friends_by_id, roster_order);
+        }
+        Ok(false) => {
+            if let Err(error) = config.set_bool(&init_key, true) {
+                tracing::warn!("friend-log init flag recovery failed: {error}");
+            }
+        }
+        Ok(true) => {}
+        Err(error) => {
+            tracing::warn!("friend-log init flag read failed: {error}");
+            return FriendRosterReconcileOutcome::default();
+        }
+    }
     let existing_by_id = existing
         .iter()
         .map(|row| (row.user_id.as_str(), row))
@@ -459,7 +473,10 @@ pub(crate) fn reconcile_friend_roster_records(
             trust_level_differs(&row.trust_level, &trust_level)
                 || (row.trust_level.trim().is_empty() && !trust_level.trim().is_empty())
         });
-        if existing_row.is_some() && !name_changed && !trust_needs_update {
+        if existing_row.is_some_and(|row| row.friend_number > 0)
+            && !name_changed
+            && !trust_needs_update
+        {
             continue;
         }
         let display_name = if meaningful_name {
@@ -520,6 +537,22 @@ pub(crate) fn reconcile_friend_roster_records(
 
     if batch.friend_log_upserts.is_empty() && batch.friend_log_deletes.is_empty() {
         return FriendRosterReconcileOutcome::default();
+    }
+
+    // next_friend_number is assigned in batch order, not by the hash table.
+    if batch.friend_log_upserts.len() > 1 {
+        let positions: HashMap<_, _> = roster_order
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        batch.friend_log_upserts.sort_unstable_by(|a, b| {
+            let position = |id: &str| positions.get(id).copied().unwrap_or(usize::MAX);
+            position(&a.target_user_id)
+                .cmp(&position(&b.target_user_id))
+                .then_with(|| a.target_user_id.cmp(&b.target_user_id))
+        });
     }
 
     if feed_persistence_disabled {

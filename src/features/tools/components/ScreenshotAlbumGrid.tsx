@@ -1,6 +1,7 @@
 import { ImageIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { FadeInImage } from '@/components/media/FadeInImage';
 import { useScreenshotThumbnailUrl } from '@/components/media/useScreenshotThumbnailUrl';
 import { TileShell } from '@/components/tile/TileShell';
 import type { ScreenshotFacet } from '@/platform/tauri/bindings';
@@ -39,8 +40,9 @@ function ScreenshotAlbumCard({
         >
             <div className="bg-muted relative flex aspect-video items-center justify-center overflow-hidden">
                 {thumbnailUrl ? (
-                    <img
+                    <FadeInImage
                         src={thumbnailUrl}
+                        fade={false}
                         onError={onThumbnailError}
                         alt=""
                         loading="lazy"
@@ -48,7 +50,7 @@ function ScreenshotAlbumCard({
                         className="size-full object-cover"
                     />
                 ) : loadState === 'loading' ? (
-                    <Skeleton className="size-full rounded-none" />
+                    <Skeleton className="size-full rounded-none motion-reduce:animate-none" />
                 ) : (
                     <ImageIcon className="text-muted-foreground" />
                 )}

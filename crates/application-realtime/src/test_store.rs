@@ -636,7 +636,10 @@ fn apply_friend_upsert(
             target_user_id: &entry.target_user_id,
             display_name: &entry.display_name,
             trust_level: &entry.trust_level,
-            friend_number: entry.friend_number,
+            friend_number: index
+                .map(|i| rows[i].friend_number)
+                .filter(|n| *n > 0)
+                .unwrap_or(entry.friend_number),
             force_history: entry.force_history,
         },
         index.map(|index| FriendLogCurrent {

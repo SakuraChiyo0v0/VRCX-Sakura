@@ -714,6 +714,130 @@ fn baseline_shows_persisted_friend_numbers_instead_of_api_order() -> Result<()> 
 }
 
 #[test]
+fn imported_friend_numbers_survive_missing_init_and_multiple_offline_additions() -> Result<()> {
+    let (_dir, runtime, session) = runtime_with_active_session("imported-friend-numbers")?;
+    seed_numbered_friend_log_with_unfriended_top_number(&runtime)?;
+    let db = runtime.database();
+    db.config.set_bool("friendLogInit_usr_self", false)?;
+    let friends: HashMap<_, _> = [
+        ("usr_z".to_string(), api_ordered_friend("usr_z", 1)),
+        ("usr_old".to_string(), api_ordered_friend("usr_old", 2)),
+        ("usr_a".to_string(), api_ordered_friend("usr_a", 3)),
+    ]
+    .into_iter()
+    .collect();
+    let mut candidates = friend_log_relationship_candidates(db, &db.config, "usr_self", &friends);
+    candidates.sort();
+    assert_eq!(candidates, ["usr_a", "usr_z"]);
+    let snapshot = runtime
+        .runtime()
+        .sync_friend_snapshot_with_watermark(
+            session.clone(),
+            runtime.runtime().capture_friend_baseline_watermark()?,
+            friends.clone(),
+            HashMap::from([("usr_z".to_string(), true), ("usr_a".to_string(), true)]).into(),
+        )?
+        .snapshot
+        .unwrap();
+    assert_eq!(snapshot.friends_by_id["usr_old"].extra["$friendNumber"], 3);
+    assert_eq!(snapshot.friends_by_id["usr_z"].extra["$friendNumber"], 10);
+    assert_eq!(snapshot.friends_by_id["usr_a"].extra["$friendNumber"], 11);
+    assert!(db.config.get_bool("friendLogInit_usr_self", false)?);
+    runtime.sync_friend_baseline(&session, friends)?;
+    assert_eq!(roster_friend_number(&runtime, "usr_z"), Some(10));
+    Ok(())
+}
+
+#[test]
+fn sync_refreshes_only_matching_numbers_and_does_not_replay_friend_activity() -> Result<()> {
+    use crate::RealtimeStore;
+    use vrcx_0_contracts::friend_log::{FriendLogCurrentEntryInput, FriendLogReplaceOptionsInput};
+    let (_dir, runtime, session) = runtime_with_active_session("sync-friend-numbers")?;
+    let friends = [
+        ("usr_old".to_string(), api_ordered_friend("usr_old", 1)),
+        ("usr_keep".to_string(), api_ordered_friend("usr_keep", 2)),
+    ]
+    .into_iter()
+    .collect();
+    runtime.sync_friend_baseline(&session, friends)?;
+    runtime.take_events_for_test();
+    runtime.database().friend_log_replace_current(
+        &session.user_id,
+        vec![FriendLogCurrentEntryInput {
+            user_id: "usr_old".into(),
+            display_name: "Friend".into(),
+            trust_level: Some("Known".into()),
+            friend_number: json!(6),
+        }],
+        FriendLogReplaceOptionsInput::default(),
+    )?;
+    runtime.runtime().refresh_synced_friend_numbers();
+    assert_eq!(roster_friend_number(&runtime, "usr_old"), Some(6));
+    assert_eq!(roster_friend_number(&runtime, "usr_keep"), Some(2));
+    let events = runtime.take_events_for_test();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].name, "realtimeFriendProjection");
+    assert_eq!(
+        events[0].payload["patches"][0]["record"]["$friendNumber"],
+        6
+    );
+    runtime.runtime().refresh_synced_friend_numbers();
+    assert!(runtime.take_events_for_test().is_empty());
+    Ok(())
+}
+
+#[test]
+fn restoring_friend_numbers_updates_projection_and_rejects_older_baselines() -> Result<()> {
+    use vrcx_0_contracts::friend_log::{FriendNumberBasis, FriendNumberPreview, FriendNumberRow};
+    let (_dir, runtime, session) = runtime_with_active_session("restored-friend-numbers")?;
+    let friends: HashMap<_, _> = [("usr_old".to_string(), api_ordered_friend("usr_old", 1))]
+        .into_iter()
+        .collect();
+    runtime.sync_friend_baseline(&session, friends.clone())?;
+    runtime.take_events_for_test();
+    let watermark = runtime.runtime().capture_friend_baseline_watermark()?;
+    runtime.runtime().restore_friend_numbers(|user| {
+        assert_eq!(user, session.user_id);
+        Ok(FriendNumberPreview {
+            token: String::new(),
+            rows: vec![FriendNumberRow {
+                user_id: "usr_old".to_string(),
+                display_name: "Friend".to_string(),
+                previous_number: 1,
+                number: 7,
+                basis: FriendNumberBasis::Original,
+            }],
+        })
+    })?;
+    assert_eq!(roster_friend_number(&runtime, "usr_old"), Some(7));
+    let event = runtime
+        .take_events_for_test()
+        .into_iter()
+        .find(|ev| ev.name == "realtimeFriendProjection")
+        .unwrap();
+    assert_eq!(event.payload["patches"][0]["record"]["$friendNumber"], 7);
+    assert_eq!(event.payload["friendLogChanged"], true);
+    let stale = runtime.runtime().sync_friend_snapshot_with_watermark(
+        session.clone(),
+        watermark,
+        friends,
+        no_verdicts(),
+    )?;
+    assert!(!stale.result.accepted);
+    assert_eq!(roster_friend_number(&runtime, "usr_old"), Some(7));
+    runtime
+        .runtime()
+        .deps
+        .auth_scope
+        .set("usr_different", &session.endpoint);
+    assert!(runtime
+        .runtime()
+        .restore_friend_numbers(|_| panic!("stale account must not write"))
+        .is_err());
+    Ok(())
+}
+
+#[test]
 fn ws_friend_add_shows_the_number_assigned_by_the_friend_log() -> Result<()> {
     let (_dir, runtime, active_session) = runtime_with_active_session("ws-add-friend-number")?;
     seed_numbered_friend_log_with_unfriended_top_number(&runtime)?;

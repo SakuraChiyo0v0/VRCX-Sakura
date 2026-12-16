@@ -3,6 +3,50 @@ import { expect, it } from 'vitest';
 import languageCodes from './languageCodes.json';
 
 it.each(languageCodes)(
+    'explains all friend number sources in %s',
+    async (locale) => {
+        const { default: messages } = await import(
+            `../localization/${locale}.json`
+        );
+        const recover = messages.view.friend_list.recover;
+        expect(recover.summary).toContain('{total}');
+        expect(recover.summary).toContain('{changed}');
+        expect(recover.apply).toContain('{total}');
+        expect(recover.done).toContain('{total}');
+        for (const key of [
+            'title',
+            'description',
+            'backup',
+            'missing',
+            'no_backup',
+            'same',
+            'search',
+            'basis',
+            'original',
+            'added',
+            'estimated',
+            'note',
+            'failed'
+        ]) {
+            expect(recover[key]).toMatch(/\S/);
+        }
+    }
+);
+
+it.each(languageCodes)(
+    'explains input threshold controls in %s',
+    async (locale) => {
+        const { default: messages } = await import(
+            `../localization/${locale}.json`
+        );
+        const voice = messages.voice_tool;
+        expect(voice.input_threshold).toMatch(/\S/);
+        expect(voice.input_level).toMatch(/\S/);
+        expect(voice.input_threshold_hint).toMatch(/\S/);
+    }
+);
+
+it.each(languageCodes)(
     'describes quick friend favorites in %s',
     async (locale) => {
         const { default: messages } = await import(
@@ -58,6 +102,12 @@ it.each(languageCodes)(
             expect(memo[name]).toMatch(/\S/);
         }
         expect(memo.keep_editing).not.toBe(memo.overwrite);
+        const history = messages.dialog.user.profile_history;
+        expect(history.title).toMatch(/\S/);
+        expect(history.signature_title).toMatch(/\S/);
+        expect(history.signature_title).not.toBe(history.title);
+        expect(history.empty_signature).toMatch(/\S/);
+        expect(history.sync_description).toMatch(/\S/);
         expect(
             messages.view.settings.advanced.advanced_ui.usage_data
                 .disabled_sakura

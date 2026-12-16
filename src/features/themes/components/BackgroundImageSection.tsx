@@ -10,8 +10,8 @@ import {
 import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { FadeInImage } from '@/components/media/FadeInImage';
 import { formatDateFilter, formatRelativeTime } from '@/lib/dateTime';
-import { cn } from '@/lib/utils';
 import type {
     BackgroundImageCustomSource,
     BackgroundImageProviderId,
@@ -122,7 +122,7 @@ function DecorationBackgroundOption({
 }) {
     return (
         <span className="flex min-w-0 items-center gap-2">
-            <img
+            <FadeInImage
                 src={texture.imageUrl}
                 alt=""
                 loading="lazy"
@@ -153,13 +153,6 @@ function CurrentBackgroundImageSummary({
     onRefresh: () => void;
 }) {
     const { t } = useTranslation();
-    const [imageFailed, setImageFailed] = useState(false);
-    const [imageReady, setImageReady] = useState(false);
-
-    useEffect(() => {
-        setImageFailed(false);
-        setImageReady(false);
-    }, [decorationImageUrl, snapshot?.imageUrl]);
 
     async function showCurrentImageInFolder() {
         if (!snapshot?.imagePath) {
@@ -230,29 +223,16 @@ function CurrentBackgroundImageSummary({
     return (
         <div className="border-border/70 bg-muted/20 flex min-w-0 flex-col gap-3 rounded-lg border p-2.5 sm:flex-row">
             <div className="bg-muted text-muted-foreground grid size-24 shrink-0 place-items-center overflow-hidden rounded-md border">
-                {imageUrl && !imageFailed ? (
-                    <img
-                        src={imageUrl}
-                        alt={
-                            title ||
-                            t('view.background_image.settings.current_image')
-                        }
-                        className={cn(
-                            'size-full object-cover transition-opacity duration-150 ease-out',
-                            imageReady ? 'opacity-100' : 'opacity-0'
-                        )}
-                        loading="lazy"
-                        ref={(node) => {
-                            if (node?.complete) {
-                                setImageReady(true);
-                            }
-                        }}
-                        onLoad={() => setImageReady(true)}
-                        onError={() => setImageFailed(true)}
-                    />
-                ) : (
-                    <ImageOffIcon className="size-6 opacity-70" />
-                )}
+                <FadeInImage
+                    src={imageUrl}
+                    alt={
+                        title ||
+                        t('view.background_image.settings.current_image')
+                    }
+                    className="size-full object-cover"
+                    loading="lazy"
+                    fallback={<ImageOffIcon className="size-6 opacity-70" />}
+                />
             </div>
             <div className="grid min-w-0 flex-1 content-start gap-1 text-sm">
                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">

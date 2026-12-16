@@ -79,6 +79,7 @@ import {
 } from './UserDialogHeaderBadges';
 import { UserDialogHeaderMedia } from './UserDialogHeaderMedia';
 import { UserDialogProfileDecorationImage } from './UserDialogProfileDecorationImage';
+import { ProfileHistoryButton } from './UserDialogProfileHistory';
 
 const displayNameMaxFontSizePx = 18;
 const displayNameMinFontSizePx = 12;
@@ -253,6 +254,7 @@ export interface UserHeaderCommands {
     onOpenDiscordProfile: (discordId: string) => void | Promise<void>;
     onOpenFallbackAvatar: () => void;
     onOpenImagePreview: (options?: Record<string, unknown>) => void;
+    onOpenSignatureHistory?: (trigger: HTMLButtonElement) => void;
     onOpenUserIcon: () => void;
     onOpenUserUrl: () => void;
     onRefresh: () => void;
@@ -624,6 +626,7 @@ export function UserDialogHeaderSection({
         onOpenDiscordProfile,
         onOpenFallbackAvatar,
         onOpenImagePreview,
+        onOpenSignatureHistory,
         onOpenUserIcon,
         onOpenUserUrl,
         onRefresh,
@@ -640,6 +643,20 @@ export function UserDialogHeaderSection({
         onToggleSelfSharedConnections,
         onUnfriend
     } = commands;
+    const signature =
+        typeof profile.statusDescription === 'string'
+            ? profile.statusDescription
+            : '';
+    const signatureContent = (
+        <>
+            <HeaderRowIcon icon={<PencilIcon />} className="mt-0.5" />
+            <span className="min-w-0 wrap-anywhere">
+                {signature.trim()
+                    ? signature
+                    : t('dialog.user.profile_history.empty_signature')}
+            </span>
+        </>
+    );
     const actionMenuModel = {
         actionStatus,
         avatarOverrideState,
@@ -1034,43 +1051,32 @@ export function UserDialogHeaderSection({
                 </>
             ) : null}
 
-            {profile.statusDescription ? (
+            {signature.trim() || onOpenSignatureHistory ? (
                 <>
                     <Separator />
-                    {isCurrentUser && onEditSelfStatus ? (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            className="text-muted-foreground hover:text-foreground h-auto max-h-24 w-full min-w-0 justify-start overflow-auto p-0 text-left text-sm whitespace-pre-wrap hover:bg-transparent"
-                            title={t('dialog.user.actions.edit_status')}
-                            onClick={onEditSelfStatus}
-                        >
-                            <span className="flex min-w-0 items-start gap-2">
-                                <HeaderRowIcon
-                                    icon={<PencilIcon />}
-                                    className="mt-0.5"
-                                />
-                                <span className="min-w-0">
-                                    {typeof profile.statusDescription ===
-                                    'string'
-                                        ? profile.statusDescription
-                                        : ''}
-                                </span>
-                            </span>
-                        </Button>
-                    ) : (
-                        <div className="text-muted-foreground flex max-h-24 min-w-0 items-start gap-2 overflow-auto text-sm whitespace-pre-wrap">
-                            <HeaderRowIcon
-                                icon={<PencilIcon />}
-                                className="mt-0.5"
+                    <div className="text-muted-foreground flex min-w-0 items-start gap-2 text-sm">
+                        {isCurrentUser && onEditSelfStatus ? (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="hover:text-foreground h-auto max-h-24 min-w-0 flex-1 items-start justify-start gap-2 overflow-auto p-0 text-left text-sm whitespace-pre-wrap hover:bg-transparent"
+                                title={t('dialog.user.actions.edit_status')}
+                                onClick={onEditSelfStatus}
+                            >
+                                {signatureContent}
+                            </Button>
+                        ) : (
+                            <div className="flex max-h-24 min-w-0 flex-1 items-start gap-2 overflow-auto whitespace-pre-wrap">
+                                {signatureContent}
+                            </div>
+                        )}
+                        {onOpenSignatureHistory ? (
+                            <ProfileHistoryButton
+                                field="statusDescription"
+                                onOpen={onOpenSignatureHistory}
                             />
-                            <span className="min-w-0">
-                                {typeof profile.statusDescription === 'string'
-                                    ? profile.statusDescription
-                                    : ''}
-                            </span>
-                        </div>
-                    )}
+                        ) : null}
+                    </div>
                 </>
             ) : null}
 

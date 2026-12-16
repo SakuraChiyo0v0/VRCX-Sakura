@@ -19,6 +19,7 @@ import { FieldLabel } from '@/ui/shadcn/field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 import { VoiceDeviceField } from './VoiceDeviceField';
+import { VoiceInputThreshold } from './VoiceInputThreshold';
 import { VoiceSelect } from './VoiceSelect';
 import { VoiceTranslationField } from './VoiceTranslationField';
 import { VoiceTtsPanel } from './VoiceTtsPanel';
@@ -423,6 +424,20 @@ export function VoiceTranscriptionPage() {
                                             />
                                         )}
                                     </div>
+                                    <VoiceInputThreshold
+                                        settings={
+                                            saveAction.isPending
+                                                ? saveAction.variables
+                                                : snapshot.settings
+                                        }
+                                        level={
+                                            listening && !state.isError
+                                                ? snapshot.inputLevelDb
+                                                : null
+                                        }
+                                        disabled={controlsBusy}
+                                        onChange={updateSettings}
+                                    />
                                     <p
                                         role="status"
                                         className="text-muted-foreground text-sm"

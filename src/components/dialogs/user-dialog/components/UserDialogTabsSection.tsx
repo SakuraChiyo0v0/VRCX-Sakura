@@ -15,6 +15,7 @@ import {
     EntityDialogTabs,
     type EntityDialogTab
 } from '../../EntityDialogScaffold';
+import type { ProfileTextField } from '../profileHistoryDiff';
 import { formatUserDialogTabCount } from '../userDialogViewData';
 import {
     UserDialogActivityTab,
@@ -59,12 +60,13 @@ type UserDialogTabsSectionProps = {
     tabsModel: {
         root: {
             activeTab: string;
+            historyField: ProfileTextField | null;
             tabCounts: Record<string, unknown>;
             tabs: Array<EntityDialogTab & { hidden?: boolean }>;
         };
         info: Omit<UserDialogProfileLinksSectionProps, 'openGroupDialog'> &
             Omit<UserDialogNotesSectionProps, 'onEditMemo'> &
-            Omit<UserDialogBioSectionProps, 'onEditBio'> &
+            Omit<UserDialogBioSectionProps, 'onEditBio' | 'onOpenHistory'> &
             Omit<
                 UserDialogActivitySummarySectionProps,
                 'onOpenFeed' | 'onOpenInstanceHistory' | 'previousInstances'
@@ -140,6 +142,8 @@ type UserDialogTabsSectionProps = {
             onEditSelfProfileDetails: () => void;
             onOpenFeed: () => void;
             onOpenInstanceHistory: () => void;
+            onOpenBioHistory?: () => void;
+            onCloseProfileHistory: () => void;
             onPreviousInstancesChange: HistoryTabProps['onPreviousInstancesChange'];
             onRefreshLocation: UserDialogPresenceSectionProps['actions']['onRefreshLocation'];
             openGroupDialog: UserDialogProfileLinksSectionProps['openGroupDialog'];
@@ -195,7 +199,7 @@ export function UserDialogTabsSection({
         avatars,
         history
     } = model;
-    const { activeTab, tabCounts = {}, tabs = [] } = root;
+    const { activeTab, historyField, tabCounts = {}, tabs = [] } = root;
     const {
         currentAvatarDisplayName,
         hideUserMemos,
@@ -216,7 +220,10 @@ export function UserDialogTabsSection({
     } = info;
     const { remoteData, remoteErrors, remoteStatus, search } = remote;
     const { containerRef: tabScrollContainerRef, onScrollCapture } =
-        useTabScrollMemory(activeTab, String(profile?.id ?? ''));
+        useTabScrollMemory(
+            activeTab === 'info' && historyField ? historyField : activeTab,
+            `${presence.currentUserId ?? ''}:${profile?.id ?? ''}`
+        );
     const visitedTabs = useVisitedTabs(activeTab, String(profile?.id ?? ''));
     const {
         filteredMutualFriends,
@@ -345,6 +352,7 @@ export function UserDialogTabsSection({
     };
     const bioSection: UserDialogBioSectionProps = {
         profile,
+        onOpenHistory: commands.onOpenBioHistory,
         onEditBio: isCurrentUser ? onEditSelfProfileDetails : undefined
     };
     const profileLinksSection: UserDialogProfileLinksSectionProps = {
@@ -387,6 +395,8 @@ export function UserDialogTabsSection({
                         presenceSection={presenceSection}
                         notesSection={notesSection}
                         bioSection={bioSection}
+                        historyField={historyField}
+                        onCloseHistory={commands.onCloseProfileHistory}
                         profileLinksSection={profileLinksSection}
                         activitySummarySection={activitySummarySection}
                     />

@@ -32,6 +32,7 @@ export function UserDialogProfileDecorationImage({
                     src={animatedUrl}
                     alt=""
                     data-profile-decoration-asset="animation"
+                    loadingPlaceholder="transparent"
                     loading="lazy"
                     decoding="async"
                     fallback={null}
@@ -46,6 +47,8 @@ export function UserDialogProfileDecorationImage({
                     src={staticUrl}
                     alt=""
                     data-profile-decoration-asset="fallback"
+                    loadingPlaceholder="transparent"
+                    fallback={null}
                     loading="lazy"
                     decoding="async"
                     className={cn(

@@ -1,8 +1,10 @@
 import {
+    ListRestartIcon,
     UserMinusIcon,
     UserRoundSearchIcon,
     WaypointsIcon
 } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AppTable } from '@/components/data-table/appTable';
@@ -25,6 +27,7 @@ import {
     FriendListFilterDropdown,
     FriendListSearchScopeDropdown
 } from './FriendListViewParts';
+import { FriendNumberDialog } from './FriendNumberDialog';
 
 export function FriendListToolbar({
     bulkModel,
@@ -64,6 +67,7 @@ export function FriendListToolbar({
     };
 }) {
     const { t } = useTranslation();
+    const [showRecovery, setShowRecovery] = useState(false);
     const {
         activeSearchFilterIds,
         favoritesOnly,
@@ -211,6 +215,13 @@ export function FriendListToolbar({
                         <DropdownMenuGroup>
                             <DropdownMenuItem
                                 disabled={!currentUserId}
+                                onClick={() => setShowRecovery(true)}
+                            >
+                                <ListRestartIcon data-icon="inline-start" />
+                                {t('view.friend_list.recover.title')}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                disabled={!currentUserId}
                                 onClick={() => onBulkUnfriendModeChange(true)}
                             >
                                 <UserMinusIcon data-icon="inline-start" />
@@ -218,6 +229,11 @@ export function FriendListToolbar({
                             </DropdownMenuItem>
                         </DropdownMenuGroup>
                     </ToolbarOverflowMenu>
+                    {showRecovery && currentUserId ? (
+                        <FriendNumberDialog
+                            onClose={() => setShowRecovery(false)}
+                        />
+                    ) : null}
                 </ToolbarActions>
             </PageToolbarRow>
 

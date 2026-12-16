@@ -8,11 +8,38 @@ use crate::state::AppState;
 
 use vrcx_0_contracts::friend_log::{
     FriendLogCurrentOutput, FriendLogHistoryEntryInput, FriendLogHistoryOutput,
-    FriendLogHistoryQueryInput,
+    FriendLogHistoryQueryInput, FriendNumberPreview, FriendNumberSource,
 };
 use vrcx_0_contracts::profile_bio::ProfileBioOutput;
 use vrcx_0_contracts::profile_history::{ProfileHistoryPage, ProfileHistoryQuery};
 use vrcx_0_core::OwnerId;
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__friend_numbers_preview(
+    state: State<'_, AppState>,
+    source: FriendNumberSource,
+) -> Result<Option<FriendNumberPreview>, AppError> {
+    let local_data = state.runtime_host().local_data().clone();
+    run_blocking("preview friend numbers", move || {
+        local_data.preview_friend_numbers(source)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__friend_numbers_restore(
+    state: State<'_, AppState>,
+    source: FriendNumberSource,
+    token: String,
+) -> Result<(), AppError> {
+    let local_data = state.runtime_host().local_data().clone();
+    run_blocking("restore friend numbers", move || {
+        local_data.restore_friend_numbers(source, token)
+    })
+    .await
+}
 
 #[tauri::command]
 #[specta::specta]

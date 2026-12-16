@@ -409,6 +409,80 @@ describe('UserDialogHeaderSection appearance visibility', () => {
     });
 });
 
+describe('UserDialogHeaderSection status message history', () => {
+    const label = 'dialog.user.profile_history.signature_title';
+
+    it('opens history beside a friend’s message even after the message is cleared', () => {
+        const model = createHeaderModel();
+        model.isCurrentUser = false;
+        model.isFriend = true;
+        model.profile.statusDescription = 'Join me for tea';
+        const commands = createHeaderCommands();
+        commands.onOpenSignatureHistory = vi.fn();
+        const { rerender } = render(
+            <UserDialogHeaderSection
+                headerModel={model}
+                headerCommands={commands}
+            />
+        );
+        const trigger = screen.getByRole('button', { name: label });
+        expect(
+            screen
+                .getByText('Join me for tea')
+                .parentElement?.parentElement?.contains(trigger)
+        ).toBe(true);
+        fireEvent.click(trigger);
+        expect(commands.onOpenSignatureHistory).toHaveBeenCalledWith(trigger);
+        rerender(
+            <UserDialogHeaderSection
+                headerModel={{
+                    ...model,
+                    profile: { ...model.profile, statusDescription: '' }
+                }}
+                headerCommands={commands}
+            />
+        );
+        expect(
+            screen.getByText('dialog.user.profile_history.empty_signature')
+        ).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: label }));
+        expect(commands.onOpenSignatureHistory).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps editing one’s own status separate from viewing the history', () => {
+        const model = createHeaderModel();
+        model.profile.statusDescription = 'Focusing';
+        const commands = createHeaderCommands();
+        commands.onEditSelfStatus = vi.fn();
+        commands.onOpenSignatureHistory = vi.fn();
+        render(
+            <UserDialogHeaderSection
+                headerModel={model}
+                headerCommands={commands}
+            />
+        );
+        fireEvent.click(screen.getByRole('button', { name: label }));
+        expect(commands.onEditSelfStatus).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Focusing' }));
+        expect(commands.onEditSelfStatus).toHaveBeenCalledOnce();
+        expect(commands.onOpenSignatureHistory).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the message readable without offering an unavailable history', () => {
+        const model = createHeaderModel();
+        model.isCurrentUser = false;
+        model.profile.statusDescription = 'Hello';
+        render(
+            <UserDialogHeaderSection
+                headerModel={model}
+                headerCommands={createHeaderCommands()}
+            />
+        );
+        expect(screen.queryByRole('button', { name: label })).toBeNull();
+        expect(screen.getByText('Hello')).toBeTruthy();
+    });
+});
+
 describe('UserDialogHeaderSection friend number', () => {
     it('shows the stored friend number for a current friend', () => {
         const headerModel = createHeaderModel();

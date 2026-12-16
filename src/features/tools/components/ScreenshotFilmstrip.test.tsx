@@ -24,8 +24,49 @@ const originalScroll = HTMLElement.prototype.scrollIntoView;
 
 afterEach(() => {
     cleanup();
+    mocks.request.mockClear();
     vi.unstubAllGlobals();
     HTMLElement.prototype.scrollIntoView = originalScroll;
+});
+
+function screenshotImages(length: number): ScreenshotLibraryImage[] {
+    return Array.from({ length }, (_, index) => ({
+        path: `${index}.png`,
+        folderPath: '',
+        fileName: `${index}.png`,
+        sizeBytes: 32_000_000,
+        modifiedAt: 1,
+        createdAt: null,
+        width: 7680,
+        height: 4320,
+        worldId: null,
+        worldName: null,
+        capturedAt: null,
+        capturedAtMs: 0,
+        metadata: null,
+        error: null
+    }));
+}
+
+it('stops the loading placeholder when a thumbnail request fails', async () => {
+    const request = Promise.withResolvers<string>();
+    mocks.request.mockReturnValueOnce({
+        promise: request.promise,
+        cancel: vi.fn()
+    });
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const { container } = render(
+        <ScreenshotFilmstrip
+            images={screenshotImages(2)}
+            currentPath="0.png"
+            onSelect={vi.fn()}
+        />
+    );
+    const current = container.querySelector('[data-path="0.png"]')!;
+    expect(current.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    await act(() => request.reject(new Error('thumbnail unavailable')));
+    expect(current.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(current.querySelector('svg.lucide-image')).not.toBeNull();
 });
 
 it('keeps a scrollable filmstrip but only queues the current and nearby items', () => {
@@ -41,25 +82,7 @@ it('keeps a scrollable filmstrip but only queues the current and nearby items', 
             disconnect = disconnect;
         }
     );
-    const images: ScreenshotLibraryImage[] = Array.from(
-        { length: 3000 },
-        (_, index) => ({
-            path: `${index}.png`,
-            folderPath: '',
-            fileName: `${index}.png`,
-            sizeBytes: 32_000_000,
-            modifiedAt: 1,
-            createdAt: null,
-            width: 7680,
-            height: 4320,
-            worldId: null,
-            worldName: null,
-            capturedAt: null,
-            capturedAtMs: 0,
-            metadata: null,
-            error: null
-        })
-    );
+    const images = screenshotImages(3000);
     const onSelect = vi.fn();
     const scrollIntoView = vi.fn();
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
@@ -71,6 +94,9 @@ it('keeps a scrollable filmstrip but only queues the current and nearby items', 
         />
     );
     expect(container.querySelectorAll('[data-path]')).toHaveLength(120);
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(
+        1
+    );
     expect(scrollIntoView).toHaveBeenLastCalledWith(
         expect.objectContaining({ behavior: 'instant' })
     );

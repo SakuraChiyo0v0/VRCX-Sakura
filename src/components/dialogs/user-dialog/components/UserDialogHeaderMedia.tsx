@@ -111,6 +111,11 @@ export function UserDialogHeaderMedia({
                                     key={url}
                                     src={url}
                                     alt={url === bannerUrl ? bannerAlt : ''}
+                                    loadingPlaceholder={
+                                        previousBannerUrl
+                                            ? 'transparent'
+                                            : 'skeleton'
+                                    }
                                     className="absolute inset-0 size-full object-cover"
                                     fallback={
                                         url === bannerUrl ? fallbackImage : null
@@ -148,6 +153,7 @@ export function UserDialogHeaderMedia({
                             }
                             alt=""
                             className="size-full object-cover"
+                            fallback={avatarPlaceholder}
                         />
                     </Button>
                     {hasIconFrame ? (

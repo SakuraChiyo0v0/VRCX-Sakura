@@ -3,6 +3,24 @@ use super::VoiceIssue;
 const OUTPUT_HZ: u32 = 16_000;
 const FRAME_MS: usize = 20;
 
+// RMS in dBFS, measured on the same 16-bit frame the recognizer would receive.
+// Round down so that the meter and the integer threshold agree at the boundary.
+pub(super) fn input_level_db(pcm: &[u8]) -> i8 {
+    let (samples, _) = pcm.as_chunks::<2>();
+    let power = samples
+        .iter()
+        .map(|&bytes| {
+            let sample = i64::from(i16::from_le_bytes(bytes));
+            sample * sample
+        })
+        .sum::<i64>();
+    if power == 0 {
+        return -96;
+    }
+    let fraction = power as f64 / samples.len() as f64 / 32768.0_f64.powi(2);
+    (10.0 * fraction.log10()).floor().max(-96.0) as i8
+}
+
 fn append_pcm(output: &mut Vec<u8>, samples: &[f32], rate: u32, output_len: usize) {
     let ratio = f64::from(rate) / f64::from(OUTPUT_HZ);
     for index in 0..output_len {
@@ -268,12 +286,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn measures_frame_rms_in_dbfs_instead_of_its_loudest_sample() {
+        assert_eq!(input_level_db(&[]), -96);
+        assert_eq!(input_level_db(&[0xff]), -96);
+        assert_eq!(input_level_db(&[0; 640]), -96);
+        assert_eq!(input_level_db(&i16::MIN.to_le_bytes().repeat(320)), 0);
+        let mut pulse = [0; 640];
+        pulse[..2].copy_from_slice(&i16::MIN.to_le_bytes());
+        assert_eq!(input_level_db(&pulse), -26);
+        assert_eq!(input_level_db(&327_i16.to_le_bytes().repeat(320)), -41);
+        assert_eq!(input_level_db(&(-328_i16).to_le_bytes().repeat(320)), -40);
+    }
+
+    #[test]
     fn converts_microphone_frames_to_16_khz_little_endian_pcm() {
         let mut pcm = Vec::new();
         append_pcm(&mut pcm, &[0.5; 960], 48_000, 320);
         assert_eq!(pcm.len(), 640);
-        assert!(pcm
-            .chunks_exact(2)
-            .all(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) == 16384));
+        let (samples, remainder) = pcm.as_chunks::<2>();
+        assert!(remainder.is_empty());
+        assert!(samples
+            .iter()
+            .all(|&bytes| i16::from_le_bytes(bytes) == 16384));
     }
 }

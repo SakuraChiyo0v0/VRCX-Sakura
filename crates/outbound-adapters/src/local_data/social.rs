@@ -2,7 +2,7 @@ use chrono::{Duration, SecondsFormat, Utc};
 use vrcx_0_contracts::feed::{WorldFriendVisitsOutput, WorldRecentFriendCountRow};
 use vrcx_0_contracts::friend_log::{
     FriendLogCurrentOutput, FriendLogHistoryEntryInput, FriendLogHistoryOutput,
-    FriendLogHistoryQueryInput,
+    FriendLogHistoryQueryInput, FriendNumberPreview, FriendNumberSource,
 };
 use vrcx_0_contracts::local_moderation::LocalModerationOutput;
 use vrcx_0_contracts::mutual_graph::MutualGraphSnapshotOutput;
@@ -13,6 +13,27 @@ use super::LocalDataStore;
 use crate::Result;
 
 impl LocalDataStore {
+    pub fn preview_friend_numbers(
+        &self,
+        owner: &str,
+        source: FriendNumberSource,
+    ) -> Result<Option<FriendNumberPreview>> {
+        Ok(vrcx_0_persistence::friends::preview_friend_numbers(
+            &self.db, owner, source,
+        )?)
+    }
+
+    pub fn restore_friend_numbers(
+        &self,
+        owner: &str,
+        source: FriendNumberSource,
+        token: &str,
+    ) -> Result<FriendNumberPreview> {
+        Ok(vrcx_0_persistence::friends::restore_friend_numbers(
+            &self.db, owner, source, token,
+        )?)
+    }
+
     pub fn friend_log_current_list(&self, user_id: String) -> Result<Vec<FriendLogCurrentOutput>> {
         Ok(vrcx_0_persistence::friends::friend_log_current_list(
             self.db.as_ref(),

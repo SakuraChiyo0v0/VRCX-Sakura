@@ -2,6 +2,7 @@ import { CopyIcon, FolderDownIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { FadeInImage } from '@/components/media/FadeInImage';
 import { convertFileSrc } from '@/platform/tauri/assets';
 import { commands, type ScreenshotShareFacts } from '@/platform/tauri/bindings';
 import { toast } from '@/services/toastService';
@@ -173,15 +174,19 @@ function PrintPreview({
     return (
         <div className="relative aspect-[2048/1440] w-full overflow-hidden rounded-sm border bg-white">
             {fact ? (
-                <img
+                <FadeInImage
                     src={convertFileSrc(fact.path, 'vrcx-0-img')}
+                    fade={false}
                     alt=""
                     className="absolute top-[4.79%] left-[3.125%] h-[75%] w-[93.75%] object-contain"
                 />
             ) : null}
             {caption ? (
-                <img
+                <FadeInImage
                     src={caption}
+                    fade={false}
+                    loadingPlaceholder="transparent"
+                    fallback={null}
                     alt=""
                     className="absolute bottom-0 left-0 h-[20.21%] w-full"
                 />

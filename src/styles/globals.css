@@ -610,6 +610,23 @@
 }
 
 @layer components {
+    /* Keep the actual image and its lazy-loading geometry while suppressing
+       the native missing-image glyph, even before a cached URL is available. */
+    .vrcx-0-image-loading {
+        content: linear-gradient(transparent, transparent);
+        background-color: color-mix(
+            in oklab,
+            var(--foreground) 12%,
+            transparent
+        );
+    }
+
+    @supports not (content: linear-gradient(transparent, transparent)) {
+        .vrcx-0-image-loading {
+            visibility: hidden;
+        }
+    }
+
     .entity-json-view {
         min-width: max-content;
         color: var(--foreground);

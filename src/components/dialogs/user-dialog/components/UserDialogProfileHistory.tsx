@@ -1,32 +1,59 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowLeftIcon, HistoryIcon, RotateCwIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { EmptyState, LoadingState } from '@/components/layout/PageScaffold';
-import {
-    readStoredJson,
-    STORAGE_KEYS,
-    writeStoredText
-} from '@/lib/browserStorage';
 import { formatDateTime } from '@/lib/dateTime';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { commands, type ProfileHistoryCursor } from '@/platform/tauri/bindings';
 import { Button } from '@/ui/shadcn/button';
-import { ToggleGroup, ToggleGroupItem } from '@/ui/shadcn/toggle-group';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/shadcn/tooltip';
 
 import {
-    profileHistoryFieldLabels as fieldLabels,
-    profileHistoryFields,
-    profileHistoryScope as scope
+    profileHistoryScope as scope,
+    type ProfileTextField
 } from '../profileHistoryDiff';
 import { UserDialogProfileChangeDiff } from './UserDialogProfileChangeDiff';
 
-function readFields() {
-    const stored = readStoredJson(STORAGE_KEYS.userDialogProfileHistoryFields);
-    return Array.isArray(stored)
-        ? profileHistoryFields.filter((field) => stored.includes(field))
-        : profileHistoryFields;
+const titles = {
+    bio: `${scope}.title`,
+    statusDescription: `${scope}.signature_title`
+};
+
+export function ProfileHistoryButton({
+    field,
+    onOpen
+}: {
+    field: ProfileTextField;
+    onOpen: (trigger: HTMLButtonElement) => void;
+}) {
+    const { t } = useTranslation();
+    const label = t(titles[field]);
+    return (
+        <Tooltip>
+            <TooltipTrigger
+                render={
+                    <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        className={
+                            field === 'statusDescription'
+                                ? '-my-0.5'
+                                : undefined
+                        }
+                        aria-label={label}
+                        data-profile-history-trigger={field}
+                        onClick={(event) => onOpen(event.currentTarget)}
+                    >
+                        <HistoryIcon className="size-3.5" />
+                    </Button>
+                }
+            />
+            <TooltipContent>{label}</TooltipContent>
+        </Tooltip>
+    );
 }
 
 function formatTime(time: string) {
@@ -43,17 +70,18 @@ function formatTime(time: string) {
 export function UserDialogProfileHistory({
     ownerId,
     targetUserId,
+    field,
     onBack
 }: {
     ownerId: string;
     targetUserId: string;
+    field: ProfileTextField;
     onBack: () => void;
 }) {
     const { t } = useTranslation();
     const headingId = useId();
     const backButton = useRef<HTMLButtonElement>(null);
-    const [fields, setFields] = useState(readFields);
-    const hasSelection = fields.length > 0;
+    const fields = [field];
     const query = useInfiniteQuery({
         queryKey: ['profile-history', ownerId, targetUserId, fields],
         initialPageParam: null as ProfileHistoryCursor | null,
@@ -65,29 +93,21 @@ export function UserDialogProfileHistory({
                 cursor: pageParam
             }),
         getNextPageParam: (page) => page.nextCursor,
-        enabled: Boolean(ownerId && targetUserId && hasSelection),
+        enabled: Boolean(ownerId && targetUserId),
         staleTime: 0,
         retry: false,
         refetchOnWindowFocus: false
     });
-    const entries = query.data?.pages.flatMap((page) => page.entries) ?? [];
+    const entries =
+        query.data?.pages.flatMap((page) =>
+            page.entries.filter((entry) => entry.field === field)
+        ) ?? [];
 
     useEffect(() => {
         backButton.current?.focus();
         const panel = backButton.current?.closest('[role="tabpanel"]');
         if (panel) panel.scrollTop = 0;
-    }, []);
-
-    function updateFields(next: string[]) {
-        const selected = profileHistoryFields.filter((field) =>
-            next.includes(field)
-        );
-        setFields(selected);
-        writeStoredText(
-            STORAGE_KEYS.userDialogProfileHistoryFields,
-            JSON.stringify(selected)
-        );
-    }
+    }, [ownerId, targetUserId, field]);
 
     return (
         <section
@@ -107,7 +127,7 @@ export function UserDialogProfileHistory({
                         {t(`${scope}.back`)}
                     </Button>
                     <h2 id={headingId} className="text-lg font-semibold">
-                        {t(`${scope}.title`)}
+                        {t(titles[field])}
                     </h2>
                 </div>
                 <Button
@@ -115,38 +135,14 @@ export function UserDialogProfileHistory({
                     size="sm"
                     variant="ghost"
                     className="shrink-0"
-                    disabled={!hasSelection || query.isFetching}
+                    disabled={query.isFetching}
                     onClick={() => void query.refetch()}
                 >
                     <RotateCwIcon data-icon="inline-start" />
                     {t('common.actions.refresh')}
                 </Button>
             </div>
-            <ToggleGroup
-                aria-label={t(`${scope}.filter_by_field`)}
-                className="w-full min-w-0 flex-wrap gap-2"
-                multiple
-                value={fields}
-                onValueChange={updateFields}
-            >
-                {profileHistoryFields.map((field) => (
-                    <ToggleGroupItem
-                        key={field}
-                        value={field}
-                        className="bg-muted/45 text-muted-foreground data-pressed:border-primary/20 data-pressed:bg-primary/10 data-pressed:text-foreground max-w-full rounded-full px-3 text-sm whitespace-normal"
-                    >
-                        {t(`${scope}.fields.${fieldLabels[field]}`)}
-                    </ToggleGroupItem>
-                ))}
-            </ToggleGroup>
-            {!hasSelection ? (
-                <EmptyState
-                    variant="table"
-                    icon={HistoryIcon}
-                    title={t(`${scope}.select_fields`)}
-                />
-            ) : null}
-            {hasSelection && query.isPending ? (
+            {query.isPending ? (
                 <LoadingState label={t(`${scope}.loading`)} />
             ) : null}
             {query.isError ? (
@@ -167,7 +163,7 @@ export function UserDialogProfileHistory({
                     </Button>
                 </div>
             ) : null}
-            {hasSelection && query.isSuccess && !entries.length ? (
+            {query.isSuccess && !entries.length ? (
                 <EmptyState
                     variant="table"
                     icon={HistoryIcon}
@@ -182,22 +178,18 @@ export function UserDialogProfileHistory({
                         return (
                             <li
                                 key={`${source}/${rowId}`}
-                                className="min-w-0 space-y-3 rounded-xl border p-4 @lg/history:p-5"
+                                className="min-w-0 space-y-2 rounded-xl border p-3 @lg/history:p-4"
                             >
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                                    <h3 className="text-sm font-medium">
-                                        {t(
-                                            `${scope}.fields.${fieldLabels[entry.field]}`
-                                        )}
-                                    </h3>
-                                    <time
-                                        dateTime={observedAt}
-                                        className="text-muted-foreground ml-auto text-right text-xs whitespace-nowrap tabular-nums"
-                                    >
-                                        {formatTime(observedAt)}
-                                    </time>
-                                </div>
-                                <UserDialogProfileChangeDiff change={entry} />
+                                <time
+                                    dateTime={observedAt}
+                                    className="text-muted-foreground block text-xs tabular-nums"
+                                >
+                                    {formatTime(observedAt)}
+                                </time>
+                                <UserDialogProfileChangeDiff
+                                    field={field}
+                                    change={entry}
+                                />
                             </li>
                         );
                     })}
@@ -209,7 +201,7 @@ export function UserDialogProfileHistory({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={query.isFetchingNextPage}
+                    disabled={query.isFetching}
                     onClick={() => void query.fetchNextPage()}
                 >
                     {t(

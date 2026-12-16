@@ -236,9 +236,9 @@ export function ScreenshotThumbnailCard({
                         </div>
                     ) : (
                         <>
-                            <Skeleton className="size-full rounded-none" />
+                            <Skeleton className="size-full rounded-none motion-reduce:animate-none" />
                             <div className="absolute inset-0 flex items-center justify-center">
-                                <Spinner />
+                                <Spinner className="motion-reduce:animate-none" />
                             </div>
                         </>
                     )}

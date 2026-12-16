@@ -40,7 +40,7 @@ use vrcx_0_contracts::feed::{
 };
 use vrcx_0_contracts::friend_log::{
     FriendLogCurrentOutput, FriendLogHistoryEntryInput, FriendLogHistoryOutput,
-    FriendLogHistoryQueryInput,
+    FriendLogHistoryQueryInput, FriendNumberPreview, FriendNumberSource,
 };
 use vrcx_0_contracts::game_log::{
     GameLogEntryDeleteKind, GameLogPreviousInstanceGroupOutput, GameLogPreviousInstanceWorldOutput,
@@ -544,6 +544,29 @@ impl LocalDataRuntime {
 
     pub fn friend_log_current_list(&self, user_id: String) -> Result<Vec<FriendLogCurrentOutput>> {
         self.store.friend_log_current_list(user_id)
+    }
+
+    pub fn preview_friend_numbers(
+        &self,
+        source: FriendNumberSource,
+    ) -> Result<Option<FriendNumberPreview>> {
+        let auth = self.auth_scope.snapshot();
+        if !auth.active {
+            return Ok(None);
+        }
+        let preview = self
+            .store
+            .preview_friend_numbers(&auth.current_user_id, source)?;
+        if !self.auth_scope.snapshot().generation_matches(&auth) {
+            return Ok(None);
+        }
+        Ok(preview)
+    }
+
+    pub fn restore_friend_numbers(&self, source: FriendNumberSource, token: String) -> Result<()> {
+        self.realtime.restore_friend_numbers(|owner| {
+            self.store.restore_friend_numbers(owner, source, &token)
+        })
     }
 
     pub fn friend_log_history_delete(

@@ -44,8 +44,8 @@ pub fn plan_friend_log_upsert<E>(
     }
     let friend_number = match existing {
         _ if entry.friend_number > 0 => entry.friend_number,
-        Some(existing) => existing.friend_number,
-        None => next_friend_number()?,
+        Some(existing) if existing.friend_number > 0 => existing.friend_number,
+        _ => next_friend_number()?,
     };
     let existing_display_name = existing.map_or("", |existing| existing.display_name.trim());
     let entry_display_name = entry.display_name.trim();

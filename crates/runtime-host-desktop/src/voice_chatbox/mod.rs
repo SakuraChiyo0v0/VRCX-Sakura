@@ -50,6 +50,9 @@ impl VoiceLanguage {
 const TARGET_LANGUAGES: &[&str] = &[
     "cs", "de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh-CN", "zh-TW",
 ];
+const INPUT_THRESHOLD_DB: std::ops::RangeInclusive<i8> = -70..=-10;
+// Cover the 250 ms UI poll interval so a short sound is visible between snapshots.
+const INPUT_METER_FRAMES: usize = 13;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -88,6 +91,8 @@ impl VoiceBaiduCredentials {
 #[serde(default, rename_all = "camelCase")]
 pub struct VoiceSettings {
     pub device_id: Option<String>,
+    pub input_threshold_enabled: bool,
+    pub input_threshold_db: i8,
     pub source_language: VoiceLanguage,
     pub target_language: String,
     pub translation_provider: VoiceTranslationProvider,
@@ -97,6 +102,8 @@ impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
             device_id: None,
+            input_threshold_enabled: false,
+            input_threshold_db: -40,
             source_language: VoiceLanguage::system_default(),
             target_language: "en".into(),
             translation_provider: VoiceTranslationProvider::Google,
@@ -200,6 +207,7 @@ pub struct VoiceSnapshot {
     pub mode: Option<VoiceListeningMode>,
     pub phase: VoicePhase,
     pub settings: VoiceSettings,
+    pub input_level_db: Option<i8>,
     pub baidu_configured: bool,
     pub issue: Option<VoiceIssue>,
     pub preview: Option<VoicePreview>,
@@ -235,6 +243,7 @@ pub struct VoiceChatbox {
 #[derive(Default)]
 struct State {
     settings: VoiceSettings,
+    input_levels: [Option<i8>; INPUT_METER_FRAMES],
     baidu_credentials: Option<String>,
     account_generation: Option<u64>,
     closed: bool,
@@ -262,6 +271,7 @@ impl State {
             job.abort();
         }
         self.phase = VoicePhase::Idle;
+        self.input_levels.fill(None);
         self.partial = None;
         self.issue = None;
     }
@@ -310,6 +320,9 @@ impl VoiceChatbox {
         if !TARGET_LANGUAGES.contains(&settings.target_language.as_str()) {
             settings.target_language = "en".into();
         }
+        settings.input_threshold_db = settings
+            .input_threshold_db
+            .clamp(*INPUT_THRESHOLD_DB.start(), *INPUT_THRESHOLD_DB.end());
         Self {
             path,
             load_failed,
@@ -341,6 +354,7 @@ impl VoiceChatbox {
             mode: state.mode,
             phase: state.phase,
             settings: state.settings.clone(),
+            input_level_db: state.input_levels.iter().flatten().copied().max(),
             baidu_configured: state
                 .baidu_credentials
                 .as_deref()
@@ -367,6 +381,7 @@ impl VoiceChatbox {
             .device_id
             .as_ref()
             .is_some_and(|id| id.is_empty() || id.len() > 2048 || id.contains('\0'))
+            || !INPUT_THRESHOLD_DB.contains(&settings.input_threshold_db)
             || settings.source_language == VoiceLanguage::Auto
             || !TARGET_LANGUAGES.contains(&settings.target_language.as_str())
         {
@@ -591,6 +606,9 @@ impl VoiceChatbox {
         {
             return true;
         }
+        if phase == VoicePhase::Reconnecting {
+            state.input_levels.fill(None);
+        }
         state.phase = phase;
         true
     }
@@ -600,6 +618,21 @@ impl VoiceChatbox {
         if state.id == id {
             state.partial = partial;
         }
+    }
+
+    fn filter_input(&self, id: u32, pcm: &mut [u8]) -> bool {
+        let level = audio::input_level_db(pcm);
+        let mut state = self.lock();
+        if state.id != id || !state.listening {
+            return false;
+        }
+        state.input_levels.rotate_right(1);
+        state.input_levels[0] = Some(level);
+        if state.settings.input_threshold_enabled && level < state.settings.input_threshold_db {
+            // Preserve the stream clock and pauses used to detect the end of a phrase.
+            pcm.fill(0);
+        }
+        true
     }
 
     fn begin_preview(&self, id: u32, transcript: String) -> Option<VoicePreview> {

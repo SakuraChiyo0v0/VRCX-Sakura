@@ -1,3 +1,4 @@
+import { ImageIcon } from 'lucide-react';
 import {
     useLayoutEffect,
     useRef,
@@ -17,6 +18,7 @@ type FadeInImageProps = Omit<ComponentProps<'img'>, 'alt'> & {
     alt: string;
     fade?: boolean;
     fallback?: ReactNode;
+    loadingPlaceholder?: 'skeleton' | 'transparent';
     ugcThumbnail?: UgcThumbnailOptions;
 };
 
@@ -25,6 +27,7 @@ function FadeInImage({
     className,
     fade = true,
     fallback,
+    loadingPlaceholder = 'skeleton',
     onLoad,
     onError,
     ugcThumbnail,
@@ -39,45 +42,84 @@ function FadeInImage({
         imgRef
     );
     const imageSrc = thumbnail.src || undefined;
-    const [loaded, setLoaded] = useState(false);
-    const [instant, setInstant] = useState(false);
-    const [failed, setFailed] = useState(false);
+    const [result, setResult] = useState<{
+        src?: string;
+        status: 'cached' | 'loaded' | 'failed';
+    }>();
+    const status = result?.src === imageSrc ? result?.status : undefined;
 
     useLayoutEffect(() => {
         const img = imgRef.current;
-        const cached = Boolean(img && img.complete && img.naturalWidth > 0);
-        setInstant(cached);
-        setLoaded(cached);
-        setFailed(false);
+        setResult(
+            img?.complete && img.naturalWidth > 0
+                ? { src: imageSrc, status: 'cached' }
+                : undefined
+        );
     }, [imageSrc]);
 
-    if ((failed || thumbnail.missing) && fallback !== undefined) {
-        return <>{fallback}</>;
+    if (
+        status === 'failed' ||
+        thumbnail.missing ||
+        (!imageSrc && !thumbnail.managed && !props.srcSet)
+    ) {
+        if (fallback !== undefined) {
+            return <>{fallback}</>;
+        }
+        return (
+            <span
+                role={alt ? 'img' : undefined}
+                aria-label={alt || undefined}
+                style={{
+                    width: props.width,
+                    height: props.height,
+                    ...props.style
+                }}
+                className={cn(
+                    'bg-muted text-muted-foreground grid place-items-center',
+                    className
+                )}
+            >
+                <ImageIcon
+                    aria-hidden="true"
+                    className="size-1/2 max-h-6 max-w-6"
+                />
+            </span>
+        );
     }
 
     return (
         <img
             {...props}
+            key={imageSrc}
             src={imageSrc}
             alt={alt}
             ref={imgRef}
+            aria-busy={!status || undefined}
             className={cn(
-                fade &&
+                !status &&
+                    (loadingPlaceholder === 'transparent'
+                        ? 'opacity-0'
+                        : 'vrcx-0-image-loading'),
+                !status &&
+                    fade &&
+                    loadingPlaceholder === 'skeleton' &&
+                    !thumbnail.deferred &&
+                    'motion-safe:animate-pulse',
+                status && fade && !thumbnail.managed && 'opacity-100',
+                status === 'loaded' &&
+                    fade &&
                     !thumbnail.managed &&
-                    (loaded ? 'opacity-100' : 'opacity-0'),
-                fade &&
-                    !thumbnail.managed &&
-                    !instant &&
-                    'transition-opacity duration-200 ease-out',
+                    'motion-safe:animate-in motion-safe:fade-in-0 duration-200 ease-out',
                 className
             )}
             onLoad={(event) => {
-                setLoaded(true);
+                if (status !== 'cached') {
+                    setResult({ src: imageSrc, status: 'loaded' });
+                }
                 onLoad?.(event);
             }}
             onError={(event) => {
-                setLoaded(true);
-                setFailed(true);
+                setResult({ src: imageSrc, status: 'failed' });
                 onError?.(event);
             }}
         />

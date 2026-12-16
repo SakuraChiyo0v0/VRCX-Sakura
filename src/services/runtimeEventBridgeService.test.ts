@@ -500,8 +500,15 @@ describe('runtimeEventBridgeService', () => {
         setBackendRealtimeOwner();
         const oldRevision = useOfflineRecordStore.getState().backfillRevision;
         const active = ['profile-history', 'usr_owner', 'usr_friend', ['bio']];
+        const signature = [
+            'profile-history',
+            'usr_owner',
+            'usr_friend',
+            ['statusDescription']
+        ];
         const other = ['profile-history', 'usr_other', 'usr_friend', ['bio']];
         queryClient.setQueryData(active, []);
+        queryClient.setQueryData(signature, []);
         queryClient.setQueryData(other, []);
         const notify = vi.spyOn(toast, 'add');
         try {
@@ -510,6 +517,9 @@ describe('runtimeEventBridgeService', () => {
                 oldRevision + 1
             );
             expect(queryClient.getQueryState(active)?.isInvalidated).toBe(true);
+            expect(queryClient.getQueryState(signature)?.isInvalidated).toBe(
+                true
+            );
             expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
             expect(notify).not.toHaveBeenCalled();
         } finally {
@@ -1757,6 +1767,47 @@ describe('runtimeEventBridgeService', () => {
         ).toEqual(['usr_a', 'usr_b']);
 
         cleanup();
+    });
+
+    it('refreshes assigned friend numbers and ordering without a presence change', async () => {
+        const { handlers, cleanup } = await bindCapturedRuntimeEvents();
+        setBackendRealtimeOwner();
+        const publish = (numbers: number[], changed: boolean) => {
+            handlers.get('realtimeFriendProjection')?.({
+                generation: 1,
+                baselineRevision: 1,
+                patches: ['usr_a', 'usr_b'].map((userId, index) => ({
+                    userId,
+                    record: {
+                        id: userId,
+                        displayName: userId,
+                        $friendNumber: numbers[index]
+                    },
+                    presence: { rev: 2, view: { kind: 'offline' } }
+                })),
+                removals: [],
+                friendLogChanged: changed
+            });
+            flushRealtimeRosterUpdates();
+        };
+        try {
+            publish([8, 1], false);
+            expect(useFriendRosterStore.getState().offlineIds).toEqual([
+                'usr_b',
+                'usr_a'
+            ]);
+            publish([1, 3], true);
+            const roster = useFriendRosterStore.getState();
+            expect(roster.friendsById.usr_a).toMatchObject({
+                $friendNumber: 1,
+                friendNumber: 1,
+                $presence: { kind: 'offline' }
+            });
+            expect(roster.friendsById.usr_b.$friendNumber).toBe(3);
+            expect(roster.offlineIds).toEqual(['usr_a', 'usr_b']);
+        } finally {
+            cleanup();
+        }
     });
 
     it('drops realtime projections from a superseded realtime generation', async () => {

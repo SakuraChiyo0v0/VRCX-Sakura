@@ -1213,6 +1213,13 @@ export const commands = {
             'app__friend_log_current_list',
             { userId }
         ),
+    appFriendNumbersPreview: (source: FriendNumberSource) =>
+        __TAURI_INVOKE<FriendNumberPreview | null>(
+            'app__friend_numbers_preview',
+            { source }
+        ),
+    appFriendNumbersRestore: (source: FriendNumberSource, token: string) =>
+        __TAURI_INVOKE<null>('app__friend_numbers_restore', { source, token }),
     appFriendLogHistoryQuery: (query: FriendLogHistoryQueryInput) =>
         __TAURI_INVOKE<FriendLogHistoryOutput[]>(
             'app__friend_log_history_query',
@@ -5610,6 +5617,23 @@ export type FriendLogNameResolutionInput = {
     userIds?: string[];
 };
 
+export type FriendNumberBasis = 'original' | 'added' | 'estimated';
+
+export type FriendNumberPreview = {
+    token: string;
+    rows: FriendNumberRow[];
+};
+
+export type FriendNumberRow = {
+    userId: string;
+    displayName: string;
+    previousNumber: number;
+    number: number;
+    basis: FriendNumberBasis;
+};
+
+export type FriendNumberSource = 'vrcx' | 'vrcx0' | 'backup';
+
 export type FriendProfileBulkLoadStatus =
     | 'idle'
     | 'running'
@@ -8850,6 +8874,8 @@ export type VoicePreview = {
 
 export type VoiceSettings = {
     deviceId?: string | null;
+    inputThresholdEnabled?: boolean;
+    inputThresholdDb?: number;
     sourceLanguage?: VoiceLanguage;
     targetLanguage?: string;
     translationProvider?: VoiceTranslationProvider;
@@ -8861,6 +8887,7 @@ export type VoiceSnapshot = {
     mode: VoiceListeningMode | null;
     phase: VoicePhase;
     settings: VoiceSettings;
+    inputLevelDb: number | null;
     baiduConfigured: boolean;
     issue: VoiceIssue | null;
     preview: VoicePreview | null;

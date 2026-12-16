@@ -428,7 +428,10 @@ async fn stream(
                 _ = &mut deadline, if !ready => return Err(VoiceIssue::Timeout),
                 audio = audio_in.recv() => {
                     ensure_context(runtime, context)?;
-                    let pcm = audio.ok_or(VoiceIssue::DeviceUnavailable)??;
+                    let mut pcm = audio.ok_or(VoiceIssue::DeviceUnavailable)??;
+                    if !runtime.filter_input(id, &mut pcm) {
+                        return Ok(());
+                    }
                     if send(&mut socket, turn.frame(&pcm, false)).await.is_err() {
                         break;
                     }

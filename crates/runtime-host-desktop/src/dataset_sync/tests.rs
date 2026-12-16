@@ -42,6 +42,7 @@ fn new_profile(path: &Path) -> (Arc<DatabaseService>, DatasetSyncRuntime) {
         profile_backup,
         path,
         "2.36.0".into(),
+        || {},
     );
     (db, runtime)
 }
@@ -58,6 +59,57 @@ fn count(db: &Connection, table: &str) -> u32 {
         row.get(0)
     })
     .unwrap()
+}
+
+#[tokio::test]
+async fn synced_numbers_refresh_only_after_successful_local_commit() {
+    use std::sync::atomic::AtomicUsize;
+    let root = tempfile::tempdir().unwrap();
+    let (db, mut runtime) = new_profile(root.path());
+    vrcx_0_persistence::realtime::ensure_realtime_tables(&db, "usrself").unwrap();
+    let sql = open(root.path());
+    sql.execute(
+        "INSERT INTO usrself_friend_log_current VALUES ('usr_a','Alice','User',1)",
+        [],
+    )
+    .unwrap();
+    let after: Vec<_> = dataset::scan(&db)
+        .unwrap()
+        .rows
+        .into_iter()
+        .filter(|r| r.key.table.ends_with("_friend_log_current"))
+        .collect();
+    assert_eq!(after.len(), 1);
+    sql.execute("UPDATE usrself_friend_log_current SET friend_number=2", [])
+        .unwrap();
+    let before: Vec<_> = dataset::scan(&db)
+        .unwrap()
+        .rows
+        .into_iter()
+        .filter(|r| r.key.table.ends_with("_friend_log_current"))
+        .collect();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    runtime.refresh_friend_numbers = Arc::new(move || {
+        // Read through another connection to verify that the commit is visible.
+        assert_eq!(
+            vrcx_0_persistence::friends::friend_log_current_list(&db, "usr_self".into()).unwrap()
+                [0]
+            .friend_number,
+            1
+        );
+        observed.fetch_add(1, Ordering::Relaxed);
+    });
+    assert!(matches!(
+        runtime.apply(before.clone(), after.clone()).await.unwrap(),
+        ApplyReport::Applied { changed: 1 }
+    ));
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert!(matches!(
+        runtime.apply(before, after).await.unwrap(),
+        ApplyReport::PreconditionFailed { .. }
+    ));
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
 
 fn location(db: &Connection, time: &str, world: &str) {

@@ -1,5 +1,8 @@
 use std::collections::HashMap;
 
+mod numbers;
+pub use numbers::{preview_friend_numbers, restore_friend_numbers};
+
 use serde_json::Value;
 pub use vrcx_0_contracts::friend_log::{
     FriendLogCurrentEntryInput, FriendLogCurrentOutput, FriendLogDeleteOptionsInput,
@@ -173,10 +176,36 @@ pub fn friend_log_replace_current(
     entries: Vec<FriendLogCurrentEntryInput>,
     options: FriendLogReplaceOptionsInput,
 ) -> Result<FriendLogMutationResult, Error> {
+    replace_current(db, user_id, entries, options, false)
+}
+
+pub fn friend_log_initialize(
+    db: &DatabaseService,
+    user_id: String,
+    entries: Vec<FriendLogCurrentEntryInput>,
+    options: FriendLogReplaceOptionsInput,
+) -> Result<FriendLogMutationResult, Error> {
+    replace_current(db, user_id, entries, options, true)
+}
+
+fn replace_current(
+    db: &DatabaseService,
+    user_id: String,
+    entries: Vec<FriendLogCurrentEntryInput>,
+    options: FriendLogReplaceOptionsInput,
+    initial_only: bool,
+) -> Result<FriendLogMutationResult, Error> {
     let owner_user_id = normalize_text(&user_id);
     let user_prefix = normalize_user_table_prefix(&owner_user_id)?;
     ensure_realtime_tables(db, &user_prefix)?;
     let history_count = db.write_transaction(|tx| {
+        // A sync pull may have populated the table after the roster was fetched.
+        if initial_only && !tx.execute(
+            &format!("SELECT 1 FROM {user_prefix}_friend_log_current WHERE friend_number>0 LIMIT 1"),
+            &Default::default(),
+        )?.is_empty() {
+            return Err(Error::InvalidData("Friend log was initialized concurrently.".into()));
+        }
         let mut written_history_count = 0;
         let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
         for entry in options.history_entries.iter().filter(|_| !managed) {
@@ -327,6 +356,7 @@ pub fn friend_log_upsert_current(
                 friend_number: value_as_i64(&entry.friend_number),
                 force_history: options.force_history,
             },
+            true,
         )?
         else {
             return Ok::<(bool, i64), crate::Error>((false, 0));
@@ -470,10 +500,11 @@ pub(crate) struct WrittenFriendLogCurrent {
     pub(crate) affected: u64,
 }
 
-pub(crate) fn write_friend_log_current(
+fn write_friend_log_current(
     tx: &mut DatabaseWriteTransaction<'_>,
     user_prefix: &str,
-    entry: FriendLogUpsertInput<'_>,
+    mut entry: FriendLogUpsertInput<'_>,
+    allow_renumber: bool,
 ) -> Result<Option<WrittenFriendLogCurrent>, Error> {
     let target_user_id = normalize_text(entry.target_user_id);
     if target_user_id.is_empty() {
@@ -488,6 +519,11 @@ pub(crate) fn write_friend_log_current(
     let existing = existing_rows
         .first()
         .map(|row| existing_friend_log_row(row));
+    // Realtime profile/presence events may still carry a pre-sync number.
+    // Only an explicit edit may replace an already assigned number.
+    if !allow_renumber && existing.as_ref().is_some_and(|row| row.friend_number > 0) {
+        entry.friend_number = 0;
+    }
     let Some(plan) = plan_friend_log_upsert(
         entry,
         existing.as_ref().map(|existing| FriendLogCurrent {
@@ -547,6 +583,7 @@ pub(crate) fn upsert_friend_log_current(
             friend_number: entry.friend_number,
             force_history: entry.force_history,
         },
+        false,
     )?
     else {
         return Ok(0);
@@ -662,11 +699,10 @@ fn next_friend_number(
         .and_then(|row| row.get(1))
         .and_then(value_to_i64)
         .unwrap_or(0);
-    Ok(if max_number > 0 {
-        max_number + 1
-    } else {
-        count + 1
-    })
+    let previous = if max_number > 0 { max_number } else { count };
+    previous
+        .checked_add(1)
+        .ok_or_else(|| Error::InvalidData("Friend number overflow".into()))
 }
 
 fn existing_friend_log_row(row: &[Value]) -> FriendLogCurrentOutput {

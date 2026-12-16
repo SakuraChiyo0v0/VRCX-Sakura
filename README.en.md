@@ -80,11 +80,19 @@ Starting with `2.37.0-sakura.13`, you can add a friend to favorites in two ways.
 
 A friend can belong to multiple local groups and one VRChat favorite group. Before moving a friend between VRChat groups, Sakura shows both group names and asks for confirmation. Full groups and groups that already contain the friend are disabled. Use the existing removal action to remove a favorite.
 
+### Friend numbers
+
+Starting with `2.37.0-sakura.16`, Sakura keeps assigned numbers when you sign in, reconnect or refresh the list. Click the number column to sort by number. If the numbers themselves have changed, open **Friend List → More → Restore friend numbers**. Pick VRCX or VRCX-0 and search the preview by name or number. Sakura reads the default local data folder for that app. The same account must have a matching list with a valid, unique number for each friend.
+
+Sakura matches players by ID and leaves gaps where friends have left. New friends and recorded re-additions come next in the order Sakura observed them. If two additions share a timestamp, their numbers at the time take precedence. Friends without dates keep their relative order at the end, marked **Estimated order**. Confirming applies the entire preview, including rows hidden by search. Friendships, history and the source database stay intact.
+
+If you use sync, let all devices finish syncing first and restore on one PC. The new numbers sync with your friend list. The backup stays on that PC. Choose **Last backup** in the same dialog to preview and undo the last restore while membership and numbers remain unchanged.
+
 ### Profile history
 
-Open your own or a friend's profile and click the clock beside the bio. Filter by any of 12 fields, including bio, bio links, display name, status, status message, current avatar, profile picture, profile background, pronouns, languages, represented group and avatar cloning. Older entries that only changed bio links can also appear. Sakura saves filters on this device. They only affect the display and do not limit recording or uploads.
+Starting with `2.37.0-sakura.16`, open your own or a friend's profile and click the clock beside the **bio** to see only changes to the bio text. The clock beside the **status message** on the left shows edits and cleared messages, even when the current message is empty. Changes to online status alone are excluded.
 
-Each entry shows the change and the time Sakura noticed it. The timeline uses existing activity and profile logs and records additional fields as Sakura reads profiles.
+Each entry shows when Sakura observed the change. Both views use existing activity and profile logs and can only show recorded changes. Hiding other fields leaves previous records and collection and upload settings intact.
 
 History for the new fields stays local by default. Once every client sharing a sync workspace supports profile history, enable **Profile history uploads** on each device under **Settings → Integrations → PostgreSQL data sync**. These changes then go to your selected database through regular sync and cloud backups. Local history also works without PostgreSQL.
 
@@ -110,6 +118,7 @@ Sync combines refresh timestamps for identical profile details and merges matchi
 
 On Windows, open **Tools → Voice & translation**. For **Transcription** or **Translation**, enable VRChat’s OSC interface to send messages to the game. Select **Start listening** and wait for the listening indicator before speaking. Listening continues across pages. Each finished phrase goes to Chatbox as original text or a translation. The preview follows the current phrase and shows the shortened text if it exceeds 144 characters or 9 lines. A successful local submission does not confirm receipt in VRChat.
 
+- Starting with `2.37.0-sakura.16`, **Input threshold** applies to transcription and translation. It is off by default. Start at −40 dBFS and use the input meter to set it above background noise and below your normal speaking voice. Moving closer to 0 filters more sound. You can adjust it while listening. Sakura saves it on this PC and replaces quieter audio with silence before sending it to Bing. High thresholds can cut off soft speech, and louder voices nearby can still get through.
 - **Pause listening** works offline. If you try to start offline, select Start again after reconnecting. If the app cannot read microphone status, choose **Stop microphone now**.
 - Changing rooms or translation providers discards pending phrases. Speech may be missed during reconnection. Signing out or switching accounts stops listening and playback and clears the previous account’s results.
 - **Text to speech** keeps the draft and selected voice for the current sign-in session. Return to the page to stop playback.
@@ -117,6 +126,8 @@ On Windows, open **Tools → Voice & translation**. For **Transcription** or **T
 In translation mode, choose **Google Translate** or **Baidu Translate**. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition. Only translation mode sends the recognized text to the selected provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
 
 ### Screenshots and images
+
+Starting with `2.37.0-sakura.16`, friend pictures, profile banners and list thumbnails show placeholders while loading. The picture appears once ready. Failed loads show a fallback icon or the existing alternative. With reduced motion, placeholders stay still.
 
 **2.37.0-sakura.12 · Read-only external folders** — Add folders under Tools → Screenshot → External folders. Photos with a recorded photographer’s avatar ID also appear under Linked photos. Removing a folder leaves the originals intact. Cached thumbnails remain available offline. Reconnect to open originals. Scanning an on-demand folder such as OneDrive may download every photo to this PC.
 

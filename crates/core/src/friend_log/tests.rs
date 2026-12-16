@@ -31,6 +31,17 @@ fn history(
 }
 
 #[test]
+fn missing_number_on_existing_row_is_assigned_without_a_friend_event() {
+    let mut row = current("Alice", "User");
+    row.friend_number = 0;
+    let plan = plan_friend_log_upsert(upsert("Alice", "User"), Some(row), || Ok::<i64, ()>(8))
+        .unwrap()
+        .unwrap();
+    assert_eq!(plan.friend_number, 8);
+    assert!(plan.history.is_empty());
+}
+
+#[test]
 fn a_new_friend_gets_a_friend_row_with_visitor_and_unknown_defaults() {
     let plan = plan_friend_log_upsert(upsert("", ""), None, || Ok::<i64, ()>(12))
         .unwrap()

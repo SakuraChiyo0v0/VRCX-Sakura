@@ -1,6 +1,8 @@
+import { ImageIcon } from 'lucide-react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { FadeInImage } from '@/components/media/FadeInImage';
 import { getScreenshotRevision } from '@/components/media/screenshotThumbnailUrlCache';
 import { useScreenshotThumbnailUrl } from '@/components/media/useScreenshotThumbnailUrl';
 import { cn } from '@/lib/utils';
@@ -30,10 +32,11 @@ const FilmstripThumbnail = memo(function FilmstripThumbnail({
     nearby: boolean;
     onSelect: (path: string) => void;
 }) {
-    const { thumbnailUrl, onThumbnailError } = useScreenshotThumbnailUrl(
-        current || nearby ? image.path : '',
-        getScreenshotRevision(image)
-    );
+    const { thumbnailUrl, loadState, onThumbnailError } =
+        useScreenshotThumbnailUrl(
+            current || nearby ? image.path : '',
+            getScreenshotRevision(image)
+        );
 
     return (
         <button
@@ -51,16 +54,22 @@ const FilmstripThumbnail = memo(function FilmstripThumbnail({
             onClick={() => onSelect(image.path)}
         >
             {thumbnailUrl ? (
-                <img
+                <FadeInImage
                     src={thumbnailUrl}
+                    fade={false}
                     onError={onThumbnailError}
                     alt=""
                     draggable={false}
                     className="size-full object-cover"
                 />
-            ) : (
-                <Skeleton className="size-full rounded-none" />
-            )}
+            ) : loadState === 'error' ? (
+                <ImageIcon
+                    aria-hidden="true"
+                    className="text-muted-foreground mx-auto size-5"
+                />
+            ) : loadState === 'loading' ? (
+                <Skeleton className="size-full rounded-none motion-reduce:animate-none" />
+            ) : null}
         </button>
     );
 });

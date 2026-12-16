@@ -27,10 +27,18 @@ function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
     return (
         <AvatarPrimitive.Image
             data-slot="avatar-image"
-            className={cn(
-                'animate-in fade-in-0 aspect-square size-full rounded-full object-cover duration-200 ease-out motion-reduce:animate-none',
-                className
-            )}
+            keepMounted
+            className={(state) =>
+                cn(
+                    'aspect-square size-full rounded-full object-cover',
+                    state.imageLoadingStatus === 'loaded'
+                        ? 'animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none'
+                        : 'invisible absolute inset-0',
+                    typeof className === 'function'
+                        ? className(state)
+                        : className
+                )
+            }
             {...props}
         />
     );
@@ -43,10 +51,16 @@ function AvatarFallback({
     return (
         <AvatarPrimitive.Fallback
             data-slot="avatar-fallback"
-            className={cn(
-                'bg-muted text-muted-foreground flex size-full items-center justify-center rounded-full text-sm group-data-[size=sm]/avatar:text-xs',
-                className
-            )}
+            className={(state) =>
+                cn(
+                    'bg-muted text-muted-foreground flex size-full items-center justify-center rounded-full text-sm group-data-[size=sm]/avatar:text-xs',
+                    state.imageLoadingStatus === 'loading' &&
+                        'motion-safe:animate-pulse',
+                    typeof className === 'function'
+                        ? className(state)
+                        : className
+                )
+            }
             {...props}
         />
     );

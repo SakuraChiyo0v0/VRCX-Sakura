@@ -23,7 +23,7 @@ pub use vrcx_0_outbound_adapters::dataset_replica::{DatasetAccountPreview, Datas
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -148,6 +148,7 @@ pub struct DatasetSyncRuntime {
     journal_path: PathBuf,
     operation: tokio::sync::Mutex<()>,
     preferences_changed: AtomicBool,
+    refresh_friend_numbers: Arc<dyn Fn() + Send + Sync>,
     collection_changed: AtomicBool,
     remote: RwLock<Option<Remote>>,
     preview: Mutex<Option<Preview>>,
@@ -161,6 +162,7 @@ impl DatasetSyncRuntime {
         profile_backup: ProfileBackupRuntime,
         app_data: &Path,
         app_version: String,
+        refresh_friend_numbers: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let journal_path = app_data.join("dataset-sync-state.sqlite3");
         Self {
@@ -171,6 +173,7 @@ impl DatasetSyncRuntime {
             journal_path,
             operation: tokio::sync::Mutex::new(()),
             preferences_changed: AtomicBool::new(false),
+            refresh_friend_numbers: Arc::new(refresh_friend_numbers),
             collection_changed: AtomicBool::new(false),
             remote: RwLock::new(None),
             preview: Mutex::new(None),
@@ -514,7 +517,22 @@ impl DatasetSyncRuntime {
             .iter()
             .zip(&after)
             .any(|(old, new)| new.key.table == "configs" && old.row != new.row);
-        let outcome = self.local(move |db| db.apply(&before, &after)).await?;
+        let refresh = Arc::clone(&self.refresh_friend_numbers);
+        let outcome = self
+            .local(move |db| {
+                let result = db.apply(&before, &after)?;
+                if matches!(result, ApplyReport::Applied { changed } if changed > 0)
+                    && after
+                        .iter()
+                        .any(|r| r.key.table.ends_with("_friend_log_current"))
+                {
+                    // The SQLite transaction has committed. Refresh on this worker
+                    // thread, without replaying the incoming rows as social events.
+                    refresh();
+                }
+                Ok(result)
+            })
+            .await?;
         if config_changed && matches!(outcome, ApplyReport::Applied { .. }) {
             self.preferences_changed.store(true, Ordering::Release);
         }

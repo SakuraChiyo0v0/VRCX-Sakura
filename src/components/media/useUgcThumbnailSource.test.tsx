@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRuntimeStore } from '@/state/runtimeStore';
@@ -56,6 +63,68 @@ describe('UGC thumbnail view', () => {
         cleanup();
         setViewer(null);
         vi.unstubAllGlobals();
+    });
+
+    it('keeps a lazy avatar static outside the viewport and covered until its blob loads', async () => {
+        let intersect!: () => void;
+        vi.stubGlobal(
+            'IntersectionObserver',
+            class {
+                constructor(
+                    notify: (entries: { isIntersecting: boolean }[]) => void
+                ) {
+                    intersect = () => notify([{ isIntersecting: true }]);
+                }
+                observe() {}
+                disconnect() {}
+            }
+        );
+        const disk = Promise.withResolvers<undefined>();
+        mocks.lookup.mockReturnValue(disk.promise);
+        mocks.refresh.mockResolvedValue({
+            kind: 'image',
+            image: new Blob(['avatar'])
+        });
+        mocks.createObjectUrl.mockReturnValue('blob:avatar');
+        render(
+            <FadeInImage
+                src={src}
+                alt="Player"
+                loading="lazy"
+                ugcThumbnail={{ key: 'user:one' }}
+            />
+        );
+        const avatar = () => screen.getByAltText('Player');
+        expect(avatar().className).toContain('vrcx-0-image-loading');
+        expect(avatar().className).not.toContain('animate-pulse');
+        expect(mocks.lookup).not.toHaveBeenCalled();
+        act(intersect);
+        expect(avatar().className).toContain('motion-safe:animate-pulse');
+        expect(avatar().hasAttribute('src')).toBe(false);
+        await act(() => disk.resolve(undefined));
+        expect(avatar().getAttribute('src')).toBe('blob:avatar');
+        expect(avatar().getAttribute('aria-busy')).toBe('true');
+        fireEvent.load(avatar());
+        expect(avatar().hasAttribute('aria-busy')).toBe(false);
+        expect(avatar().className).not.toContain('vrcx-0-image-loading');
+        expect(mocks.lookup).toHaveBeenCalledOnce();
+        expect(mocks.refresh).toHaveBeenCalledOnce();
+    });
+
+    it('replaces a confirmed missing thumbnail with the supplied fallback', async () => {
+        mocks.lookup.mockResolvedValue(undefined);
+        mocks.refresh.mockResolvedValue({ kind: 'missing' });
+        render(
+            <FadeInImage
+                src={src}
+                alt="Cover"
+                ugcThumbnail={{ key: 'world:one' }}
+                fallback={<span>World</span>}
+            />
+        );
+        expect(await screen.findByText('World')).not.toBeNull();
+        expect(screen.queryByAltText('Cover')).toBeNull();
+        expect(mocks.createObjectUrl).not.toHaveBeenCalled();
     });
 
     it('shows the disk image while the new version is checked and then switches to the new image', async () => {

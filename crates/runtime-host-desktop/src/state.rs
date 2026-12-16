@@ -322,6 +322,7 @@ impl DesktopRuntimeHostState {
             wiring.integration_api_input,
         );
 
+        let synced_roster = Arc::downgrade(runtime.realtime_runtime());
         let dataset_sync = crate::dataset_sync::DatasetSyncRuntime::new(
             vrcx_0_outbound_adapters::dataset_replica::LocalDatasetReplica::new(Arc::clone(
                 runtime.database(),
@@ -329,6 +330,11 @@ impl DesktopRuntimeHostState {
             runtime.profile_backup().clone(),
             &runtime.paths().app_data,
             dataset_app_version,
+            move || {
+                if let Some(realtime) = synced_roster.upgrade() {
+                    realtime.refresh_synced_friend_numbers();
+                }
+            },
         );
         let session = runtime.desktop_assembly().session().clone();
         let voice_log = desktop.services.game_log_snapshot_handle();

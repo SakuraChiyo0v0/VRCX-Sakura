@@ -2,6 +2,114 @@ use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[test]
+fn applies_live_input_threshold_without_restarting_either_listening_mode() {
+    // Enter without polling so no real audio or network tasks start.
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _guard = executor.enter();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("voice.json");
+    std::fs::write(&path, r#"{"settings":{"targetLanguage":"ja"}}"#).unwrap();
+    let reopen = || {
+        Arc::new(VoiceChatbox::new(
+            path.clone(),
+            VoiceContext::default,
+            |_| unreachable!(),
+            || None,
+        ))
+    };
+    let runtime = reopen();
+    runtime.lock().account_generation = Some(0);
+    let mut settings = runtime.snapshot().settings;
+    assert_eq!(settings.target_language, "ja");
+    assert!(!settings.input_threshold_enabled);
+    assert_eq!(settings.input_threshold_db, -40);
+
+    let quiet = 327_i16.to_le_bytes().repeat(320);
+    let speech = (-328_i16).to_le_bytes().repeat(320);
+    for mode in [
+        VoiceListeningMode::Translation,
+        VoiceListeningMode::Transcription,
+    ] {
+        runtime.start_listening(mode).unwrap();
+        let id = runtime.lock().id;
+        let mut pcm = quiet.clone();
+        assert!(runtime.filter_input(id, &mut pcm));
+        assert_eq!(pcm, quiet);
+        assert_eq!(runtime.snapshot().input_level_db, Some(-41));
+
+        settings.input_threshold_enabled = true;
+        runtime.save(settings.clone(), None).unwrap();
+        assert!(runtime.filter_input(id, &mut pcm));
+        assert_eq!(pcm, [0; 640]);
+        assert_eq!(runtime.snapshot().input_level_db, Some(-41));
+        pcm.clone_from(&speech);
+        assert!(runtime.filter_input(id, &mut pcm));
+        assert_eq!(pcm, speech);
+
+        // A brief peak remains visible for one UI poll but never opens the gate for quiet audio.
+        for _ in 1..INPUT_METER_FRAMES {
+            let mut next = quiet.clone();
+            assert!(runtime.filter_input(id, &mut next));
+            assert_eq!(next, [0; 640]);
+        }
+        assert_eq!(runtime.snapshot().input_level_db, Some(-40));
+        assert!(runtime.filter_input(id, &mut quiet.clone()));
+        assert_eq!(runtime.snapshot().input_level_db, Some(-41));
+
+        settings.input_threshold_db = -39;
+        runtime.save(settings.clone(), None).unwrap();
+        assert!(runtime.filter_input(id, &mut pcm));
+        assert_eq!(pcm, [0; 640]);
+        let restored = reopen().snapshot();
+        assert_eq!(restored.settings.input_threshold_db, -39);
+        assert!(restored.settings.input_threshold_enabled);
+        assert_eq!(restored.input_level_db, None);
+
+        assert!(runtime.set_phase(id, VoicePhase::Reconnecting));
+        assert_eq!(runtime.snapshot().input_level_db, None);
+        assert!(runtime.set_phase(id, VoicePhase::Listening));
+        settings.input_threshold_enabled = false;
+        settings.input_threshold_db = -40;
+        runtime.save(settings.clone(), None).unwrap();
+        pcm.clone_from(&quiet);
+        assert!(runtime.filter_input(id, &mut pcm));
+        assert_eq!(pcm, quiet);
+        runtime.stop_listening();
+        assert!(!runtime.filter_input(id, &mut pcm));
+        assert_eq!(runtime.snapshot().input_level_db, None);
+    }
+}
+
+#[test]
+fn invalid_input_threshold_cannot_replace_saved_settings() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("voice.json");
+    let runtime = Arc::new(VoiceChatbox::new(
+        path.clone(),
+        VoiceContext::default,
+        |_| unreachable!(),
+        || None,
+    ));
+    let mut settings = runtime.snapshot().settings;
+    for threshold in [-70, -10] {
+        settings.input_threshold_db = threshold;
+        runtime.save(settings.clone(), None).unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    for threshold in [-71, -9] {
+        settings.input_threshold_db = threshold;
+        assert_eq!(
+            runtime.save(settings.clone(), None),
+            Err(VoiceIssue::InvalidSettings)
+        );
+        assert_eq!(runtime.snapshot().settings.input_threshold_db, -10);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn stores_baidu_credentials_encrypted_without_exposing_them_in_the_snapshot() {
     use vrcx_0_persistence::secrets;
 

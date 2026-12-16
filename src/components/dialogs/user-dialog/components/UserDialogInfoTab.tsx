@@ -1,20 +1,12 @@
 import {
     ChevronRightIcon,
     CrownIcon,
-    HistoryIcon,
     ImageIcon,
     PencilIcon,
     SparklesIcon,
     UsersRoundIcon
 } from 'lucide-react';
-import {
-    memo,
-    type ReactNode,
-    useLayoutEffect,
-    useMemo,
-    useRef,
-    useState
-} from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { shallow } from 'zustand/shallow';
 
@@ -69,9 +61,13 @@ import { Separator } from '@/ui/shadcn/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/shadcn/tooltip';
 
 import { EntityDialogTabContent } from '../../EntityDialogScaffold';
+import type { ProfileTextField } from '../profileHistoryDiff';
 import { formatStatsDuration } from '../userDialogRows';
 import { EntityList } from '../UserDialogViewParts';
-import { UserDialogProfileHistory } from './UserDialogProfileHistory';
+import {
+    ProfileHistoryButton,
+    UserDialogProfileHistory
+} from './UserDialogProfileHistory';
 
 type OpenGroupDialog =
     (typeof import('@/services/dialogService'))['openGroupDialog'];
@@ -162,6 +158,8 @@ export type UserDialogInfoTabProps = {
     presenceSection: UserDialogPresenceSectionProps;
     notesSection: UserDialogNotesSectionProps;
     bioSection: UserDialogBioSectionProps;
+    historyField: ProfileTextField | null;
+    onCloseHistory: () => void;
     profileLinksSection: UserDialogProfileLinksSectionProps;
     activitySummarySection: UserDialogActivitySummarySectionProps;
 };
@@ -756,7 +754,6 @@ export function UserDialogBioPanel({
     const { t } = useTranslation();
     const editLabel = t('dialog.user.actions.edit_profile');
 
-    const historyLabel = t('dialog.user.profile_history.title');
     if (!profile.bio?.trim() && !onEditBio && !onOpenHistory) {
         return null;
     }
@@ -775,25 +772,10 @@ export function UserDialogBioPanel({
                             <div className="flex items-center gap-1">
                                 {action}
                                 {onOpenHistory ? (
-                                    <Tooltip>
-                                        <TooltipTrigger
-                                            render={
-                                                <Button
-                                                    type="button"
-                                                    size="icon-xs"
-                                                    variant="ghost"
-                                                    aria-label={historyLabel}
-                                                    data-profile-history-trigger
-                                                    onClick={onOpenHistory}
-                                                >
-                                                    <HistoryIcon data-icon="inline-start" />
-                                                </Button>
-                                            }
-                                        />
-                                        <TooltipContent>
-                                            {historyLabel}
-                                        </TooltipContent>
-                                    </Tooltip>
+                                    <ProfileHistoryButton
+                                        field="bio"
+                                        onOpen={onOpenHistory}
+                                    />
                                 ) : null}
                                 {onEditBio ? (
                                     <Tooltip>
@@ -1073,45 +1055,38 @@ export function UserDialogInfoTab({
     presenceSection,
     notesSection,
     bioSection,
+    historyField,
+    onCloseHistory,
     profileLinksSection,
     activitySummarySection
 }: UserDialogInfoTabProps) {
-    const { profile, onEditBio } = bioSection;
+    const { profile, onEditBio, onOpenHistory } = bioSection;
     const ownerId = presenceSection.presence.currentUserId || '';
     const targetUserId = profile.id || '';
-    const canOpenHistory = Boolean(
-        ownerId &&
-        targetUserId &&
-        (activitySummarySection.isCurrentUser ||
-            activitySummarySection.isFriend)
-    );
-    const historyKey = `${ownerId}:${targetUserId}`;
-    const [openedHistory, setOpenedHistory] = useState<string | null>(null);
     const infoGrid = useRef<HTMLDivElement>(null);
-    const restoreScroll = useRef<{ key: string; top: number } | null>(null);
-    const showHistory = canOpenHistory && openedHistory === historyKey;
+    const restoreBioFocus = useRef(false);
 
     useLayoutEffect(() => {
-        const previous = restoreScroll.current;
-        if (showHistory || !previous) return;
-        restoreScroll.current = null;
-        if (previous.key !== historyKey) return;
-
+        if (historyField || !restoreBioFocus.current) return;
+        restoreBioFocus.current = false;
         infoGrid.current
-            ?.querySelector<HTMLButtonElement>('[data-profile-history-trigger]')
+            ?.querySelector<HTMLButtonElement>(
+                '[data-profile-history-trigger="bio"]'
+            )
             ?.focus({ preventScroll: true });
-        const panel = infoGrid.current?.closest('[role="tabpanel"]');
-        if (panel) panel.scrollTop = previous.top;
-    }, [historyKey, showHistory]);
+    }, [historyField]);
 
-    if (showHistory) {
+    if (historyField) {
         return (
             <EntityDialogTabContent value="info" className="pt-3">
                 <UserDialogProfileHistory
-                    key={historyKey}
                     ownerId={ownerId}
                     targetUserId={targetUserId}
-                    onBack={() => setOpenedHistory(null)}
+                    field={historyField}
+                    onBack={() => {
+                        restoreBioFocus.current = historyField === 'bio';
+                        onCloseHistory();
+                    }}
                 />
             </EntityDialogTabContent>
         );
@@ -1138,20 +1113,7 @@ export function UserDialogInfoTab({
                     <MemoBioPanel
                         profile={profile}
                         onEditBio={onEditBio}
-                        onOpenHistory={
-                            canOpenHistory
-                                ? () => {
-                                      restoreScroll.current = {
-                                          key: historyKey,
-                                          top:
-                                              infoGrid.current?.closest(
-                                                  '[role="tabpanel"]'
-                                              )?.scrollTop ?? 0
-                                      };
-                                      setOpenedHistory(historyKey);
-                                  }
-                                : undefined
-                        }
+                        onOpenHistory={onOpenHistory}
                     />
                 </div>
                 <div className="flex min-w-0 flex-col gap-4">

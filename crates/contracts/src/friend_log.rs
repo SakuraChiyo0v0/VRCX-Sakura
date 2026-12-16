@@ -83,6 +83,39 @@ pub struct FriendLogCurrentOutput {
     pub friend_number: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FriendNumberSource {
+    Vrcx,
+    Vrcx0,
+    Backup,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FriendNumberBasis {
+    Original,
+    Added,
+    Estimated,
+}
+
+#[derive(Clone, Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendNumberRow {
+    pub user_id: String,
+    pub display_name: String,
+    pub previous_number: i64,
+    pub number: i64,
+    pub basis: FriendNumberBasis,
+}
+
+#[derive(Clone, Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendNumberPreview {
+    pub token: String,
+    pub rows: Vec<FriendNumberRow>,
+}
+
 #[derive(Clone, Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FriendLogHistoryCursor {

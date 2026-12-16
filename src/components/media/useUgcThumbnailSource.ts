@@ -180,6 +180,7 @@ export function useUgcThumbnailSource(
                 ? objectUrl.url
                 : '',
         managed: Boolean(request && !direct),
+        deferred: Boolean(request && lazy && !detail && !visible),
         missing:
             activePreview?.status === 'missing' &&
             activePreview.source === request?.source.url

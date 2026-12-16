@@ -252,6 +252,84 @@ fn selected_categories_are_filtered_before_paging() {
 }
 
 #[test]
+fn friend_signature_pages_skip_status_only_changes_and_preserve_clears() -> crate::Result<()> {
+    let root = TempProfile::new();
+    let db = root.db();
+    let owner = OwnerId::new("usr_owner");
+    ensure_realtime_tables(&db, "usrowner")?;
+    db.execute_non_query(
+        "INSERT INTO usrowner_feed_status
+        (created_at, user_id, previous_status, status, previous_status_description, status_description)
+        VALUES
+        ('2026-12-11T09:17:00Z', 'usr_friend', 'active', 'active', 'old', ''),
+        ('2026-12-11T09:18:00Z', 'usr_friend', 'active', 'busy', '', 'new'),
+        ('2026-12-11T09:19:00Z', 'usr_other', 'active', 'busy', 'other', 'unrelated')",
+        &Default::default(),
+    )?;
+    for _ in 0..=PAGE_SIZE {
+        db.execute_non_query(
+            "INSERT INTO usrowner_feed_status
+            (created_at, user_id, previous_status, status, previous_status_description, status_description)
+            VALUES ('2026-12-11T09:20:00Z', 'usr_friend', 'busy', 'active', 'new', 'new')",
+            &Default::default(),
+        )?;
+    }
+    let page = query_profile_history(
+        &db,
+        &owner,
+        ProfileHistoryQuery {
+            fields: vec![ProfileHistoryField::StatusDescription],
+            ..query(&owner, None)
+        },
+    )?;
+    assert!(page.next_cursor.is_none());
+    assert_eq!(page.entries.len(), 2);
+    assert!(page
+        .entries
+        .iter()
+        .all(|entry| entry.field == ProfileHistoryField::StatusDescription));
+    assert_eq!(page.entries[0].before.as_deref(), Some(r#""""#));
+    assert_eq!(page.entries[0].after, r#""new""#);
+    assert_eq!(page.entries[1].before.as_deref(), Some(r#""old""#));
+    assert_eq!(page.entries[1].after, r#""""#);
+    Ok(())
+}
+
+#[test]
+fn own_profile_history_separates_bio_and_signature_from_status() -> crate::Result<()> {
+    let root = TempProfile::new();
+    let db = root.db();
+    let owner = OwnerId::new("usr_owner");
+    ensure_realtime_tables(&db, "usrowner")?;
+    db.execute_non_query(
+        "INSERT INTO usrowner_self_profile_log (created_at, field, previous_value, value)
+         VALUES ('2026-12-11T09:17:00Z', 'bio', 'old bio', 'new bio'),
+                ('2026-12-11T09:18:00Z', 'statusDescription', '', 'first message'),
+                ('2026-12-11T09:19:00Z', 'status', 'busy', 'active')",
+        &Default::default(),
+    )?;
+    let read = |field| {
+        query_profile_history(
+            &db,
+            &owner,
+            ProfileHistoryQuery {
+                target_user_id: owner.as_str().into(),
+                fields: vec![field],
+                ..query(&owner, None)
+            },
+        )
+    };
+    let bio = read(ProfileHistoryField::Bio)?;
+    assert_eq!(bio.entries.len(), 1);
+    assert_eq!(bio.entries[0].after, r#""new bio""#);
+    let signature = read(ProfileHistoryField::StatusDescription)?;
+    assert_eq!(signature.entries.len(), 1);
+    assert!(signature.entries[0].before.is_none());
+    assert_eq!(signature.entries[0].after, r#""first message""#);
+    Ok(())
+}
+
+#[test]
 fn legacy_link_changes_are_not_misclassified_or_doubled() {
     let dir = TempProfile::new();
     let db = dir.db();

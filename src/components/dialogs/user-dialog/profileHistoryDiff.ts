@@ -1,32 +1,5 @@
-import type {
-    ProfileHistoryEntry,
-    ProfileHistoryField
-} from '@/platform/tauri/bindings';
-
 export const profileHistoryScope = 'dialog.user.profile_history';
-export const profileHistoryFieldLabels: Record<ProfileHistoryField, string> = {
-    bio: 'bio',
-    bioLinks: 'bio_links',
-    displayName: 'display_name',
-    status: 'status',
-    statusDescription: 'status_description',
-    avatar: 'avatar',
-    profilePicture: 'profile_picture',
-    background: 'background',
-    pronouns: 'pronouns',
-    languages: 'languages',
-    representedGroup: 'represented_group',
-    allowAvatarCopying: 'allow_avatar_copying'
-};
-
-export const profileHistoryFields = Object.keys(
-    profileHistoryFieldLabels
-) as ProfileHistoryField[];
-
-export type ProfileChange = Pick<
-    ProfileHistoryEntry,
-    'field' | 'before' | 'after'
->;
+export type ProfileTextField = 'bio' | 'statusDescription';
 
 type DiffLine = { kind: 'context' | 'removed' | 'added'; text: string };
 

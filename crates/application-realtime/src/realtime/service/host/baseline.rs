@@ -5,7 +5,7 @@ use vrcx_0_core::derived_keys;
 
 use serde_json::Value;
 use vrcx_0_application_core::{Error, Result};
-use vrcx_0_core::friends::{FriendBaselineEntry, FriendRecord, FriendRosterBaseline};
+use vrcx_0_core::friends::{FriendBaselineEntry, FriendRosterBaseline};
 
 use crate::realtime::friends::{
     apply_friend_number, baseline_friend_view, FriendBaselineEffects, RosterDelta,
@@ -93,6 +93,68 @@ impl RealtimeHostRuntime {
             .unwrap_or_default()
     }
 
+    pub fn restore_friend_numbers(
+        &self,
+        restore: impl FnOnce(&str) -> Result<vrcx_0_contracts::friend_log::FriendNumberPreview>,
+    ) -> Result<()> {
+        let _owner = self.lock_friend_owner();
+        let scope = self
+            .friends
+            .roster_scope()
+            .filter(|scope| {
+                self.deps
+                    .auth_scope
+                    .matches(&scope.current_user_id, &scope.endpoint)
+            })
+            .ok_or_else(|| Error::Custom("A current friend list is required.".into()))?;
+        let restored = restore(&scope.current_user_id)?;
+        let numbers = restored
+            .rows
+            .into_iter()
+            .map(|r| (r.user_id, r.number))
+            .collect();
+        self.publish_friend_numbers(&_owner, &scope.current_user_id, &numbers);
+        Ok(())
+    }
+
+    pub fn refresh_synced_friend_numbers(&self) {
+        let owner = self.lock_friend_owner();
+        let Some(scope) = self.friends.roster_scope() else {
+            return;
+        };
+        if let Some(numbers) = self.persisted_friend_numbers(&scope.current_user_id) {
+            self.publish_friend_numbers(&owner, &scope.current_user_id, &numbers);
+        }
+    }
+
+    fn publish_friend_numbers(
+        &self,
+        _owner: &FriendOwnerGuard<'_>,
+        user_id: &str,
+        numbers: &HashMap<String, i64>,
+    ) {
+        let Some(scope) = self.friends.roster_scope().filter(|scope| {
+            scope.current_user_id == user_id
+                && self.deps.auth_scope.matches(user_id, &scope.endpoint)
+        }) else {
+            return;
+        };
+        let patches = self.friends.apply_friend_numbers(numbers);
+        if patches.is_empty() {
+            return;
+        }
+        {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.friend_baseline.friend_log_sequence =
+                state.friend_baseline.friend_log_sequence.saturating_add(1);
+        }
+        self.emit_friend_projection(FriendProjection {
+            patches,
+            friend_log_changed: true,
+            ..FriendProjection::new(scope.generation, scope.baseline_revision)
+        });
+    }
+
     pub fn set_reconnect_backfill_check(&self, check: ReconnectBackfillCheck) {
         *self
             .reconnect_backfill_check
@@ -167,6 +229,9 @@ impl RealtimeHostRuntime {
     ) -> Result<FriendBaselineSyncOutcome> {
         let generation = watermark.generation;
         let owner = self.lock_friend_owner();
+        // New friends have no persisted number yet. Save their relative order
+        // before applying the current table (which clears their provisional ids).
+        let roster_order = roster_order_from_friend_records(&friends_by_id);
         if let Some(numbers) = self.persisted_friend_numbers(&requested_session.user_id) {
             for (user_id, entry) in &mut friends_by_id {
                 apply_friend_number(user_id, &mut entry.record, &numbers);
@@ -243,8 +308,6 @@ impl RealtimeHostRuntime {
                 self.set_activity_friend_user_ids(
                     pending_snapshot.friends_by_id.keys().cloned().collect(),
                 );
-                let roster_order =
-                    roster_order_from_friend_records(&pending_snapshot.friends_by_id);
                 let FriendRosterReconcileOutcome {
                     changed: friend_log_changed,
                     feed_entries,
@@ -364,7 +427,6 @@ impl RealtimeHostRuntime {
         let reconcile_outcome = canonical_snapshot
             .as_ref()
             .map(|snapshot| {
-                let roster_order = roster_order_from_friend_records(&snapshot.friends_by_id);
                 reconcile_friend_roster_records(
                     self.deps.store.as_ref(),
                     self.deps.config.as_ref(),
@@ -480,12 +542,13 @@ fn add_roster_delta(
 }
 
 fn roster_order_from_friend_records(
-    friends_by_id: &HashMap<String, FriendRecord>,
+    friends_by_id: &HashMap<String, FriendBaselineEntry>,
 ) -> Option<Vec<String>> {
     let mut numbered: Vec<(i64, String)> = friends_by_id
         .iter()
-        .filter_map(|(user_id, record)| {
-            let number = record
+        .filter_map(|(user_id, entry)| {
+            let number = entry
+                .record
                 .extra
                 .get(derived_keys::FRIEND_NUMBER)
                 .and_then(Value::as_i64)?;
@@ -495,6 +558,6 @@ fn roster_order_from_friend_records(
     if numbered.is_empty() {
         return None;
     }
-    numbered.sort_by_key(|(number, _)| *number);
+    numbered.sort_unstable();
     Some(numbered.into_iter().map(|(_, user_id)| user_id).collect())
 }

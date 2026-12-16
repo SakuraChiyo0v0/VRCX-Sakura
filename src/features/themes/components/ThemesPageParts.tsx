@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { FadeInImage } from '@/components/media/FadeInImage';
 import type { CommunityThemeManifest } from '@/domain/themes/types';
 import { openExternalLink } from '@/services/entityMediaService';
 import { Badge } from '@/ui/shadcn/badge';
@@ -77,7 +78,7 @@ function ThemePreview({
             className={`bg-muted overflow-hidden rounded-md border ${className ?? ''}`}
         >
             {entry.manifest ? (
-                <img
+                <FadeInImage
                     src={entry.manifest.previewUrl}
                     alt={entry.name}
                     className="aspect-video w-full object-cover"
@@ -306,7 +307,7 @@ export function ThemeDetailDialog({
                     <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
                         <div className="bg-muted overflow-hidden rounded-md border">
                             {entry.manifest ? (
-                                <img
+                                <FadeInImage
                                     src={entry.manifest.previewUrl}
                                     alt={entry.name}
                                     className="aspect-video w-full object-contain"
