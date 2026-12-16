@@ -1,7 +1,4 @@
-import {
-    defaultEmojiName,
-    defaultEmojiPreviewUrl
-} from '@/shared/constants/vrchatDefaultEmojis';
+import { findDefaultEmoji } from '@/shared/constants/vrchatDefaultEmojis';
 import { isRecord } from '@/shared/utils/record';
 
 const BOOP_EMOJI_KINDS = ['default', 'file', 'inventory'] as const;
@@ -40,9 +37,14 @@ export function toBoopEmojiSendParams(
     if (!choice) {
         return { emojiId: '', inventoryItemId: '' };
     }
-    return choice.kind === 'inventory'
-        ? { emojiId: '', inventoryItemId: choice.id }
-        : { emojiId: choice.id, inventoryItemId: '' };
+    if (choice.kind === 'inventory') {
+        return { emojiId: '', inventoryItemId: choice.id };
+    }
+    const emojiId =
+        choice.kind === 'default'
+            ? (findDefaultEmoji(choice.id)?.id ?? choice.id)
+            : choice.id;
+    return { emojiId, inventoryItemId: '' };
 }
 
 export function parseBoopEmojiChoice(value: unknown): BoopEmojiChoice | null {
@@ -54,10 +56,16 @@ export function parseBoopEmojiChoice(value: unknown): BoopEmojiChoice | null {
         return null;
     }
     if (value.kind === 'default') {
-        const imageUrl = defaultEmojiPreviewUrl(id);
-        return imageUrl
-            ? { kind: 'default', id, imageUrl, name: defaultEmojiName(id) }
-            : null;
+        const emoji = findDefaultEmoji(id);
+        if (!emoji) {
+            return null;
+        }
+        return {
+            kind: 'default',
+            id: emoji.id,
+            imageUrl: emoji.previewUrl,
+            name: emoji.name
+        };
     }
     const imageUrl =
         typeof value.imageUrl === 'string' ? value.imageUrl.trim() : '';

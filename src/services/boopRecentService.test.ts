@@ -60,6 +60,28 @@ describe('boopRecentService', () => {
         await expect(getRecentBoopEmojis()).resolves.toEqual([wave, miku]);
     });
 
+    it('merges both Bats IDs in place and saves only the canonical ID on the next send', async () => {
+        const bat = {
+            kind: 'default' as const,
+            id: 'default_bat',
+            imageUrl: 'https://wiki-files.vrchat.com/Fall_Bat.webp',
+            name: 'Bats'
+        };
+        const legacy = { kind: 'default', id: 'default_bats' };
+        configRepository.getString.mockResolvedValue(
+            JSON.stringify([wave, legacy, miku, bat])
+        );
+
+        await expect(getRecentBoopEmojis()).resolves.toEqual([wave, bat, miku]);
+        expect(configRepository.setString).not.toHaveBeenCalled();
+
+        await recordRecentBoopEmoji(bat);
+        expect(configRepository.setString).toHaveBeenCalledExactlyOnceWith(
+            'VRCX_boopRecentEmojis',
+            JSON.stringify([bat, wave, miku])
+        );
+    });
+
     it('keeps only the ten most recent emojis', async () => {
         const stored = Array.from({ length: 10 }, (_, index) => ({
             kind: 'inventory' as const,

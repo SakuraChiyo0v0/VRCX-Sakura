@@ -30,7 +30,7 @@ const defaultEmojiCatalog = Object.freeze([
     { name: 'No Mic', previewFile: 'Accessibility_Muted.webp' },
     { name: 'Portal', previewFile: 'Accessibility_Portal.webp' },
     { name: 'Shush', previewFile: 'Accessibility_Shush.webp' },
-    { name: 'Bats', previewFile: 'Fall_Bat.webp' },
+    { name: 'Bats', id: 'default_bat', previewFile: 'Fall_Bat.webp' },
     { name: 'Cloud', previewFile: 'Cloud.webp' },
     { name: 'Fire', previewFile: 'Fire.webp' },
     { name: 'Snow Fall', previewFile: 'Winter_Snowflake.webp' },
@@ -72,34 +72,47 @@ const defaultEmojiCatalog = Object.freeze([
     { name: 'Zzz', previewFile: 'ZZZZ.webp' }
 ]);
 
-function defaultEmojiId(name: string): string {
+function defaultEmojiIdFromName(name: string): string {
     return `default_${name.replace(/ /g, '_').toLowerCase()}`;
 }
 
 export const vrchatDefaultEmojis = Object.freeze(
-    defaultEmojiCatalog.map(({ name, previewFile }) => ({
-        id: defaultEmojiId(name),
+    defaultEmojiCatalog.map(({ id, name, previewFile }) => ({
+        id: id ?? defaultEmojiIdFromName(name),
         name,
         previewFile,
         previewUrl: `https://wiki-files.vrchat.com/${previewFile}`
     }))
 );
 
-const defaultEmojiById = new Map(
-    vrchatDefaultEmojis.map((emoji) => [emoji.id, emoji])
-);
+const defaultEmojiById = new Map<
+    string,
+    (typeof vrchatDefaultEmojis)[number]
+>();
+for (const emoji of vrchatDefaultEmojis) {
+    defaultEmojiById.set(emoji.id, emoji);
+    // Older clients derived every ID from its label, including default_bats.
+    const legacyId = defaultEmojiIdFromName(emoji.name);
+    if (legacyId !== emoji.id) {
+        defaultEmojiById.set(legacyId, emoji);
+    }
+}
+
+export function findDefaultEmoji(emojiId: string) {
+    return defaultEmojiById.get(emojiId);
+}
 
 export function defaultEmojiName(emojiId: string): string {
     return (
-        defaultEmojiById.get(emojiId)?.name ??
+        findDefaultEmoji(emojiId)?.name ??
         emojiId.replace(/^default_/, '').replace(/_/g, ' ')
     );
 }
 
 export function defaultEmojiPreviewUrl(emojiId: string): string {
-    return defaultEmojiById.get(emojiId)?.previewUrl ?? '';
+    return findDefaultEmoji(emojiId)?.previewUrl ?? '';
 }
 
 export function defaultEmojiPreviewFile(emojiId: string): string | undefined {
-    return defaultEmojiById.get(emojiId)?.previewFile;
+    return findDefaultEmoji(emojiId)?.previewFile;
 }

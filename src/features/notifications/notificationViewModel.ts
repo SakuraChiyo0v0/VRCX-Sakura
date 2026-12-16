@@ -7,7 +7,8 @@ import {
 import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
 import {
     defaultEmojiName,
-    defaultEmojiPreviewUrl
+    defaultEmojiPreviewUrl,
+    findDefaultEmoji
 } from '@/shared/constants/vrchatDefaultEmojis';
 import { hasGroupIdPrefix } from '@/shared/constants/vrchatIds';
 import {
@@ -249,6 +250,13 @@ function userActor(
     };
 }
 
+const LEGACY_BOOP_SUFFIX = /\b(?:booped you|boop)!\s+([a-z0-9_']+)$/i;
+
+function defaultBoopId(value: string): string {
+    const candidate = `default_${value.toLowerCase().replace(/^default_/, '')}`;
+    return findDefaultEmoji(candidate)?.id ?? '';
+}
+
 function boopEmoji(
     notification: NotificationRow
 ): NotificationViewModelEmoji | null {
@@ -257,21 +265,15 @@ function boopEmoji(
         notification.imageUrl
     );
     const explicitId = text(notification.details?.emojiId);
-    const defaultId = (value: string) => {
-        const candidate = `default_${value.toLowerCase().replace(/^default_/, '')}`;
-        return defaultEmojiPreviewUrl(candidate) ? candidate : '';
-    };
     const inventoryItemId = text(notification.details?.inventoryItemId);
     const legacyName =
-        text(notification.message).match(
-            /\bbooped you!\s+([a-z0-9_']+)$/i
-        )?.[1] ?? '';
+        text(notification.message).match(LEGACY_BOOP_SUFFIX)?.[1] ?? '';
     const id = firstText(
-        defaultId(explicitId),
+        defaultBoopId(explicitId),
         explicitId,
-        defaultId(rawImage),
+        defaultBoopId(rawImage),
         rawImage.startsWith('default_') ? rawImage : '',
-        !inventoryItemId ? defaultId(legacyName) : ''
+        !inventoryItemId ? defaultBoopId(legacyName) : ''
     );
     if (inventoryItemId && (!id || (!rawImage && !id.startsWith('default_')))) {
         return {
@@ -310,9 +312,9 @@ function boopBody(
     if (emoji?.kind !== 'default') {
         return body;
     }
-    const legacySuffix = ` ${emoji.id.replace(/^default_/, '')}`;
-    return body.toLowerCase().endsWith(legacySuffix)
-        ? body.slice(0, -legacySuffix.length).trimEnd()
+    const suffix = body.match(LEGACY_BOOP_SUFFIX)?.[1];
+    return suffix && defaultBoopId(suffix) === emoji.id
+        ? body.slice(0, -suffix.length).trimEnd()
         : body;
 }
 

@@ -146,6 +146,8 @@ A regular scan refreshes old index entries after upgrading. New photos update av
 
 An unavailable older thumbnail size leaves newer covers intact, and images over 2 MiB can load directly. Older boop notifications recognize default emoji such as `can't_see`.
 
+Builds after `2.37.0-sakura.17` fix the send error for **Boop → Default Emojis → Bats**. You can also select Bats from **Recent** or use it to reply to a boop. Older notifications keep the bat preview. No need to clear your history.
+
 ### Download speed and game cache
 
 Starting with `2.37.0-sakura.14`, open **Tools → Download Speed Test** to switch between the network test, game downloads and the resource cache.

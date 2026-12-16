@@ -297,6 +297,45 @@ describe('notification view model', () => {
         });
     });
 
+    it.each([
+        {
+            details: { emojiId: 'default_bat' },
+            message: 'Pine Booped You! bats'
+        },
+        {
+            details: { emojiId: 'default_bats' },
+            message: 'Pine Booped You! bat'
+        },
+        { details: { emojiId: 'BATS' }, message: 'Pine Booped You!' },
+        { imageUrl: 'default_bats', message: 'Pine Booped You!' },
+        { imageUrl: 'bat', message: 'Pine Booped You!' },
+        { message: 'Pine Booped You! Bats' },
+        { message: 'Pine Booped You! default_bats' }
+    ])('shows one Bats preview for old and new boops: %o', (fields) => {
+        const view = viewModel(row({ type: 'boop', ...fields }));
+        expect(view.body).toBe('Pine Booped You!');
+        expect(view.emoji).toEqual({
+            id: 'default_bat',
+            imageUrl: 'https://wiki-files.vrchat.com/Fall_Bat.webp',
+            kind: 'default',
+            name: 'Bats'
+        });
+    });
+
+    it.each(['Pine Booped You! mistletoe', 'Pine likes bats'])(
+        'keeps unrelated text in a Bats notification: %s',
+        (message) => {
+            const view = viewModel(
+                row({
+                    type: 'boop',
+                    details: { emojiId: 'default_bat' },
+                    message
+                })
+            );
+            expect(view.body).toBe(message);
+        }
+    );
+
     it.each(vrchatDefaultEmojis)(
         'recognizes the legacy boop suffix for $id',
         ({ id, previewUrl }) => {

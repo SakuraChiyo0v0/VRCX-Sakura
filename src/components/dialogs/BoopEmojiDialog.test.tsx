@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor
+} from '@testing-library/react';
 import { Children, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isTauri } from '@/platform/tauri/assets';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
@@ -100,7 +106,13 @@ describe('BoopEmojiDialog', () => {
     beforeEach(() => {
         controls.buttons.length = 0;
         vi.mocked(isTauri).mockReturnValue(false);
+        vi.mocked(getRecentBoopEmojis).mockResolvedValue([]);
+        vi.mocked(
+            vrchatMediaRepository.collectInventoryItems
+        ).mockResolvedValue({ items: [], truncated: false });
     });
+
+    afterEach(cleanup);
 
     it('sends a boop without an emoji when nothing is selected', async () => {
         const onSend = vi.fn();
@@ -118,12 +130,31 @@ describe('BoopEmojiDialog', () => {
         await vi.waitFor(() => expect(onSend).toHaveBeenCalledWith(null));
     });
 
+    it('keeps the Bats tile and sends the singular VRChat emoji ID once', async () => {
+        vi.mocked(isTauri).mockReturnValue(true);
+        const onSend = vi.fn();
+        render(<BoopEmojiDialog open onOpenChange={vi.fn()} onSend={onSend} />);
+        const tile = screen.getByRole('button', { name: 'Bats' });
+        expect(tile.querySelector('img')?.getAttribute('src')).toBe(
+            'http://vrcx-0-boop-img.localhost/Fall_Bat.webp'
+        );
+        fireEvent.click(tile);
+        expect(tile.getAttribute('aria-pressed')).toBe('true');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'dialog.boop_dialog.send' })
+        );
+        await waitFor(() =>
+            expect(onSend).toHaveBeenCalledExactlyOnceWith({
+                kind: 'default',
+                id: 'default_bat',
+                imageUrl: 'https://wiki-files.vrchat.com/Fall_Bat.webp',
+                name: 'Bats'
+            })
+        );
+    });
+
     it('loads default previews through the desktop cache and retries a failed preview', async () => {
         vi.mocked(isTauri).mockReturnValue(true);
-        vi.mocked(getRecentBoopEmojis).mockResolvedValue([]);
-        vi.mocked(
-            vrchatMediaRepository.collectInventoryItems
-        ).mockResolvedValue({ items: [], truncated: false });
         render(
             <BoopEmojiDialog open onOpenChange={vi.fn()} onSend={vi.fn()} />
         );
