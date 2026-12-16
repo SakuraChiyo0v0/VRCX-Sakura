@@ -3,7 +3,7 @@ name = "vrcx-0-asset-cache"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
-description = "Read-only VRChat resource catalog and game download observations"
+description = "VRChat resource catalog, version-specific cleanup and game download observations"
 
 [dependencies]
 chrono.workspace = true
@@ -12,6 +12,7 @@ serde = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 specta.workspace = true
 regex.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

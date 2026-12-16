@@ -3,16 +3,44 @@
 use crate::commands::blocking::run_blocking;
 use crate::commands::host::host_capabilities::{require_host_capability, HostCapability};
 use crate::error::AppError;
-use vrcx_0_host_desktop::asset_bundle_cache::{self, CacheCheckResult, GameDownload, Inventory};
+use crate::state::AppState;
+use tauri::State;
+use vrcx_0_host_desktop::asset_bundle_cache::{
+    self, CacheCheckResult, CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, GameDownload,
+};
 
 #[tauri::command]
 #[specta::specta]
-pub async fn asset_bundle__scan_inventory() -> Result<Inventory, AppError> {
+pub async fn asset_bundle__scan_inventory() -> Result<CacheSnapshot, AppError> {
     require_host_capability(HostCapability::VrchatPathDiscovery)?;
     run_blocking(
         "scan VRChat cache inventory",
         asset_bundle_cache::scan_inventory,
     )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn asset_bundle__clean_old_versions(
+    state: State<'_, AppState>,
+    owner: String,
+    token: String,
+    items: Vec<CacheCleanupItem>,
+) -> Result<Vec<CacheCleanupStatus>, AppError> {
+    require_host_capability(HostCapability::VrchatPathDiscovery)?;
+    let host = state.runtime_host();
+    let scope = host
+        .require_active_scope("Cache cleanup")
+        .map_err(|e| AppError::Custom(e.to_string()))?;
+    if scope.current_user_id != owner || host.is_game_running() {
+        return Err(AppError::Custom(
+            "账号变化或游戏正在运行，请重新核对".into(),
+        ));
+    }
+    run_blocking("clean confirmed world versions", move || {
+        asset_bundle_cache::clean_old_versions(&token, &items)
+    })
     .await
 }
 

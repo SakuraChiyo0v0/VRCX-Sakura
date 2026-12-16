@@ -42,7 +42,16 @@ export const commands = {
             variantVersion
         }),
     assetBundleScanInventory: () =>
-        __TAURI_INVOKE<Inventory>('asset_bundle__scan_inventory'),
+        __TAURI_INVOKE<CacheSnapshot>('asset_bundle__scan_inventory'),
+    assetBundleCleanOldVersions: (
+        owner: string,
+        token: string,
+        items: CacheCleanupItem[]
+    ) =>
+        __TAURI_INVOKE<CacheCleanupStatus[]>(
+            'asset_bundle__clean_old_versions',
+            { owner, token, items }
+        ),
     assetBundleRecentDownloads: () =>
         __TAURI_INVOKE<GameDownload[]>('asset_bundle__recent_downloads'),
     assetBundleCheckVrchatCache: (
@@ -1077,6 +1086,17 @@ export const commands = {
             workspace,
             store
         }),
+    appDatasetSyncCleanCacheVersions: (
+        owner: string,
+        workspace: string,
+        store: string,
+        token: string,
+        items: CacheCleanupItem[]
+    ) =>
+        __TAURI_INVOKE<CacheCleanupStatus[]>(
+            'app__dataset_sync_clean_cache_versions',
+            { owner, workspace, store, token, items }
+        ),
     appDatasetSyncRememberCacheWorlds: (
         owner: string,
         workspace: string,
@@ -4161,10 +4181,30 @@ export type CacheCheckResult = {
     Item3: string;
 };
 
+export type CacheCleanupItem = {
+    entry: Entry;
+    current: WorldMapping;
+    /**  True only for an explicit choice that warned about a possible re-download. */
+    allowMissingCurrent: boolean;
+};
+
+export type CacheCleanupStatus =
+    | 'removed'
+    | 'locked'
+    | 'changed'
+    | 'expired'
+    | 'missingCurrent'
+    | 'unsafe'
+    | 'failed';
+
 export type CacheSnapshot = {
     store: CacheStore;
     inventory: Inventory;
     mappings: WorldMapping[];
+    /**  Process-local scan identity, including for read-only network mounts. */
+    localRoot: string | null;
+    /**  Opaque identifier for the scanned root or the live, opt-in storage worker. */
+    cleanupToken: string | null;
 };
 
 export type CacheStore = {

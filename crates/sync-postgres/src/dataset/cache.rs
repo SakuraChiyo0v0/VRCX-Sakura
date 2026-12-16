@@ -1,8 +1,11 @@
 //! Independent snapshots: large inventories never enter the user data change log.
 use super::{verify_workspace, DatasetStore, StoreError, WorkspaceLock};
 use sqlx::{PgConnection, Row};
+mod cleanup;
+pub use cleanup::{CacheCleaner, CleanupTicket};
 pub use vrcx_0_asset_cache::{
     catalog::{valid_store_id, CacheSnapshot, CacheStore, StoreList, WorldMapping},
+    cleanup::{CacheCleanupItem, CacheCleanupStatus},
     scan::{Inventory, PackageKind},
 };
 use vrcx_0_sync_protocol::dataset::collection::prefix;
@@ -179,11 +182,14 @@ impl DatasetStore {
             }
             mappings.push(v);
         }
+        let cleanup_token = cleanup::live_worker(&mut tx, workspace, owner, store).await?;
         tx.commit().await?;
         Ok(CacheSnapshot {
             store: summary(&row),
             inventory,
             mappings,
+            local_root: None,
+            cleanup_token,
         })
     }
 

@@ -9950,6 +9950,7 @@ dependencies = [
  "sha2",
  "specta",
  "tempfile",
+ "uuid",
 ]
 
 [[package]]
@@ -9976,6 +9977,7 @@ dependencies = [
 name = "vrcx-0-cache-indexer"
 version = "0.1.0"
 dependencies = [
+ "sqlx",
  "tempfile",
  "tokio",
  "vrcx-0-asset-cache",

@@ -1,6 +1,6 @@
 use super::{
-    Binding, CacheSnapshot, DatasetError, DatasetSyncRuntime, Remote, Result, StoreList,
-    WorldMapping,
+    Binding, CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, DatasetError, DatasetSyncRuntime,
+    Remote, Result, StoreList, WorldMapping,
 };
 
 impl DatasetSyncRuntime {
@@ -30,6 +30,46 @@ impl DatasetSyncRuntime {
         let _guard = self.operation.lock().await;
         let (_, remote) = self.cache_connection(Some(workspace)).await?;
         remote.backend.cache_snapshot(workspace, owner, store).await
+    }
+
+    pub async fn clean_cache_versions(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        token: &str,
+        items: &[CacheCleanupItem],
+        active: impl Fn() -> bool,
+    ) -> Result<Vec<CacheCleanupStatus>> {
+        let (remote, ticket) = {
+            let _guard = self.operation.lock().await;
+            let (_, remote) = self.cache_connection(Some(workspace)).await?;
+            if !active() {
+                return Err(DatasetError::Context("当前账号已经变化".into()));
+            }
+            let ticket = remote
+                .backend
+                .request_cache_cleanup(workspace, owner, store, token, items)
+                .await?;
+            (remote, ticket)
+        };
+        // A submitted command may already be executing. Do not block other
+        // synchronization work while waiting, or resubmit on an ambiguous outcome.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(45);
+        while active() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+            if let Some(reply) = remote
+                .backend
+                .cache_cleanup_receipt(workspace, owner, store, &ticket)
+                .await?
+            {
+                if reply.len() == items.len() && active() {
+                    return Ok(reply);
+                }
+                break;
+            }
+        }
+        Err(DatasetError::Context("未确认清理结果，请刷新清单".into()))
     }
 
     pub async fn remember_cache_worlds(

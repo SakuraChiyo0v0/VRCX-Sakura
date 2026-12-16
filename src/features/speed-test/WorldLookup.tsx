@@ -1,129 +1,51 @@
 import { Globe2Icon, SearchIcon, SquareIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { commands, type WorldMapping } from '@/platform/tauri/bindings';
-import {
-    lookupWorld,
-    worldCandidates,
-    worldInput
-} from '@/services/resourceCatalog';
-import type { ResourceCatalog } from '@/services/useResourceCatalog';
-import { useRuntimeStore } from '@/state/runtimeStore';
-import { useVrchatConfigStore } from '@/state/vrchatConfigStore';
+import { worldInput } from '@/services/resourceCatalog';
 import { Button } from '@/ui/shadcn/button';
 import { Input } from '@/ui/shadcn/input';
+import { Progress } from '@/ui/shadcn/progress';
 
-const BATCH = 20;
-const DELAY = 1500;
+import { useWorldLookup } from './WorldLookupProvider';
 
-export function WorldLookup({ catalog }: { catalog: ResourceCatalog }) {
+export function WorldLookup() {
     const { t } = useTranslation();
-    const { owner, data, remember, stale, failed, useLocal } = catalog;
-    const sdk = useVrchatConfigStore((state) =>
-        String(state.snapshot?.sdkUnityVersion || '')
-    );
+    const { catalog, busy, status, start, stop, stopping } = useWorldLookup();
+    const { owner, data, stale, failed, useLocal } = catalog;
     const [value, setValue] = useState('');
-    const [phase, setPhase] = useState<'idle' | 'checking' | 'saving'>('idle');
-    const busy = phase !== 'idle';
-    const [feedback, setFeedback] = useState('');
-    const [queue, setQueue] = useState<string[]>([]);
-    const operation = useRef(0);
+    const [invalid, setInvalid] = useState(false);
     const disabled = !owner || !data || stale || failed;
-    useEffect(
-        () => () => {
-            operation.current += 1;
-        },
-        [owner, stale, failed]
-    );
+    const remaining = status && !status.manual ? status.remaining.length : 0;
 
-    async function identify(manual: boolean) {
-        if (disabled || busy) return;
-        const id = worldInput(value);
-        if (manual && !id) {
-            setFeedback(t('catalog.invalidWorld'));
-            return;
-        }
-        const token = ++operation.current;
-        const active = () =>
-            token === operation.current &&
-            useRuntimeStore.getState().auth.currentUserId === owner;
-        const directories = new Set(
-            data.inventory.entries
-                .filter((e) => e.kind === 'world')
-                .map((e) => e.directory)
-        );
-        const found: WorldMapping[] = [];
-        let checked = 0;
-        setPhase('checking');
-        setFeedback(t('catalog.loading'));
-        try {
-            let candidates = id && manual ? [id] : queue;
-            if (!manual && !candidates.length) {
-                const previous = await commands.appGameLogRecentWorldIds(owner);
-                candidates = worldCandidates(previous, data.mappings);
-            }
-            if (!active()) return;
-            if (!candidates.length) {
-                setFeedback(t('catalog.noHistory'));
-                return;
-            }
-            const batch = candidates.slice(0, BATCH);
-            let failedLookup = false;
-            for (const candidate of batch) {
-                if (checked > 0)
-                    await new Promise((resolve) =>
-                        window.setTimeout(resolve, DELAY)
-                    );
-                if (!active()) return;
-                setFeedback(
-                    t('catalog.checking', {
-                        current: checked + 1,
-                        total: batch.length
-                    })
-                );
-                try {
-                    const link = await lookupWorld(candidate, sdk);
-                    if (!active()) return;
-                    if (link && directories.has(link.directory))
-                        found.push(link);
-                    checked++;
-                } catch {
-                    failedLookup = true;
-                    break;
-                }
-            }
-            if (!active()) return;
-            if (found.length) {
-                // An already submitted database transaction cannot be cancelled by the UI.
-                setPhase('saving');
-                await remember(found);
-            }
-            if (!active()) return;
-            if (!manual) setQueue(candidates.slice(checked));
-            setFeedback(
-                failedLookup
-                    ? t('catalog.lookupFailed')
-                    : manual && !found.length
-                      ? t('catalog.notFound')
-                      : t('catalog.identified', {
-                            checked,
-                            found: found.length
-                        })
-            );
-        } catch {
-            if (active()) setFeedback(t('catalog.lookupFailed'));
-        } finally {
-            if (token === operation.current) setPhase('idle');
-        }
+    function feedback() {
+        if (invalid) return t('catalog.invalidWorld');
+        if (!status) return '';
+        const { checked, found, total, phase, manual } = status;
+        if (phase === 'failed') return t('catalog.lookupFailed');
+        if (phase === 'stopped') return t('catalog.stopped');
+        if (stopping) return t('catalog.stopping');
+        if (phase === 'running')
+            return total
+                ? t('catalog.checking', {
+                      current: Math.min(checked + 1, total),
+                      total
+                  })
+                : t('catalog.loading');
+        if (!total) return t('catalog.noHistory');
+        if (manual && !found) return t('catalog.notFound');
+        return t('catalog.identified', { checked, found });
     }
+
     return (
         <div className="bg-muted/35 flex flex-col gap-2 rounded-lg border p-3">
             <form
                 className="flex flex-wrap items-center gap-2"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    void identify(true);
+                    const id = worldInput(value);
+                    setInvalid(!id);
+                    if (id) start(id);
                 }}
             >
                 <Globe2Icon className="text-muted-foreground size-4 shrink-0" />
@@ -131,7 +53,10 @@ export function WorldLookup({ catalog }: { catalog: ResourceCatalog }) {
                     aria-label={t('catalog.worldInput')}
                     className="min-w-36 flex-1"
                     value={value}
-                    onChange={(event) => setValue(event.target.value)}
+                    onChange={(event) => {
+                        setInvalid(false);
+                        setValue(event.target.value);
+                    }}
                     placeholder={t('catalog.worldInput')}
                     disabled={busy}
                 />
@@ -144,16 +69,13 @@ export function WorldLookup({ catalog }: { catalog: ResourceCatalog }) {
                     <SearchIcon />
                     {t('catalog.verify')}
                 </Button>
-                {phase === 'checking' ? (
+                {busy ? (
                     <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                            operation.current++;
-                            setPhase('idle');
-                            setFeedback(t('catalog.stopped'));
-                        }}
+                        disabled={stopping}
+                        onClick={stop}
                     >
                         <SquareIcon />
                         {t('speed_test.stop')}
@@ -163,11 +85,14 @@ export function WorldLookup({ catalog }: { catalog: ResourceCatalog }) {
                         type="button"
                         variant="secondary"
                         size="sm"
-                        disabled={disabled || busy}
-                        onClick={() => void identify(false)}
+                        disabled={disabled}
+                        onClick={() => {
+                            setInvalid(false);
+                            start();
+                        }}
                     >
-                        {queue.length
-                            ? t('catalog.continue', { remaining: queue.length })
+                        {remaining
+                            ? t('catalog.continue', { remaining })
                             : t('catalog.recent')}
                     </Button>
                 )}
@@ -175,10 +100,29 @@ export function WorldLookup({ catalog }: { catalog: ResourceCatalog }) {
             <p className="text-muted-foreground text-xs">
                 {t(useLocal ? 'catalog.privateLookup' : 'catalog.sharedLookup')}
             </p>
-            {feedback ? (
-                <p role="status" className="text-xs">
-                    {feedback}
-                </p>
+            {status || invalid ? (
+                <div className="flex flex-col gap-2 text-xs tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span role="status">{feedback()}</span>
+                        {status &&
+                        !status.manual &&
+                        status.total > 0 &&
+                        status.phase !== 'done' ? (
+                            <span className="text-muted-foreground">
+                                {t('catalog.savedMatches', {
+                                    found: status.found
+                                })}
+                            </span>
+                        ) : null}
+                    </div>
+                    {status && busy && !status.manual && status.total > 0 ? (
+                        <Progress
+                            aria-label={t('catalog.recent')}
+                            value={status.checked}
+                            max={status.total}
+                        />
+                    ) : null}
+                </div>
             ) : null}
         </div>
     );

@@ -1,0 +1,11 @@
+# Explicit override. The normal compose.yaml and --watch remain read-only.
+services:
+    cache-indexer:
+        command: ['--watch-cleanup']
+        volumes:
+            - type: bind
+              source: '${VRCX_CACHE_ROOT:?Set the absolute Cache-WindowsPlayer path}'
+              target: /cache
+              read_only: false
+              bind:
+                  create_host_path: false

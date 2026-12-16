@@ -5,9 +5,10 @@ use std::{fmt::Display, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
 use vrcx_0_application::profile::ProfileRestoreValidationOutcome;
 use vrcx_0_runtime_host_desktop::dataset_sync::{
-    CacheSnapshot, CollectorStatus, CollectorSwitch, DatabaseConnectionInput, DatasetBackup,
-    DatasetConflict, DatasetDedupPreview, DatasetDedupResult, DatasetPhase, DatasetPreview,
-    DatasetResolution, DatasetStatus, DatasetUploads, StoreList, WorldMapping,
+    CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, CollectorStatus, CollectorSwitch,
+    DatabaseConnectionInput, DatasetBackup, DatasetConflict, DatasetDedupPreview,
+    DatasetDedupResult, DatasetPhase, DatasetPreview, DatasetResolution, DatasetStatus,
+    DatasetUploads, StoreList, WorldMapping,
 };
 
 use crate::{error::AppError, state::AppState};
@@ -125,6 +126,29 @@ pub async fn app__dataset_sync_cache_snapshot(
         return Err(custom("当前账号已经变化"));
     }
     outcome
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__dataset_sync_clean_cache_versions(
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    store: String,
+    token: String,
+    items: Vec<CacheCleanupItem>,
+) -> Result<Vec<CacheCleanupStatus>, AppError> {
+    let host = state.runtime_host();
+    let scope = host.require_active_scope("Cache cleanup").map_err(custom)?;
+    if scope.current_user_id != owner || host.is_game_running() {
+        return Err(custom("账号变化或游戏正在运行，请重新核对"));
+    }
+    host.dataset_sync()
+        .clean_cache_versions(&workspace, &owner, &store, &token, &items, || {
+            host.auth_scope_snapshot().generation_matches(&scope)
+        })
+        .await
+        .map_err(custom)
 }
 
 #[tauri::command]

@@ -1,5 +1,29 @@
 use super::*;
 
+#[test]
+fn local_cleanup_is_bound_to_the_scanned_directory() {
+    let first = TestDir::new("local-token-a");
+    let second = TestDir::new("local-token-b");
+    let token = root_token(&first.path).unwrap();
+    assert_eq!(root_token(&first.path).unwrap(), token);
+    assert_ne!(root_token(&second.path).unwrap(), token);
+    assert_eq!(token.len(), 16);
+}
+
+#[cfg(windows)]
+#[test]
+fn local_cleanup_excludes_network_and_device_paths() {
+    let local = TestDir::new("local-drive");
+    assert!(allow_local_cleanup(&local.path));
+    for path in [
+        r"\\nas\games\Cache-WindowsPlayer",
+        r"\\?\UNC\nas\games\Cache-WindowsPlayer",
+        r"\\.\pipe\unrelated",
+    ] {
+        assert!(!local_volume(Path::new(path)));
+    }
+}
+
 struct TestDir {
     path: PathBuf,
 }

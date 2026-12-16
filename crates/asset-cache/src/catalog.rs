@@ -63,6 +63,10 @@ pub struct CacheSnapshot {
     pub store: CacheStore,
     pub inventory: Inventory,
     pub mappings: Vec<WorldMapping>,
+    /// Process-local scan identity, including for read-only network mounts.
+    pub local_root: Option<String>,
+    /// Opaque identifier for the scanned root or the live, opt-in storage worker.
+    pub cleanup_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

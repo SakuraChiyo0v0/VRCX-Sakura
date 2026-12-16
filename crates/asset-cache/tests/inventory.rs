@@ -123,3 +123,173 @@ fn links_cannot_redirect_the_reader() {
     std::os::unix::fs::symlink(outside.path(), dir.path().join("456")).unwrap();
     assert!(scan_mounted(dir.path()).is_err());
 }
+
+use vrcx_0_asset_cache::{
+    catalog::WorldMapping,
+    cleanup::{clean_versions, valid_request, CacheCleanupItem, CacheCleanupStatus},
+};
+
+const DIRECTORY: &str = "B0AB5102509D4590";
+fn world(root: &Path, variant: i32) -> PathBuf {
+    let path = folder(root, DIRECTORY, variant);
+    fs::write(path.join("__data"), package("BuildPlayer-test", 0)).unwrap();
+    path
+}
+fn candidate(root: &Path) -> CacheCleanupItem {
+    CacheCleanupItem {
+        entry: scan_mounted(root)
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|e| e.version == asset_version(32, 1))
+            .unwrap(),
+        current: WorldMapping {
+            directory: DIRECTORY.into(),
+            version: asset_version(32, 2),
+            world_id: "wrld_00000000-0000-4000-8000-000000000001".into(),
+            name: "Fixture".into(),
+            checked_at: chrono::Utc::now().timestamp(),
+        },
+        allow_missing_current: false,
+    }
+}
+
+#[test]
+fn cleans_the_confirmed_variant_only_and_requires_explicit_sole_copy_consent() {
+    let lab = root();
+    let old = world(lab.path(), 1);
+    let mut item = candidate(lab.path());
+    let apply =
+        |item: &CacheCleanupItem| clean_versions(lab.path(), std::slice::from_ref(item)).unwrap();
+    assert_eq!(apply(&item), [CacheCleanupStatus::MissingCurrent]);
+    assert!(old.join("__data").exists());
+    let keep = world(lab.path(), 2);
+    fs::write(keep.join("__lock"), "").unwrap();
+    assert_eq!(apply(&item), [CacheCleanupStatus::MissingCurrent]);
+    fs::remove_file(keep.join("__lock")).unwrap();
+    let legacy = world(lab.path(), 0);
+    assert!(item.in_inventory(&scan_mounted(lab.path()).unwrap()));
+    assert_eq!(apply(&item), [CacheCleanupStatus::Removed]);
+    assert!(!old.exists());
+    assert!(keep.join("__data").is_file() && legacy.join("__info").is_file());
+    assert_eq!(apply(&item), [CacheCleanupStatus::Changed]);
+    world(lab.path(), 1);
+    item = candidate(lab.path());
+    item.current.version = asset_version(33, 1);
+    item.allow_missing_current = true;
+    assert_eq!(apply(&item), [CacheCleanupStatus::Removed]);
+    assert!(keep.join("__data").is_file() && legacy.join("__info").is_file());
+}
+
+#[test]
+fn a_new_download_after_sole_copy_consent_preserves_both_directories() {
+    let lab = root();
+    let old = world(lab.path(), 1);
+    let mut item = candidate(lab.path());
+    item.allow_missing_current = true;
+    let apply = || clean_versions(lab.path(), std::slice::from_ref(&item)).unwrap();
+    assert!(item.in_inventory(&scan_mounted(lab.path()).unwrap()));
+    let current = world(lab.path(), 2);
+    fs::write(current.join("__lock"), "").unwrap();
+    assert!(!item.in_inventory(&scan_mounted(lab.path()).unwrap()));
+    assert_eq!(apply(), [CacheCleanupStatus::Locked]);
+    fs::remove_file(current.join("__lock")).unwrap();
+    assert!(!item.in_inventory(&scan_mounted(lab.path()).unwrap()));
+    assert_eq!(apply(), [CacheCleanupStatus::Changed]);
+    fs::remove_file(current.join("__info")).unwrap();
+    assert!(!item.in_inventory(&scan_mounted(lab.path()).unwrap()));
+    assert_eq!(apply(), [CacheCleanupStatus::Changed]);
+    assert!(current.join("__data").is_file() && old.join("__data").is_file());
+}
+
+#[test]
+fn refuses_ambiguous_reversed_replayed_and_stale_selections() {
+    let lab = root();
+    let old = world(lab.path(), 1);
+    let item = candidate(lab.path());
+    let now = chrono::Utc::now().timestamp();
+    let valid = |v: CacheCleanupItem| valid_request(&[v], now);
+    assert!(valid(item.clone()));
+    assert!(!valid_request(&[], now));
+    assert!(!valid_request(&[item.clone(), item.clone()], now));
+    for key in [
+        asset_version(32, 1),
+        asset_version(31, 100),
+        asset_version(32, 0),
+        "../unsafe".into(),
+        "11223344555555550000000021000000".into(),
+    ] {
+        let mut invalid = item.clone();
+        invalid.current.version = key;
+        assert!(!valid(invalid));
+    }
+    for mutate in [
+        |it: &mut CacheCleanupItem| it.entry.directory = "../".into(),
+        |it: &mut CacheCleanupItem| it.entry.version = "../".into(),
+        |it: &mut CacheCleanupItem| it.entry.kind = PackageKind::Other,
+        |it: &mut CacheCleanupItem| it.entry.complete = false,
+        |it: &mut CacheCleanupItem| it.entry.locked = true,
+    ] {
+        let mut bad = item.clone();
+        mutate(&mut bad);
+        assert!(clean_versions(lab.path(), &[bad]).is_err());
+    }
+    for age in [-3600, 3600] {
+        let mut stale = item.clone();
+        stale.current.checked_at = now + age;
+        assert!(!valid(stale.clone()));
+        assert_eq!(
+            clean_versions(lab.path(), &[stale]).unwrap(),
+            [CacheCleanupStatus::Expired]
+        );
+    }
+    let mut other = item.clone();
+    other.entry.version = asset_version(30, 1);
+    other.current.version = asset_version(32, 1);
+    assert!(!valid_request(&[item, other], now));
+    assert!(old.join("__data").is_file());
+}
+
+#[test]
+fn skips_locks_unexpected_files_changed_content_and_missing_mounts() {
+    let lab = root();
+    let old = world(lab.path(), 1);
+    world(lab.path(), 2);
+    let item = candidate(lab.path());
+    let apply = || clean_versions(lab.path(), std::slice::from_ref(&item));
+    fs::write(old.join("__lock"), "").unwrap();
+    assert_eq!(apply().unwrap(), [CacheCleanupStatus::Locked]);
+    fs::remove_file(old.join("__lock")).unwrap();
+    fs::write(old.join("custom"), "must remain").unwrap();
+    assert_eq!(apply().unwrap(), [CacheCleanupStatus::Unsafe]);
+    assert_eq!(
+        fs::read_to_string(old.join("custom")).unwrap(),
+        "must remain"
+    );
+    fs::remove_file(old.join("custom")).unwrap();
+    fs::write(old.join("__info"), "-1\n1797255818\n1\n__data\n").unwrap();
+    assert_eq!(apply().unwrap(), [CacheCleanupStatus::Changed]);
+    fs::write(old.join("__data"), package("CAB-test", 0)).unwrap();
+    assert_eq!(apply().unwrap(), [CacheCleanupStatus::Changed]);
+    fs::remove_file(lab.path().join("vrc-version")).unwrap();
+    assert!(apply().is_err());
+    assert!(old.join("__data").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn cleanup_rejects_redirects_to_other_roots_or_files() {
+    let lab = root();
+    let outside = root();
+    let old = world(lab.path(), 1);
+    let other = world(outside.path(), 1);
+    let mut item = candidate(lab.path());
+    item.allow_missing_current = true;
+    fs::remove_file(old.join("__data")).unwrap();
+    std::os::unix::fs::symlink(other.join("__data"), old.join("__data")).unwrap();
+    assert_eq!(
+        clean_versions(lab.path(), &[item]).unwrap(),
+        [CacheCleanupStatus::Unsafe]
+    );
+    assert!(other.join("__data").is_file());
+}

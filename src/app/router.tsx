@@ -19,6 +19,7 @@ import { useGlobalKeyboardShortcuts } from '@/components/layout/useGlobalKeyboar
 import { useSidebarAutoHide } from '@/components/layout/useSidebarAutoHide';
 import { useTrayShortcut } from '@/components/layout/useTrayShortcut';
 import { WindowResizeHandles } from '@/components/layout/WindowResizeHandles';
+import { WorldLookupProvider } from '@/features/speed-test/WorldLookupProvider';
 import { cn } from '@/lib/utils';
 import { recordRouteEnter } from '@/services/telemetry/telemetryPageReach';
 import {
@@ -262,7 +263,9 @@ function AppRouterContent() {
                     data-vrcx-0-surface="route-host"
                     className="vrcx-0-route-host min-h-0 flex-1 overflow-hidden"
                 >
-                    <AppRoutes />
+                    <WorldLookupProvider>
+                        <AppRoutes />
+                    </WorldLookupProvider>
                 </div>
                 <GlobalHosts />
                 <MacNativeMenuActionHost />

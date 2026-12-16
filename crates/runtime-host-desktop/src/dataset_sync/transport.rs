@@ -11,7 +11,10 @@ use vrcx_0_sync_protocol::dataset::{
 };
 
 use super::connection::{dataset_connection_options, DatabaseConnectionInput, DatabaseEngine};
-use super::{CacheSnapshot, DatasetError, Result, StoreList, WorldMapping};
+use super::{
+    CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, DatasetError, Result, StoreList,
+    WorldMapping,
+};
 
 #[async_trait::async_trait]
 pub(super) trait DatasetBackend: Send + Sync {
@@ -29,6 +32,21 @@ pub(super) trait DatasetBackend: Send + Sync {
         store: &str,
         values: &[WorldMapping],
     ) -> Result<()>;
+    async fn request_cache_cleanup(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        token: &str,
+        items: &[CacheCleanupItem],
+    ) -> Result<String>;
+    async fn cache_cleanup_receipt(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        ticket: &str,
+    ) -> Result<Option<Vec<CacheCleanupStatus>>>;
     async fn controls(&self, workspace: &str) -> Result<Vec<Control>>;
     async fn request_collection(
         &self,
@@ -120,6 +138,29 @@ impl DatasetBackend for DatasetStore {
     ) -> Result<()> {
         Ok(self
             .remember_cache_worlds(workspace, owner, store, values)
+            .await?)
+    }
+    async fn request_cache_cleanup(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        token: &str,
+        items: &[CacheCleanupItem],
+    ) -> Result<String> {
+        Ok(self
+            .request_cache_cleanup(workspace, owner, store, token, items)
+            .await?)
+    }
+    async fn cache_cleanup_receipt(
+        &self,
+        workspace: &str,
+        owner: &str,
+        store: &str,
+        ticket: &str,
+    ) -> Result<Option<Vec<CacheCleanupStatus>>> {
+        Ok(self
+            .cache_cleanup_receipt(workspace, owner, store, ticket)
             .await?)
     }
     async fn controls(&self, workspace: &str) -> Result<Vec<Control>> {

@@ -6,7 +6,7 @@ import {
     HardDriveIcon,
     RefreshCwIcon
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -21,15 +21,14 @@ import {
     type ResourceRow,
     versionNumbers
 } from '@/services/resourceCatalog';
-import {
-    useResourceCatalog,
-    type ResourceCatalog
-} from '@/services/useResourceCatalog';
+import type { ResourceCatalog } from '@/services/useResourceCatalog';
 import { Badge } from '@/ui/shadcn/badge';
 import { Button } from '@/ui/shadcn/button';
 import { Input } from '@/ui/shadcn/input';
 
+import { CacheCleanup } from './CacheCleanup';
 import { WorldLookup } from './WorldLookup';
+import { useWorldLookup } from './WorldLookupProvider';
 
 function when(seconds: number | null) {
     return seconds ? new Date(seconds * 1000).toLocaleString() : '—';
@@ -226,7 +225,7 @@ function Contents({ catalog }: { catalog: ResourceCatalog }) {
                     {t('catalog.skipped', { folders: data.inventory.skipped })}
                 </span>
             </div>
-            {!catalog.stale ? <WorldLookup catalog={catalog} /> : null}
+            {!catalog.stale ? <WorldLookup /> : null}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-1">
                     {filters.map((f, i) => (
@@ -292,7 +291,12 @@ function Contents({ catalog }: { catalog: ResourceCatalog }) {
 
 export function CachePanel({ owner }: { owner: string }) {
     const { t } = useTranslation();
-    const catalog = useResourceCatalog(owner);
+    const { catalog, setVisible, busy } = useWorldLookup();
+    useLayoutEffect(() => {
+        setVisible(true);
+        return () => setVisible(false);
+    }, [setVisible]);
+    if (catalog.owner !== owner) return null;
     const {
         id,
         data,
@@ -324,23 +328,33 @@ export function CachePanel({ owner }: { owner: string }) {
                         </span>
                     </>
                 ) : null}
-                <Button
-                    className="ml-auto"
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={loading}
-                    onClick={() => void refresh()}
-                >
-                    <RefreshCwIcon
-                        className={
-                            loading
-                                ? 'animate-spin motion-reduce:animate-none'
-                                : ''
-                        }
-                    />
-                    {t(useLocal ? 'catalog.scan' : 'common.actions.refresh')}
-                </Button>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                    {data ? (
+                        <CacheCleanup
+                            key={JSON.stringify([owner, workspace, id])}
+                            catalog={catalog}
+                            busy={busy}
+                        />
+                    ) : null}
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={loading}
+                        onClick={() => void refresh()}
+                    >
+                        <RefreshCwIcon
+                            className={
+                                loading
+                                    ? 'animate-spin motion-reduce:animate-none'
+                                    : ''
+                            }
+                        />
+                        {t(
+                            useLocal ? 'catalog.scan' : 'common.actions.refresh'
+                        )}
+                    </Button>
+                </div>
             </div>
             {failed || stale ? (
                 <p role="alert" className="text-destructive text-sm">

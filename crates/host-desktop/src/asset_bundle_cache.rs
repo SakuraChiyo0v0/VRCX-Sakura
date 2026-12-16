@@ -1,19 +1,124 @@
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use serde::Serialize;
 
 use crate::vrchat_paths;
-use vrcx_0_asset_cache::{asset_id, asset_version, downloads, scan};
-pub use vrcx_0_asset_cache::{downloads::GameDownload, scan::Inventory};
+use vrcx_0_asset_cache::{asset_id, asset_version, catalog::CacheStore, cleanup, downloads, scan};
+pub use vrcx_0_asset_cache::{
+    catalog::CacheSnapshot,
+    cleanup::{CacheCleanupItem, CacheCleanupStatus},
+    downloads::GameDownload,
+};
 
 pub fn recent_downloads() -> std::io::Result<Vec<GameDownload>> {
     downloads::recent(&vrchat_paths::vrchat_app_data())
 }
 
-pub fn scan_inventory() -> std::io::Result<Inventory> {
-    scan::scan_mounted(&configured_root()?)
+// Salted per process. A config change between preview and confirmation must
+// never redirect a cleanup to a different root, even with identical entries.
+fn root_token(root: &Path) -> std::io::Result<String> {
+    static SALT: OnceLock<RandomState> = OnceLock::new();
+    let identity = (fs::canonicalize(root)?, fs::metadata(root)?.created().ok());
+    Ok(format!(
+        "{:016x}",
+        SALT.get_or_init(RandomState::new).hash_one(identity)
+    ))
+}
+
+// A mapped share must not bypass the storage-side cleanup switch. Unknown
+// volume types remain usable for read-only scans and identification.
+#[cfg(windows)]
+fn local_volume(canonical: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let Some(Component::Prefix(prefix)) = canonical.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return false;
+    };
+    let drive = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    // SAFETY: drive is a valid nul-terminated drive root for the duration of this call.
+    let kind = unsafe { GetDriveTypeW(drive.as_ptr()) };
+    matches!(kind, 2 | 3 | 6) // DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_RAMDISK
+}
+
+#[cfg(target_os = "linux")]
+fn local_volume(canonical: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = fs::metadata(canonical) else {
+        return false;
+    };
+    let device = format!("{}:{}", libc::major(meta.dev()), libc::minor(meta.dev()));
+    fs::read_to_string("/proc/self/mountinfo").is_ok_and(|mounts| {
+        mounts.lines().any(|line| {
+            line.split_ascii_whitespace().nth(2) == Some(device.as_str())
+                && line.split_once(" - ").is_some_and(|(_, rest)| {
+                    matches!(
+                        rest.split_ascii_whitespace().next(),
+                        Some(
+                            "ext2"
+                                | "ext3"
+                                | "ext4"
+                                | "btrfs"
+                                | "xfs"
+                                | "f2fs"
+                                | "zfs"
+                                | "vfat"
+                                | "exfat"
+                                | "ntfs"
+                                | "ntfs3"
+                                | "tmpfs"
+                        )
+                    )
+                })
+        })
+    })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn local_volume(_: &Path) -> bool {
+    false
+}
+
+fn allow_local_cleanup(root: &Path) -> bool {
+    fs::canonicalize(root).is_ok_and(|canonical| local_volume(&canonical))
+}
+
+pub fn scan_inventory() -> std::io::Result<CacheSnapshot> {
+    let root = configured_root()?;
+    let token = root_token(&root)?;
+    let inventory = scan::scan_mounted(&root)?;
+    if root_token(&root)? != token {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(CacheSnapshot {
+        store: CacheStore {
+            id: "@local".into(),
+            label: String::new(),
+            scanned_at: chrono::Utc::now().timestamp(),
+            online: true,
+        },
+        inventory,
+        mappings: Vec::new(),
+        cleanup_token: allow_local_cleanup(&root).then(|| token.clone()),
+        local_root: Some(token),
+    })
+}
+
+pub fn clean_old_versions(
+    token: &str,
+    items: &[CacheCleanupItem],
+) -> std::io::Result<Vec<CacheCleanupStatus>> {
+    let root = configured_root()?;
+    if !allow_local_cleanup(&root) || root_token(&root)? != token {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    cleanup::clean_versions(&root, items)
 }
 
 // A temporarily unreachable custom folder must never target another local cache.

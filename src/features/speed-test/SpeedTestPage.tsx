@@ -36,6 +36,7 @@ import {
     type SpeedTestTarget,
     type SpeedTestTargetKind
 } from './speedTest';
+import { useLookupRunning } from './WorldLookupProvider';
 
 type Slots<T> = Record<SpeedTestTargetKind, T>;
 
@@ -140,7 +141,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 export function SpeedTestPage() {
     const { t } = useTranslation();
-    const [tab, setTab] = useState('network');
+    const identifying = useLookupRunning();
+    const [tab, setTab] = useState(identifying ? 'cache' : 'network');
     const [inputs, setInputs] = useState<Slots<string>>({
         world: '',
         avatar: ''

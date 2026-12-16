@@ -2,6 +2,7 @@
 use sha2::{Digest, Sha256};
 
 pub mod catalog;
+pub mod cleanup;
 pub mod downloads;
 pub mod scan;
 

@@ -32,7 +32,13 @@ const stores = [
     { id: 'b', label: 'Studio', online: true, scannedAt: 140 }
 ];
 const inventory = { entries: [], skipped: 1 };
-const first: CacheSnapshot = { store: stores[0], inventory, mappings: [] };
+const first: CacheSnapshot = {
+    store: stores[0],
+    inventory,
+    mappings: [],
+    localRoot: null,
+    cleanupToken: null
+};
 const mapping: WorldMapping = {
     directory: 'B0AB5102509D4590',
     version: '502a206b000000000000000013000000',
@@ -73,7 +79,12 @@ beforeEach(() => {
             store: stores.find((s) => s.id === id)!
         })
     );
-    vi.mocked(commands.assetBundleScanInventory).mockResolvedValue(inventory);
+    vi.mocked(commands.assetBundleScanInventory).mockResolvedValue({
+        ...first,
+        store: { ...first.store, id: LOCAL_STORE },
+        localRoot: 'root',
+        cleanupToken: 'root'
+    });
 });
 afterEach(cleanup);
 
@@ -109,6 +120,37 @@ describe('store selection', () => {
         expect(
             commands.appDatasetSyncRememberCacheWorlds
         ).toHaveBeenCalledTimes(1);
+    });
+    it('keeps read-only local mappings on the same root and discards them after a path change', async () => {
+        const { result } = run();
+        act(() => result.current.select(LOCAL_STORE));
+        const scan = {
+            ...first,
+            store: { ...first.store, id: LOCAL_STORE },
+            cleanupToken: null,
+            localRoot: 'unc-one'
+        };
+        vi.mocked(commands.assetBundleScanInventory).mockResolvedValue(scan);
+        await act(() => result.current.refresh());
+        await waitFor(() =>
+            expect(result.current.data?.localRoot).toBe('unc-one')
+        );
+        await act(() => result.current.remember([mapping]));
+        await act(() => result.current.refresh());
+        await waitFor(() =>
+            expect(result.current.data?.mappings).toEqual([mapping])
+        );
+        const previous = result.current;
+        vi.mocked(commands.assetBundleScanInventory).mockResolvedValue({
+            ...scan,
+            localRoot: 'unc-two'
+        });
+        await act(() => result.current.refresh());
+        await waitFor(() => expect(result.current.data?.mappings).toEqual([]));
+        await expect(previous.remember([mapping])).rejects.toThrow();
+        expect(
+            commands.appDatasetSyncRememberCacheWorlds
+        ).not.toHaveBeenCalled();
     });
     it('retains the last good snapshot after disconnect but refuses to update it', async () => {
         const { result, client } = run();

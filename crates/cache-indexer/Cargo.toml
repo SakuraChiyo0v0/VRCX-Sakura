@@ -3,7 +3,7 @@ name = "vrcx-0-cache-indexer"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
-description = "Optional read-only NAS cache index publisher"
+description = "NAS cache index publisher with opt-in cleanup of confirmed old versions"
 
 [dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
@@ -11,4 +11,5 @@ vrcx-0-asset-cache = { path = "../asset-cache" }
 vrcx-0-sync-postgres = { path = "../sync-postgres" }
 
 [dev-dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
 tempfile = "3"

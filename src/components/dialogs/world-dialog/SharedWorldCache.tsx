@@ -38,7 +38,7 @@ export function SharedWorldCache({ worldId }: { worldId: string }) {
 // Read only. Shared entries must never enable the local delete/open-folder actions.
 function SharedMatch({ owner, worldId }: { owner: string; worldId: string }) {
     const { t } = useTranslation();
-    const catalog = useResourceCatalog(owner, true);
+    const catalog = useResourceCatalog(owner, { sharedOnly: true });
     const { data, failed, loading, stale, stores, configured } = catalog;
     const sdk = useVrchatConfigStore((state) =>
         String(state.snapshot?.sdkUnityVersion || '')

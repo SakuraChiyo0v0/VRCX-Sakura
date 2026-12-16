@@ -18,7 +18,7 @@ pub enum PackageKind {
     Unknown,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub directory: String,
@@ -66,7 +66,7 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid cache metadata")
 }
 
-fn metadata(path: &Path) -> io::Result<Option<Metadata>> {
+pub(crate) fn metadata(path: &Path) -> io::Result<Option<Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if link(&meta) => Err(invalid()),
         Ok(meta) => Ok(Some(meta)),
@@ -272,23 +272,28 @@ pub fn scan_mounted(root: &Path) -> io::Result<Inventory> {
     Scanner::default().scan(root)
 }
 
+pub(crate) fn read_entry(path: &Path, directory: &str, version: &str) -> io::Result<Entry> {
+    entry(path, directory, version, &Index::new(), &mut Index::new())
+}
+
+pub(crate) fn verify_markers(root: &Path) -> io::Result<()> {
+    if !root.is_absolute() {
+        return Err(invalid());
+    }
+    for name in ["vrc-version", "__info"] {
+        if !metadata(&root.join(name))?.is_some_and(|m| m.is_file()) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+    }
+    Ok(())
+}
+
 impl Scanner {
     pub fn scan(&mut self, root: &Path) -> io::Result<Inventory> {
-        let marker = || -> io::Result<()> {
-            for name in ["vrc-version", "__info"] {
-                if !metadata(&root.join(name))?.is_some_and(|m| m.is_file()) {
-                    return Err(io::ErrorKind::NotFound.into());
-                }
-            }
-            Ok(())
-        };
-        if !root.is_absolute() {
-            return Err(invalid());
-        }
-        marker()?;
+        verify_markers(root)?;
         let mut next = Index::new();
         let inventory = scan(root, &self.previous, &mut next)?;
-        marker()?;
+        verify_markers(root)?;
         self.previous = next;
         Ok(inventory)
     }
