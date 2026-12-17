@@ -8,6 +8,28 @@
 
 **简体中文** · [English](README.en.md) · [下载 Sakura](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) · [更新记录](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases)
 
+## 致谢与项目定位
+
+**VRCX-Sakura 由个人开发者独立维护，维护者与 VRCX 及 VRCX-0 的开发人员均无关联。**
+
+Sakura fork 自 [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0)。好友与房间、世界与模型、群组、活动时间线、截图管理和 Chatbox 等基础能力来自 VRCX-0。感谢 Map1en 和上游贡献者维护这些功能。常规功能与用法见 [VRCX-0 中文文档](https://github.com/Map1en/VRCX-0/blob/master/README.zh-CN.md)。
+
+Sakura 会继续跟随 VRCX-0 主线。遇到对上游用户也有价值的功能，或能独立复现和验证的通用修复，我们会视情况按上游流程反馈。可以先提交 Issue 说明场景和复现步骤，适合独立合入的修复也可以整理成 PR。是否纳入由上游维护者决定。 [上游贡献指南](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
+
+Sakura 的「关于」页面会从 GitHub 获取贡献者名单。暂时无法访问 GitHub 时，显示随版本附带的名单。
+
+Sakura 的流式语音识别参考了 Kikitan Translator。感谢项目作者和贡献者公开这套实现。 [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
+
+## 为什么另建仓库
+
+Sakura 源于维护者自己的使用需求，从多台电脑共享 VRChat 记录，到关机后让 NAS 继续采集好友动态。NAS 采集、多设备同步和语音工具等增强功能由 Sakura 维护者在本仓库开发和发布，相关反馈也在这里处理。整合其他开源工具的能力时，Sakura 会注明功能来源和适用的许可。
+
+**稳定性说明**。Sakura 目前尚未经过广泛测试，日常使用中可能遇到稳定性或兼容性问题。如果你优先考虑稳定性，建议使用 VRCX-0 的正式发布版。 [下载 VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
+
+从 `2.37.0-sakura.11` 起，桌面底栏可直接查看 NAS 托管状态。从 `2.37.0-sakura.10` 起支持 NAS 好友历史采集和模型关联相册。 同步、语音、截图高清预览和测速改进从 `2.37.0-sakura.9` 起提供。已安装版本所包含的功能以对应的 [Release 说明](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) 为准。
+
+Sakura 独立版已停用匿名使用统计，包括安装、启动和版本更新上报。手动检查更新和加载贡献者名单仍会访问 GitHub。
+
 **晚上关机，第二天换一台电脑打开 Sakura，同步后就能看到这段时间的好友动态。** NAS 接手后负责采集，在线的新版桌面会自动暂存自己收到的好友动态。NAS 离线时也能在「好友动态」里查看本机新收到的变化。
 
 - **想全天记录**　查看 [NAS 托管与状态灯](#nas-好友历史采集)，或直接打开 [NAS 部署指南](guides/nas-collector.zh-CN.md)。
@@ -182,28 +204,6 @@ Sakura 按照片里的玩家 ID 匹配，改名仍能找到，同名玩家不会
 从 `2.37.0-sakura.17` 起，缓存列表按世界名或资源类型展示，保留大小、修改时间和版本状态。展开条目可查看差异说明，点 **技术详情** 可核对世界 ID、目录和完整版本信息。搜索仍支持世界 ID、目录名和版本键。清理时，文件版本相同的旧副本会标为「旧资源包」。版本核对和清理规则不变。
 
 当前只核对 Windows 游戏缓存，不提供地图预载或自动清理。实验与限制见[缓存验证记录](openspec/changes/add-resource-cache-catalog/verification.md)。
-
-## 致谢与项目定位
-
-Sakura fork 自 [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0)。好友与房间、世界与模型、群组、活动时间线、截图管理和 Chatbox 等基础能力来自 VRCX-0。感谢 Map1en 和上游贡献者维护这些功能。常规功能与用法见 [VRCX-0 中文文档](https://github.com/Map1en/VRCX-0/blob/master/README.zh-CN.md)。
-
-**VRCX-Sakura 由个人开发者独立维护，维护者与 VRCX 及 VRCX-0 的开发人员均无关联。**
-
-Sakura 的「关于」页面会从 GitHub 获取贡献者名单。暂时无法访问 GitHub 时，显示随版本附带的名单。
-
-Sakura 的流式语音识别参考了 Kikitan Translator。感谢项目作者和贡献者公开这套实现。 [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
-
-### 为什么另建仓库
-
-Sakura 源于维护者自己的使用需求，从多台电脑共享 VRChat 记录，到关机后让 NAS 继续采集好友动态。NAS 采集、多设备同步和语音工具等增强功能由 Sakura 维护者在本仓库开发和发布，相关反馈也在这里处理。整合其他开源工具的能力时，Sakura 会注明功能来源和适用的许可。
-
-**稳定性说明**。Sakura 目前尚未经过广泛测试，日常使用中可能遇到稳定性或兼容性问题。如果你优先考虑稳定性，建议使用 VRCX-0 的正式发布版。 [下载 VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
-
-Sakura 会继续跟随 VRCX-0 主线。遇到对上游用户也有价值的功能，或能独立复现和验证的通用修复，我们会视情况按上游流程反馈。可以先提交 Issue 说明场景和复现步骤，适合独立合入的修复也可以整理成 PR。是否纳入由上游维护者决定。 [上游贡献指南](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
-
-从 `2.37.0-sakura.11` 起，桌面底栏可直接查看 NAS 托管状态。从 `2.37.0-sakura.10` 起支持 NAS 好友历史采集和模型关联相册。 同步、语音、截图高清预览和测速改进从 `2.37.0-sakura.9` 起提供。已安装版本所包含的功能以对应的 [Release 说明](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) 为准。
-
-Sakura 独立版已停用匿名使用统计，包括安装、启动和版本更新上报。手动检查更新和加载贡献者名单仍会访问 GitHub。
 
 ## 维护原则
 

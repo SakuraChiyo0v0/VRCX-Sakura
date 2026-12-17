@@ -8,6 +8,28 @@
 
 [简体中文](README.md) · **English** · [Download Sakura](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) · [Release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases)
 
+## Project and credits
+
+**VRCX-Sakura is independently maintained by an individual developer with no affiliation with the developers of VRCX or VRCX-0.**
+
+Sakura is a fork of [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0). Friends, instances, worlds, avatars, groups, the Activity timeline, screenshots, and Chatbox come from VRCX-0. Thanks to Map1en and the upstream contributors for maintaining these features. See the [VRCX-0 README](https://github.com/Map1en/VRCX-0/blob/master/README.md) for the shared features.
+
+Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
+
+The About dialog loads the contributor list from GitHub and shows a bundled list if GitHub is unavailable.
+
+Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its authors and contributors for sharing their implementation. [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
+
+## Why a separate repository
+
+Sakura grew out of the maintainer's own needs, first to share VRChat history across PCs and later to keep recording friend activity while those PCs were off. The maintainer develops and releases Sakura features such as NAS recording, multi-device sync and the speech tools in this repository, and handles feedback here. When Sakura incorporates features from other open-source tools, it credits the source and identifies the applicable license.
+
+Sakura has had limited testing and may have stability or compatibility issues in everyday use. If stability is your priority, we recommend the official VRCX-0 release. [Download VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
+
+Version `2.37.0-sakura.11` adds the NAS status light to the desktop status bar. Version `2.37.0-sakura.10` adds NAS friend history collection and linked photos in avatar details. Sync, voice, high-resolution screenshot previews and speed test improvements are available from `2.37.0-sakura.9`. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
+
+The standalone Sakura build disables anonymous usage reporting, including install, startup and version reports. Checking for updates and loading contributor names still contact GitHub.
+
 **Shut down one PC at night and open Sakura on another in the morning.** Once it syncs, you can browse overnight friend activity. After handoff, the NAS collects friend history. Updated desktops automatically buffer the changes they receive and show new local activity in the feed even when the NAS is offline.
 
 - **Record around the clock.** See [NAS recording and the status light](#nas-friend-history-collector) or follow the [NAS deployment guide](guides/nas-collector.md).
@@ -182,28 +204,6 @@ Starting with `2.37.0-sakura.15`, **Resource cache** supports continuous identif
 Starting with `2.37.0-sakura.17`, the list shows the world name or resource type, size, modification time and version status. Expand a row for an explanation and choose **Technical details** to see the world ID, directory and full version information. Search still accepts world IDs, directory names and version keys. Cleanup marks older copies with the same file version as “Older package”. Version checks and cleanup rules are unchanged.
 
 The catalog covers Windows game caches. Preloading and automatic cleanup are unavailable. See the [experiment notes](openspec/changes/add-resource-cache-catalog/verification.md) for limitations.
-
-## Project and credits
-
-Sakura is a fork of [Map1en / VRCX-0](https://github.com/Map1en/VRCX-0). Friends, instances, worlds, avatars, groups, the Activity timeline, screenshots, and Chatbox come from VRCX-0. Thanks to Map1en and the upstream contributors for maintaining these features. See the [VRCX-0 README](https://github.com/Map1en/VRCX-0/blob/master/README.md) for the shared features.
-
-**VRCX-Sakura is independently maintained by an individual developer with no affiliation with the developers of VRCX or VRCX-0.**
-
-The About dialog loads the contributor list from GitHub and shows a bundled list if GitHub is unavailable.
-
-Sakura's streaming speech recognition draws on Kikitan Translator. Thanks to its authors and contributors for sharing their implementation. [Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator)
-
-### Why a separate repository
-
-Sakura grew out of the maintainer's own needs, first to share VRChat history across PCs and later to keep recording friend activity while those PCs were off. The maintainer develops and releases Sakura features such as NAS recording, multi-device sync and the speech tools in this repository, and handles feedback here. When Sakura incorporates features from other open-source tools, it credits the source and identifies the applicable license.
-
-Sakura has had limited testing and may have stability or compatibility issues in everyday use. If stability is your priority, we recommend the official VRCX-0 release. [Download VRCX-0](https://github.com/Map1en/VRCX-0/releases/latest)
-
-Sakura will continue to follow VRCX-0. When a feature could benefit upstream users or a general fix can be reproduced and verified independently, we may share it through the upstream contribution process. That may mean opening an issue with the use case and steps to reproduce, or submitting a focused pull request. The upstream maintainers decide what to accept. [Upstream contribution guide](https://github.com/Map1en/VRCX-0/blob/master/CONTRIBUTING.md)
-
-Version `2.37.0-sakura.11` adds the NAS status light to the desktop status bar. Version `2.37.0-sakura.10` adds NAS friend history collection and linked photos in avatar details. Sync, voice, high-resolution screenshot previews and speed test improvements are available from `2.37.0-sakura.9`. See the [release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases) for the features in your installed version.
-
-The standalone Sakura build disables anonymous usage reporting, including install, startup and version reports. Checking for updates and loading contributor names still contact GitHub.
 
 ## Maintenance principles
 
