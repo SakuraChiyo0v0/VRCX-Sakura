@@ -33,6 +33,7 @@ import {
 } from '@/ui/shadcn/dropdown-menu';
 
 import type { FeedViewMode } from '../feedColumnsState';
+import { useFeedCalendar } from '../useFeedCalendar';
 import { FeedSearchBox } from './FeedSearchBox';
 import { FeedViewModeToggle } from './FeedViewModeToggle';
 
@@ -172,6 +173,7 @@ export const FeedToolbar = memo(function FeedToolbar({
     const feedPersistenceDisabled = usePreferencesStore(
         (state) => state.feedPersistenceDisabled
     );
+    const calendar = useFeedCalendar();
     const {
         activeFilters,
         dateFrom,
@@ -267,6 +269,7 @@ export const FeedToolbar = memo(function FeedToolbar({
                     onSearchDraftChange={onSearchDraftChange}
                     dateFilter={
                         <DateRangeFilter
+                            {...calendar}
                             label={t('view.feed.date_range')}
                             onChange={onDateRangeChange}
                             dateFrom={dateFrom}

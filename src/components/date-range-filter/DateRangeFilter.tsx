@@ -16,11 +16,15 @@ export function DateRangeFilter({
     dateFrom,
     dateTo,
     onChange,
+    onVisibleMonthChange,
+    mutedDates,
     label: rangeLabel
 }: {
     dateFrom: string;
     dateTo: string;
     onChange(from: string, to: string): void;
+    onVisibleMonthChange?(month: Date | null): void;
+    mutedDates?: Date[];
     label: string;
 }) {
     const todayDate = useTodayDate();
@@ -33,6 +37,9 @@ export function DateRangeFilter({
             const from = parseDateInput(dateFrom);
             const to = parseDateInput(dateTo);
             setDateDraftRange(from || to ? { from, to } : undefined);
+            onVisibleMonthChange?.(from ?? todayDate);
+        } else {
+            onVisibleMonthChange?.(null);
         }
         setDateFilterOpen(open);
     }
@@ -42,12 +49,12 @@ export function DateRangeFilter({
         } else {
             onChange(dateDraftFrom, dateDraftTo);
         }
-        setDateFilterOpen(false);
+        onDateFilterOpenChange(false);
     }
     function onClearDateFilter() {
         setDateDraftRange(undefined);
         onChange('', '');
-        setDateFilterOpen(false);
+        onDateFilterOpenChange(false);
     }
     const { t } = useTranslation();
     const weekStartsOn = usePreferencesStore((state) => state.weekStartsOn);
@@ -87,6 +94,14 @@ export function DateRangeFilter({
                     mode="range"
                     numberOfMonths={2}
                     defaultMonth={dateDraftRange?.from ?? todayDate}
+                    onMonthChange={onVisibleMonthChange}
+                    modifiers={
+                        mutedDates ? { emptyDay: mutedDates } : undefined
+                    }
+                    modifiersClassNames={{
+                        emptyDay:
+                            '[&:not([data-selected])_button:not(:hover)]:text-muted-foreground/55'
+                    }}
                     selected={dateDraftRange}
                     disabled={{ after: todayDate }}
                     weekStartsOn={weekStartsOn}

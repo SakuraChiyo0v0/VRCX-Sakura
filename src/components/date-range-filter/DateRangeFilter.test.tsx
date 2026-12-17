@@ -11,6 +11,35 @@ import { DateRangeFilter } from './DateRangeFilter';
 describe('DateRangeFilter tooltip composition', () => {
     afterEach(cleanup);
 
+    it('dims empty days without disabling range selection', async () => {
+        const onVisibleMonthChange = vi.fn();
+        const user = userEvent.setup();
+        render(
+            <DateRangeFilter
+                dateFrom="2024-05-01"
+                dateTo=""
+                onChange={vi.fn()}
+                onVisibleMonthChange={onVisibleMonthChange}
+                mutedDates={[new Date(2024, 4, 8)]}
+                label="Range"
+            />
+        );
+        await user.click(screen.getByRole('button', { name: /Range:/ }));
+        const popup = await screen.findByRole('dialog');
+        expect(onVisibleMonthChange).toHaveBeenCalledWith(new Date(2024, 4, 1));
+        const empty = popup.querySelector<HTMLButtonElement>(
+            '[data-day="2024-05-08"] button'
+        )!;
+        expect(empty.parentElement?.className).toContain(
+            'text-muted-foreground/55'
+        );
+        expect(empty.disabled).toBe(false);
+        await user.click(empty);
+        expect(popup.textContent).toContain('2024-05-01 - 2024-05-08');
+        await user.keyboard('{Escape}');
+        expect(onVisibleMonthChange).toHaveBeenLastCalledWith(null);
+    });
+
     it('keeps the calendar usable after hover and after closing', async () => {
         const onChange = vi.fn();
         render(
