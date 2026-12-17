@@ -1774,6 +1774,10 @@
                 "all_types": "全部",
                 "type_summary": "類型：{types}",
                 "more_types": "{type} +{count}",
+                "avatar_all": "所有角色",
+                "avatar_public": "推測公開的角色",
+                "avatar_private": "推測私有的角色",
+                "avatar_hint": "點擊切換。鎖表示穿戴者擁有封面檔案，公開狀態僅為推測。資訊不足的角色只在全部中顯示。",
                 "grouped_friends_only": "僅已分組好友",
                 "view_summary": "檢視：{view}",
                 "view_label": "檢視"

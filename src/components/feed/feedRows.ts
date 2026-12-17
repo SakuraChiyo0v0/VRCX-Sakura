@@ -27,6 +27,27 @@ export function normalizeFeedId(value: unknown) {
         : String(value ?? '').trim();
 }
 
+export type AvatarVisibility = 'all' | 'public' | 'private';
+
+export function inferAvatarVisibility(ownerId: unknown, userId: unknown) {
+    const owner = normalizeFeedId(ownerId);
+    const wearer = normalizeFeedId(userId);
+    if (!owner || !wearer) return 'unknown';
+    return owner === wearer ? 'private' : 'public';
+}
+
+export function filterAvatarRows(
+    rows: FeedRow[],
+    visibility: AvatarVisibility
+) {
+    if (visibility === 'all') return rows;
+    return rows.filter(
+        (row) =>
+            row.type === 'Avatar' &&
+            inferAvatarVisibility(row.ownerId, row.userId) === visibility
+    );
+}
+
 export function isUserIdLike(value: unknown) {
     return isUserId(normalizeFeedId(value));
 }

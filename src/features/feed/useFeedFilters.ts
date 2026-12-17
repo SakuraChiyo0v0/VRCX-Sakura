@@ -6,6 +6,7 @@ import {
     useState
 } from 'react';
 
+import type { AvatarVisibility } from '@/components/feed/feedRows';
 import {
     FEED_FILTER_TYPES,
     isFeedFilterType,
@@ -33,6 +34,13 @@ export function useFeedFilters({
     const [dateFrom, setDateFrom] = useState('');
     const [dateTo, setDateTo] = useState('');
     const [activeFilters, setActiveFilters] = useState<FeedFilterType[]>([]);
+    const [avatarVisibility, setAvatarVisibility] =
+        useState<AvatarVisibility>('all');
+    const cycleAvatarVisibility = useCallback(() => {
+        setAvatarVisibility((value) =>
+            value === 'all' ? 'public' : value === 'public' ? 'private' : 'all'
+        );
+    }, []);
     const [favoritesOnly, setFavoritesOnly] = useState(false);
     const normalizedRouteScopedUserIds = useMemo(
         () => normalizeScopedUserIds(routeScopedUserIds),
@@ -62,6 +70,7 @@ export function useFeedFilters({
     }, [normalizedRouteScopedUserIds, setUserScope]);
 
     const setFeedFilters = useCallback((nextFilters: FeedFilterType[]) => {
+        setAvatarVisibility('all');
         const nextUniqueFilters = normalizeFeedFilters(nextFilters);
         setActiveFilters(
             nextUniqueFilters.length === FEED_FILTER_TYPES.length
@@ -71,6 +80,7 @@ export function useFeedFilters({
     }, []);
 
     const toggleFeedFilter = useCallback((filter: FeedFilterType) => {
+        setAvatarVisibility('all');
         setActiveFilters((current) => {
             const nextFilters = current.includes(filter)
                 ? current.filter((entry) => entry !== filter)
@@ -100,6 +110,8 @@ export function useFeedFilters({
 
     return {
         activeFilters,
+        avatarVisibility,
+        cycleAvatarVisibility,
         deferredScopedUserIds,
         scopedUserIds,
         setUserScope,

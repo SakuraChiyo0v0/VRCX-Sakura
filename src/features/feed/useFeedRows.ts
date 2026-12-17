@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
     getFeedRowId,
+    filterAvatarRows,
+    type AvatarVisibility,
     normalizeFeedId as normalizeId,
     resolveDisplayNameCandidate,
     resolveFeedUserId
@@ -39,6 +41,7 @@ import {
 import { useFeedRevision } from './useFeedRevision';
 
 type UseFeedRowsOptions = {
+    avatarVisibility?: AvatarVisibility;
     activeFilters: FeedFilterType[];
     dateFrom: string;
     dateTo: string;
@@ -49,6 +52,7 @@ type UseFeedRowsOptions = {
 };
 
 export function useFeedRows({
+    avatarVisibility = 'all',
     activeFilters,
     dateFrom,
     dateTo,
@@ -102,6 +106,7 @@ export function useFeedRows({
         () =>
             JSON.stringify({
                 activeFilters,
+                avatarVisibility,
                 currentUserId,
                 favoriteUserIds,
                 feedPersistenceDisabled,
@@ -111,6 +116,7 @@ export function useFeedRows({
             }),
         [
             activeFilters,
+            avatarVisibility,
             currentUserId,
             favoriteUserIds,
             feedPersistenceDisabled,
@@ -170,8 +176,9 @@ export function useFeedRows({
 
     const commitRowsToWindow = useCallback(
         (nextRows: FeedRow[], edge: 'latest' | 'oldest') => {
-            const retainedRows = retainFeedRowWindow(nextRows, edge);
-            if (retainedRows !== nextRows) {
+            const visibleRows = filterAvatarRows(nextRows, avatarVisibility);
+            const retainedRows = retainFeedRowWindow(visibleRows, edge);
+            if (retainedRows !== visibleRows) {
                 if (edge === 'latest') {
                     cursorRef.current = resolveLastFeedCursor(retainedRows);
                     if (
@@ -187,7 +194,7 @@ export function useFeedRows({
             rowsRef.current = retainedRows;
             setRows(retainedRows);
         },
-        [feedPersistenceDisabled, updateHasUnloadedLatest]
+        [avatarVisibility, feedPersistenceDisabled, updateHasUnloadedLatest]
     );
 
     useEffect(() => {
@@ -434,8 +441,12 @@ export function useFeedRows({
                         return;
                     }
                     loadedKeyRef.current = requestKey;
-                    rowsRef.current = searchRows;
-                    setRows(searchRows);
+                    const matches = filterAvatarRows(
+                        searchRows,
+                        avatarVisibility
+                    );
+                    rowsRef.current = matches;
+                    setRows(matches);
                     setLoadStatus('ready');
                 })
                 .catch((error: unknown) => {
@@ -527,6 +538,7 @@ export function useFeedRows({
     }, [
         activeFilters,
         feedRevision,
+        avatarVisibility,
         commitRowsToWindow,
         createMergeOptionsBuilder,
         currentUserId,
@@ -582,7 +594,10 @@ export function useFeedRows({
                         const previousKeys = new Set(
                             rowsRef.current.map(getFeedRowId)
                         );
-                        const added = result.rows.reduce(
+                        const added = filterAvatarRows(
+                            result.rows,
+                            avatarVisibility
+                        ).reduce(
                             (count, row) =>
                                 previousKeys.has(getFeedRowId(row))
                                     ? count
@@ -603,6 +618,7 @@ export function useFeedRows({
                 });
         });
     }, [
+        avatarVisibility,
         commitRowsToWindow,
         createMergeOptionsBuilder,
         currentUserId,
@@ -613,6 +629,12 @@ export function useFeedRows({
         searchMode
     ]);
 
+    useEffect(
+        () => () => {
+            requestIdRef.current += 1;
+        },
+        []
+    );
     const loadOlder = useCallback(() => {
         const cursor = cursorRef.current;
         if (
@@ -628,31 +650,45 @@ export function useFeedRows({
         }
         const requestId = requestIdRef.current;
         setLoadingOlder(true);
-        feedRepository
-            .queryFeedPage({
-                userId: currentUserId,
-                filters: activeFilters,
-                excludedFavoriteUserIds: hiddenExcludedUserIds,
-                locationHiddenUserIds: hiddenUserIds,
-                favoriteUserIds,
-                favoritesOnly,
-                maxEntries: FEED_PAGE_SIZE,
-                cursor
-            })
-            .then((pageRows) => {
-                if (requestIdRef.current !== requestId) {
-                    return;
-                }
+        // Advance by unfiltered cursors even when an entire page is hidden.
+        // A batched loading state change may not retrigger the list sentinel.
+        const readUntilVisible = async (start: FeedCursor) => {
+            let pageCursor = start;
+            const visited = new Set<string>();
+            while (requestIdRef.current === requestId) {
+                visited.add(JSON.stringify(pageCursor));
+                const pageRows = await feedRepository.queryFeedPage({
+                    userId: currentUserId,
+                    filters: activeFilters,
+                    excludedFavoriteUserIds: hiddenExcludedUserIds,
+                    locationHiddenUserIds: hiddenUserIds,
+                    favoriteUserIds,
+                    favoritesOnly,
+                    maxEntries: FEED_PAGE_SIZE,
+                    cursor: pageCursor
+                });
+                if (requestIdRef.current !== requestId) return;
                 const nextCursor = resolveLastFeedCursor(pageRows);
                 cursorRef.current = nextCursor;
-                setHasMore(
-                    nextCursor !== null && pageRows.length >= FEED_PAGE_SIZE
-                );
-                commitRowsToWindow(
-                    appendUniqueFeedRows(rowsRef.current, pageRows),
-                    'oldest'
-                );
-            })
+                const more =
+                    nextCursor !== null &&
+                    pageRows.length >= FEED_PAGE_SIZE &&
+                    !visited.has(JSON.stringify(nextCursor));
+                setHasMore(more);
+                if (
+                    !more ||
+                    filterAvatarRows(pageRows, avatarVisibility).length
+                ) {
+                    commitRowsToWindow(
+                        appendUniqueFeedRows(rowsRef.current, pageRows),
+                        'oldest'
+                    );
+                    return;
+                }
+                pageCursor = nextCursor;
+            }
+        };
+        void readUntilVisible(cursor)
             .catch((error: unknown) => {
                 if (requestIdRef.current === requestId) {
                     setHasMore(false);
@@ -666,6 +702,7 @@ export function useFeedRows({
             });
     }, [
         activeFilters,
+        avatarVisibility,
         commitRowsToWindow,
         currentUserId,
         favoriteUserIds,

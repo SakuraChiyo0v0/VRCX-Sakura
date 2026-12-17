@@ -1774,6 +1774,10 @@
                 "all_types": "全部",
                 "type_summary": "类型：{types}",
                 "more_types": "{type} +{count}",
+                "avatar_all": "全部模型",
+                "avatar_public": "推测公开的模型",
+                "avatar_private": "推测私有的模型",
+                "avatar_hint": "点击切换。锁表示穿戴者拥有封面文件，公开状态仅为推测。信息不足的模型只在全部中显示。",
                 "grouped_friends_only": "仅已分组好友",
                 "view_summary": "视图：{view}",
                 "view_label": "视图"

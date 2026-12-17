@@ -70,6 +70,7 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 ### Avatar favorites and friend activity (development version)
 
 - **Avatar favorites** — In a VRChat group, choose Clear unknown avatars and verify the group and count before confirming. This removes only non-public `??? / Unknown Author` placeholders in that group. Refresh first in case they are temporarily unavailable. Search results, local favorites and history are excluded.
+- **Feed** — In table view, select Avatar as the only event type. The icon beside search cycles through all, likely public and likely private. A lock means the wearer owns the cover file. Actual visibility may differ. Unknown ownership appears only under All.
 
 ### NAS friend history collector
 

@@ -97,6 +97,25 @@ function renderFilters(userIds: string[] = []) {
 }
 
 describe('Feed toolbar filters', () => {
+    it('cycles the avatar-only visibility filter', async () => {
+        const user = userEvent.setup();
+        renderFilters();
+        await user.click(screen.getByRole('button', { name: 'Type: All' }));
+        await user.click(
+            await screen.findByRole('menuitemcheckbox', { name: 'Avatar' })
+        );
+        await user.keyboard('{Escape}');
+        for (const name of [
+            'All avatars',
+            'Likely public avatars',
+            'Likely private avatars'
+        ]) {
+            await user.click(screen.getByRole('button', { name }));
+        }
+        expect(
+            screen.getByRole('button', { name: 'All avatars' })
+        ).toBeTruthy();
+    });
     it('surfaces grouped friends from the type menu as a removable chip', async () => {
         const user = userEvent.setup();
         renderFilters();

@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import { usePersistedTableColumnSizing } from '@/components/data-table/dataTablePersistence';
+import type { AvatarVisibility } from '@/components/feed/feedRows';
 import type { FeedFilterType } from '@/components/feed/feedTypes';
 import configRepository from '@/repositories/configRepository';
 import { isFeedFilterType } from '@/repositories/feedRepository';
@@ -27,6 +28,7 @@ import {
 
 type UseFeedTableStateOptions = {
     activeFilters: FeedFilterType[];
+    avatarVisibility?: AvatarVisibility;
     dateFrom: string;
     dateTo: string;
     deferredSearchQuery: string;
@@ -38,6 +40,7 @@ type UseFeedTableStateOptions = {
 
 export function useFeedTableState({
     activeFilters,
+    avatarVisibility,
     dateFrom,
     dateTo,
     deferredSearchQuery,
@@ -209,6 +212,7 @@ export function useFeedTableState({
         }));
     }, [
         activeFilters,
+        avatarVisibility,
         dateFrom,
         dateTo,
         deferredSearchQuery,

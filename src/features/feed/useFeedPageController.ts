@@ -83,6 +83,7 @@ export function useFeedPageController({
         setUserScope
     ]);
     const tableModel = useFeedTableState({
+        avatarVisibility: filters.avatarVisibility,
         activeFilters: filters.activeFilters,
         dateFrom: filters.dateFrom,
         dateTo: filters.dateTo,
@@ -93,6 +94,7 @@ export function useFeedPageController({
         setFeedFilters: filters.setFeedFilters
     });
     const feedRows = useFeedRows({
+        avatarVisibility: filters.avatarVisibility,
         activeFilters: filters.activeFilters,
         dateFrom: filters.dateFrom,
         dateTo: filters.dateTo,

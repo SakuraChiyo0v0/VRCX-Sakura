@@ -159,6 +159,8 @@ function FeedTableMode({
     const filterModel = useMemo(
         () => ({
             activeFilters,
+            avatarVisibility: filters.avatarVisibility,
+            cycleAvatarVisibility: filters.cycleAvatarVisibility,
             dateFrom,
             dateTo,
             favoritesOnly,
@@ -168,6 +170,8 @@ function FeedTableMode({
         }),
         [
             activeFilters,
+            filters.avatarVisibility,
+            filters.cycleAvatarVisibility,
             dateFrom,
             dateTo,
             favoritesOnly,

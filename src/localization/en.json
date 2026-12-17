@@ -1777,6 +1777,10 @@
                 "all_types": "All",
                 "type_summary": "Type: {types}",
                 "more_types": "{type} +{count}",
+                "avatar_all": "All avatars",
+                "avatar_public": "Likely public avatars",
+                "avatar_private": "Likely private avatars",
+                "avatar_hint": "Click to cycle. A lock means the wearer owns the image file. Visibility is inferred. Unknowns appear only in All.",
                 "grouped_friends_only": "Grouped friends only",
                 "view_summary": "View: {view}",
                 "view_label": "View"

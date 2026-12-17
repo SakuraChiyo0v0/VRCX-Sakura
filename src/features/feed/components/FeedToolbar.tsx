@@ -1,10 +1,17 @@
-import { ChevronDownIcon, StarIcon } from 'lucide-react';
+import {
+    ChevronDownIcon,
+    StarIcon,
+    GlobeIcon,
+    LockIcon,
+    PersonStandingIcon
+} from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { TableColumnVisibilityMenu } from '@/components/data-table/TableColumnVisibilityMenu';
 import { DateRangeFilter } from '@/components/date-range-filter/DateRangeFilter';
 import { FeedPersistenceDisabledIndicator } from '@/components/feed/FeedPersistenceDisabledIndicator';
+import type { AvatarVisibility } from '@/components/feed/feedRows';
 import type { FeedTableInstance } from '@/components/feed/feedTypes';
 import { PageToolbar, PageToolbarRow } from '@/components/layout/PageScaffold';
 import {
@@ -48,6 +55,8 @@ type FeedToolbarProps = {
         onToggleFeedFilter(filter: FeedFilterType): void;
     };
     filterModel: {
+        avatarVisibility: AvatarVisibility;
+        cycleAvatarVisibility(): void;
         activeFilters: FeedFilterType[];
         dateFrom: string;
         dateTo: string;
@@ -170,8 +179,17 @@ export const FeedToolbar = memo(function FeedToolbar({
         favoritesOnly,
         feedFilterTypes,
         scopedUserIds,
-        searchDraft
+        searchDraft,
+        avatarVisibility,
+        cycleAvatarVisibility
     } = filterModel;
+    const VisibilityIcon =
+        avatarVisibility === 'public'
+            ? GlobeIcon
+            : avatarVisibility === 'private'
+              ? LockIcon
+              : PersonStandingIcon;
+    const visibilityLabel = t(`view.feed.toolbar.avatar_${avatarVisibility}`);
     const {
         onDateRangeChange,
         onClearFeedFilters,
@@ -217,6 +235,28 @@ export const FeedToolbar = memo(function FeedToolbar({
                         onToggleFeedFilter={onToggleFeedFilter}
                     />
                 </ToolbarViews>
+                {activeFilters.length === 1 &&
+                    activeFilters[0] === 'Avatar' && (
+                        <Button
+                            type="button"
+                            variant={
+                                avatarVisibility === 'all'
+                                    ? 'ghost'
+                                    : 'secondary'
+                            }
+                            size="icon"
+                            className="shrink-0"
+                            aria-label={visibilityLabel}
+                            title={
+                                visibilityLabel +
+                                ' · ' +
+                                t('view.feed.toolbar.avatar_hint')
+                            }
+                            onClick={cycleAvatarVisibility}
+                        >
+                            <VisibilityIcon />
+                        </Button>
+                    )}
                 <FeedSearchBox
                     isSearching={isSearching}
                     scopedUserIds={scopedUserIds}

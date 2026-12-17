@@ -207,6 +207,52 @@ describe('useFeedRows', () => {
         ]);
     });
 
+    it.each([true, false])(
+        'advances through hidden avatar pages and stops on repeated cursors (repeat=%s)',
+        async (repeat) => {
+            const hidden = (rowId: number) => ({
+                rowId,
+                created_at: '2026-05-15T00:00:00.000Z',
+                sourceRank: 60,
+                type: 'Avatar',
+                ownerId: 'usr_a',
+                userId: 'usr_a'
+            });
+            const page = Array.from({ length: 80 }, (_, index) =>
+                hidden(81 - index)
+            );
+            const visible = { ...hidden(1), ownerId: 'usr_other' };
+            mocks.queryFeedLatest.mockResolvedValue({
+                rows: [hidden(82)],
+                maxSequence: 0,
+                persistedHasMore: true,
+                persistedCursor: {
+                    createdAt: hidden(82).created_at,
+                    rowId: 82,
+                    sourceRank: 60
+                }
+            });
+            mocks.queryFeedPage
+                .mockResolvedValueOnce(page)
+                .mockResolvedValueOnce(repeat ? page : [visible]);
+            const props: Parameters<typeof useFeedRows>[0] = {
+                ...BASE_PROPS,
+                activeFilters: ['Avatar'],
+                avatarVisibility: 'public'
+            };
+            const { result } = renderHook(() => useFeedRows(props));
+            await flush();
+            expect(result.current.rows).toEqual([]);
+            expect(result.current.hasMore).toBe(true);
+            act(() => result.current.loadOlder());
+            await flush();
+            expect(mocks.queryFeedPage).toHaveBeenCalledTimes(2);
+            expect(mocks.queryFeedPage.mock.calls[1][0].cursor.rowId).toBe(2);
+            expect(result.current.rows).toEqual(repeat ? [] : [visible]);
+            expect(result.current.hasMore).toBe(false);
+        }
+    );
+
     it('loads older cursor pages without trimming them when realtime rows arrive', async () => {
         const persistedCursor = {
             createdAt: '2026-05-15T00:00:00.000Z',
