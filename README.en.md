@@ -75,6 +75,12 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 - **Friends sidebar** — VRChat and local favorite groups have individually collapsible sections by default. Saved preferences take precedence. Toggle grouping in sidebar settings.
 - **Large images** — At 20 MB for avatar and world covers, avatar gallery images, invite attachments and inventory uploads, or above 10 MB for screenshot gallery uploads, you can approve local conversion to a static PNG before continuing the usual crop or upload. The copy is under 10 MB and at most 2000 px per side. Animation and metadata may be lost. Originals stay intact. Inventory drops of 100 MiB or more are rejected before reading.
 
+### Sidebar order, world cleanup and tool switches (from `2.37.0-sakura.21`)
+
+- The friends sidebar follows folder order unless you saved a custom order. Hover over or focus a heading and drag its six-dot handle, or focus the handle and press Up or Down. The main favorites list and each collection tab’s status sections save their orders separately. Reset the main order in sidebar settings.
+- In a VRChat world favorites group with deleted worlds, use the cleanup button and confirm the group and count to remove those favorites. Private or loading worlds, search results and local favorites are excluded.
+- In Tools, toggle Chatbox globally or start and stop voice listening. Listening defaults to translation and reuses the last successfully started mode per account in this window. Switching off also stops reconnection. Click elsewhere on the row for details.
+
 ### NAS friend history collector
 
 The NAS records friend presence, visible location, status, avatar and relationship changes. Periodic profile checks and additional profile history uploads are off by default. Live alerts, friend actions, game logs, screenshots and notes stay on the desktop.
