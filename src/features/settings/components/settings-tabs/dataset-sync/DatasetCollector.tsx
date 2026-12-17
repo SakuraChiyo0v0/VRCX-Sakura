@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CollectorRecoveryInfo } from '@/components/feed/CollectorRecoveryInfo';
 import {
     datasetSyncService,
     type CollectorStatus,
@@ -213,14 +214,14 @@ export function DatasetCollector({
                                     `${scope}.${collectorMessage(info, unavailable)}`
                                 )}
                     </span>
+                    {info && (
+                        <CollectorRecoveryInfo
+                            info={info}
+                            unavailable={unavailable}
+                        />
+                    )}
                     {info?.device && (
                         <>
-                            <span className="break-all">
-                                {t(`${scope}.identity`, {
-                                    owner,
-                                    device: info.device
-                                })}
-                            </span>
                             <span>
                                 {t(`${scope}.times`, {
                                     heartbeat: collectorTime(
@@ -248,12 +249,7 @@ export function DatasetCollector({
                             </span>
                         </>
                     )}
-                    {info?.gap && (
-                        <span className="text-destructive">
-                            {t(`${scope}.gap`, { gap: info.gap })}
-                        </span>
-                    )}
-                    {info?.blocker && (
+                    {info?.blocker && !info.managed && (
                         <span className="text-destructive">{info.blocker}</span>
                     )}
                 </span>

@@ -10,7 +10,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc as async_mpsc;
+use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http, Message};
 use tokio_tungstenite::{client_async_tls, MaybeTlsStream, WebSocketStream};
@@ -18,11 +18,12 @@ use uuid::Uuid;
 
 use super::{
     audio, translation, VoiceChatbox, VoiceContext, VoiceIssue, VoiceLanguage, VoiceListeningMode,
-    VoicePhase, VoicePreview, VoiceSettings, VoiceTranslationProvider, TARGET_LANGUAGES,
+    VoicePhase, VoicePreview, VoiceSettings,
 };
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(12);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
+const UTTERANCE_QUEUE_CAPACITY: usize = 8;
 const CAPTION_QUEUE_CAPACITY: usize = 4;
 const CAPTION_MAX_AGE: Duration = Duration::from_secs(12);
 const CAPTION_MIN_INTERVAL: Duration = Duration::from_secs(3);
@@ -35,7 +36,37 @@ const STREAM_ENDPOINT: &str =
     "wss://speech.platform.bing.com/speech/recognition/edge/interactive/v1";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-type AudioReceiver = async_mpsc::Receiver<Result<Vec<u8>, VoiceIssue>>;
+type AudioReceiver = broadcast::Receiver<Result<Vec<u8>, VoiceIssue>>;
+
+// Use bounded rings with one receiver. If it falls behind, resume at the oldest
+// retained entry instead of terminating capture or letting stale speech pile up.
+async fn next_caption<T: Clone>(
+    receiver: &mut broadcast::Receiver<T>,
+    runtime: &VoiceChatbox,
+    id: u32,
+) -> Option<T> {
+    loop {
+        match receiver.recv().await {
+            Ok(item) => return Some(item),
+            Err(RecvError::Lagged(count)) => runtime.note_skipped(id, count, 0),
+            Err(RecvError::Closed) => return None,
+        }
+    }
+}
+
+async fn next_audio(
+    audio: &mut AudioReceiver,
+    runtime: &VoiceChatbox,
+    id: u32,
+) -> Result<Vec<u8>, VoiceIssue> {
+    loop {
+        match audio.recv().await {
+            Ok(frame) => return frame,
+            Err(RecvError::Lagged(count)) => runtime.note_skipped(id, 0, count),
+            Err(RecvError::Closed) => return Err(VoiceIssue::DeviceUnavailable),
+        }
+    }
+}
 
 struct Turn {
     id: String,
@@ -236,9 +267,8 @@ where
 }
 
 async fn connect(language: &str, proxy: Option<&str>) -> Result<(Socket, Turn), VoiceIssue> {
-    let client = option_env!("SAKURA_KIKITAN_CLIENT").ok_or(VoiceIssue::ServiceUnavailable)?;
-    let version =
-        option_env!("SAKURA_KIKITAN_CLIENT_VERSION").ok_or(VoiceIssue::ServiceUnavailable)?;
+    let client = option_env!("SAKURA_KIKITAN_CLIENT").ok_or(VoiceIssue::Unsupported)?;
+    let version = option_env!("SAKURA_KIKITAN_CLIENT_VERSION").ok_or(VoiceIssue::Unsupported)?;
     let handshake = request(language, client, version)?;
     let mut socket = tokio::time::timeout(CONNECTION_TIMEOUT, async {
         let stream =
@@ -251,6 +281,9 @@ async fn connect(language: &str, proxy: Option<&str>) -> Result<(Socket, Turn), 
             .map_err(|error| match error {
                 tungstenite::Error::Http(response) if response.status() == 429 => {
                     VoiceIssue::RateLimited
+                }
+                tungstenite::Error::Http(response) if response.status().is_server_error() => {
+                    VoiceIssue::ServiceUnavailable
                 }
                 tungstenite::Error::Http(_) => VoiceIssue::ServiceRejected,
                 _ => VoiceIssue::NetworkUnavailable,
@@ -284,16 +317,20 @@ async fn reconnect(
     loop {
         tokio::select! {
             result = &mut connection => return result,
-            frame = audio.recv() => {
-                frame.ok_or(VoiceIssue::DeviceUnavailable)??;
+            frame = audio.recv() => match frame {
+                Ok(result) => { result?; }
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return Err(VoiceIssue::DeviceUnavailable),
             }
         }
     }
 }
 
+#[derive(Clone)]
 struct FinalSpeech {
     text: String,
-    target_language: String,
+    revision: u32,
+    targets: Vec<String>,
     recognized_at: Instant,
 }
 
@@ -305,9 +342,7 @@ pub(super) async fn listen(
     end: mpsc::Receiver<()>,
     context: VoiceContext,
 ) -> Result<(), VoiceIssue> {
-    let (finished, mut utterances) = async_mpsc::channel::<FinalSpeech>(8);
-    let (output, mut outgoing) =
-        async_mpsc::channel::<(VoicePreview, Instant)>(CAPTION_QUEUE_CAPACITY);
+    let (finished, utterances) = broadcast::channel(UTTERANCE_QUEUE_CAPACITY);
     let credentials = {
         let state = runtime.lock();
         if state.id != id {
@@ -315,60 +350,71 @@ pub(super) async fn listen(
         }
         state.baidu_credentials.clone()
     };
-    let client = match mode {
-        VoiceListeningMode::Translation => Some(runtime.translation_client()?),
+    let translator = match mode {
+        VoiceListeningMode::Translation => Some(translation::Translator::new(
+            runtime.translation_client()?,
+            &settings,
+            credentials,
+        )),
         VoiceListeningMode::Transcription => None,
     };
+    tokio::select! {
+        result = stream(runtime, id, &settings, end, finished, &context) => result,
+        result = relay(runtime, id, &context, utterances, translator) => result,
+    }
+}
+
+async fn relay(
+    runtime: &VoiceChatbox,
+    id: u32,
+    context: &VoiceContext,
+    mut utterances: broadcast::Receiver<FinalSpeech>,
+    mut translator: Option<translation::Translator>,
+) -> Result<(), VoiceIssue> {
+    let (output, mut outgoing) =
+        broadcast::channel::<(VoicePreview, Instant)>(CAPTION_QUEUE_CAPACITY);
     let process = async {
-        while let Some(utterance) = utterances.recv().await {
-            ensure_context(runtime, &context)?;
-            let Some(preview) = runtime.begin_preview(id, utterance.text) else {
-                return Ok(());
+        while let Some(utterance) = next_caption(&mut utterances, runtime, id).await {
+            ensure_context(runtime, context)?;
+            if utterance.recognized_at.elapsed() >= CAPTION_MAX_AGE {
+                runtime.note_skipped(id, 1, 0);
+                continue;
+            }
+            let Some(preview) = runtime.begin_preview(id, utterance.revision, utterance.text)
+            else {
+                continue;
             };
-            let translation = if let Some(ref client) = client {
-                if !runtime.set_phase(id, VoicePhase::Translating) {
-                    return Ok(());
-                }
-                match settings.translation_provider {
-                    VoiceTranslationProvider::Google => {
-                        google_translate(client, &preview.transcript, &utterance.target_language)
-                            .await
-                    }
-                    VoiceTranslationProvider::Baidu => {
-                        translation::baidu_translate(
-                            client,
-                            &preview.transcript,
-                            &utterance.target_language,
-                            credentials.as_deref(),
-                        )
-                        .await
-                    }
-                }
-                .map(Some)
+            let translations = if let Some(translator) = translator.as_mut() {
+                translator
+                    .translate(
+                        &preview.transcript,
+                        utterance.targets,
+                        utterance.recognized_at + CAPTION_MAX_AGE,
+                    )
+                    .await
             } else {
-                Ok(None)
+                Vec::new()
             };
-            ensure_context(runtime, &context)?;
-            let Some(preview) = runtime.finish_preview(id, preview, translation) else {
+            ensure_context(runtime, context)?;
+            let Some(preview) = runtime.finish_preview(id, preview, translations) else {
+                continue;
+            };
+            if preview.send_text.is_some()
+                && output.send((preview, utterance.recognized_at)).is_err()
+            {
                 return Ok(());
-            };
-            if preview.send_text.is_some() {
-                let preview_id = preview.id;
-                if output.try_send((preview, utterance.recognized_at)).is_err() {
-                    runtime.note_caption_skipped(id, preview_id);
-                }
             }
         }
         Ok(())
     };
     let send_to_game = async {
-        while let Some((preview, recognized_at)) = outgoing.recv().await {
-            ensure_context(runtime, &context)?;
+        while let Some((preview, recognized_at)) = next_caption(&mut outgoing, runtime, id).await {
+            ensure_context(runtime, context)?;
             if recognized_at.elapsed() >= CAPTION_MAX_AGE {
-                runtime.note_caption_skipped(id, preview.id);
+                runtime.note_skipped(id, 1, 0);
                 continue;
             }
-            let chars = runtime.send_queued(id, preview, &context);
+            let chars = runtime.send_queued(id, preview, context);
             if chars > 0 {
                 tokio::time::sleep(caption_interval(chars)).await;
             }
@@ -376,7 +422,6 @@ pub(super) async fn listen(
         Ok(())
     };
     tokio::select! {
-        result = stream(runtime, id, &settings, end, finished, &context) => result,
         result = process => result,
         result = send_to_game => result,
     }
@@ -398,7 +443,7 @@ async fn stream(
     id: u32,
     settings: &VoiceSettings,
     end: mpsc::Receiver<()>,
-    finished: async_mpsc::Sender<FinalSpeech>,
+    finished: broadcast::Sender<FinalSpeech>,
     context: &VoiceContext,
 ) -> Result<(), VoiceIssue> {
     let language = match settings.source_language {
@@ -410,7 +455,7 @@ async fn stream(
     let proxy = (runtime.network_proxy)();
     let (mut socket, mut turn) = connect(language, proxy.as_deref()).await?;
     ensure_context(runtime, context)?;
-    let (audio_out, mut audio_in) = async_mpsc::channel(64);
+    let (audio_out, mut audio_in) = broadcast::channel(64);
     let device = settings.device_id.clone();
     std::thread::Builder::new()
         .name("sakura-kikitan-input".into())
@@ -426,9 +471,9 @@ async fn stream(
         loop {
             tokio::select! {
                 _ = &mut deadline, if !ready => return Err(VoiceIssue::Timeout),
-                audio = audio_in.recv() => {
+                audio = next_audio(&mut audio_in, runtime, id) => {
                     ensure_context(runtime, context)?;
-                    let mut pcm = audio.ok_or(VoiceIssue::DeviceUnavailable)??;
+                    let mut pcm = audio?;
                     if !runtime.filter_input(id, &mut pcm) {
                         return Ok(());
                     }
@@ -474,11 +519,12 @@ async fn stream(
                             runtime.set_partial(id, None);
                             let text: String = text.trim().chars().take(4000).collect();
                             if !text.is_empty() {
-                                let Some(target_language) = runtime.target_language(id) else {
+                                let Some((revision, targets)) = runtime.caption_targets(id) else {
                                     return Ok(());
                                 };
-                                finished.try_send(FinalSpeech { text, target_language, recognized_at: Instant::now() })
-                                    .map_err(|_| VoiceIssue::ProcessingOverload)?;
+                                if finished.send(FinalSpeech { text, revision, targets, recognized_at: Instant::now() }).is_err() {
+                                    return Ok(());
+                                }
                             }
                         }
                         Event::Other => {}
@@ -499,71 +545,108 @@ async fn stream(
     }
 }
 
-#[derive(Deserialize)]
-struct GoogleResponse {
-    sentences: Vec<GoogleSentence>,
-}
-
-#[derive(Deserialize)]
-struct GoogleSentence {
-    trans: String,
-}
-
-pub(super) async fn google_translate(
-    client: &reqwest::Client,
-    text: &str,
-    target: &str,
-) -> Result<String, VoiceIssue> {
-    let text = text.trim();
-    if text.is_empty() || text.chars().count() > 4000 || !TARGET_LANGUAGES.contains(&target) {
-        return Err(VoiceIssue::InvalidSettings);
-    }
-    let mut url = reqwest::Url::parse("https://translate.googleapis.com/translate_a/single")
-        .map_err(|_| VoiceIssue::InvalidSettings)?;
-    url.query_pairs_mut().extend_pairs([
-        ("client", "gtx"),
-        ("sl", "auto"),
-        ("tl", target),
-        ("dt", "t"),
-        ("dj", "1"),
-        ("q", text),
-    ]);
-    let response = client.get(url).send().await.map_err(|error| {
-        if error.is_timeout() {
-            VoiceIssue::Timeout
-        } else {
-            VoiceIssue::NetworkUnavailable
-        }
-    })?;
-    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return Err(VoiceIssue::RateLimited);
-    }
-    let result: GoogleResponse = response
-        .error_for_status()
-        .map_err(|_| VoiceIssue::ServiceRejected)?
-        .json()
-        .await
-        .map_err(|error| {
-            if error.is_timeout() {
-                VoiceIssue::Timeout
-            } else {
-                VoiceIssue::InvalidResponse
-            }
-        })?;
-    let translated = result
-        .sentences
-        .into_iter()
-        .map(|sentence| sentence.trans)
-        .collect::<String>();
-    if translated.trim().is_empty() {
-        return Err(VoiceIssue::InvalidResponse);
-    }
-    Ok(translated)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn relay_keeps_sending_after_both_queues_overflow_and_drops_expired_speech() {
+        let (sent, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        let runtime = VoiceChatbox::new(
+            tempfile::tempdir().unwrap().path().join("voice.json"),
+            VoiceContext::default,
+            move |text| {
+                sent.send(text.to_owned()).unwrap();
+                Ok(super::super::ChatboxSendOutcome::Sent { text: text.into() })
+            },
+            || None,
+        );
+        {
+            let mut state = runtime.lock();
+            state.mode = Some(VoiceListeningMode::Transcription);
+            state.phase = VoicePhase::Listening;
+            state.listening = true;
+        }
+        let (finished, utterances) = broadcast::channel(UTTERANCE_QUEUE_CAPACITY);
+        let speak = |index: usize, recognized_at| {
+            assert!(finished
+                .send(FinalSpeech {
+                    text: index.to_string(),
+                    revision: 0,
+                    targets: Vec::new(),
+                    recognized_at,
+                })
+                .is_ok());
+        };
+        // Force a backlog in the recognizer, then overflow the slower OSC sender.
+        for n in 0..100 {
+            speak(n, Instant::now());
+        }
+        let context = VoiceContext::default();
+        let check = async {
+            assert_eq!(messages.recv().await.as_deref(), Some("96"));
+            speak(100, Instant::now() - CAPTION_MAX_AGE);
+            for n in 101..=104 {
+                speak(n, Instant::now());
+            }
+            assert_eq!(messages.recv().await.as_deref(), Some("101"));
+            let snapshot = runtime.snapshot();
+            assert!(snapshot.listening);
+            assert_eq!(snapshot.phase, VoicePhase::Listening);
+            assert_eq!(snapshot.skipped_captions, 92 + 4 + 1 + 3);
+            assert_eq!(snapshot.preview.unwrap().transcript, "104");
+            assert!(snapshot.issue.is_none());
+        };
+        tokio::select! {
+            result = relay(&runtime, 0, &context, utterances, None) => panic!("relay ended: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(10), check) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn full_audio_and_caption_queues_keep_recent_entries_and_capture_running() {
+        let runtime = VoiceChatbox::new(
+            tempfile::tempdir().unwrap().path().join("voice.json"),
+            VoiceContext::default,
+            |_| unreachable!(),
+            || None,
+        );
+        runtime.lock().listening = true;
+        let (frames, mut audio) = broadcast::channel(64);
+        let (raw, mut phrases) = broadcast::channel(8);
+        let (ready, mut captions) = broadcast::channel(CAPTION_QUEUE_CAPACITY);
+        for n in 0..100 {
+            frames.send(Ok(vec![n])).unwrap();
+            raw.send(n).unwrap();
+            ready.send(n).unwrap();
+        }
+        assert_eq!(next_audio(&mut audio, &runtime, 0).await.unwrap(), [36]);
+        assert_eq!(next_caption(&mut phrases, &runtime, 0).await, Some(92));
+        assert_eq!(next_caption(&mut captions, &runtime, 0).await, Some(96));
+        for n in 97..100 {
+            assert_eq!(next_caption(&mut captions, &runtime, 0).await, Some(n));
+        }
+        ready.send(100).unwrap();
+        assert_eq!(next_caption(&mut captions, &runtime, 0).await, Some(100));
+        let snapshot = runtime.snapshot();
+        assert_eq!(snapshot.dropped_audio_frames, 36);
+        assert_eq!(snapshot.skipped_captions, 92 + 96);
+        assert!(snapshot.listening);
+        assert!(snapshot.issue.is_none());
+        frames.send(Err(VoiceIssue::MicPermission)).unwrap();
+        drop(frames);
+        for n in 37..100 {
+            assert_eq!(next_audio(&mut audio, &runtime, 0).await.unwrap(), [n]);
+        }
+        assert_eq!(
+            next_audio(&mut audio, &runtime, 0).await,
+            Err(VoiceIssue::MicPermission)
+        );
+        assert_eq!(
+            next_audio(&mut audio, &runtime, 0).await,
+            Err(VoiceIssue::DeviceUnavailable)
+        );
+    }
 
     #[test]
     fn room_change_invalidates_the_stream_before_any_hypothesis_or_final() {

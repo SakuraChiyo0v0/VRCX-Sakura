@@ -81,6 +81,35 @@ it.each(languageCodes)(
 );
 
 it.each(languageCodes)(
+    'describes multilingual captions and listener recovery in %s',
+    async (locale) => {
+        const { default: messages } = await import(
+            `../localization/${locale}.json`
+        );
+        const voice = messages.voice_tool;
+        for (const key of [
+            'include_original',
+            'target_hint',
+            'provider_microsoft',
+            'microsoft_hint',
+            'chatbox_preview',
+            'rate_limited',
+            'auto_retry',
+            'unexpected_stop',
+            'skipped_audio',
+            'not_sent'
+        ]) {
+            expect(voice[key]).toMatch(/\S/);
+        }
+        expect(voice.skipped_captions).toContain('{count}');
+        expect(voice.translation_notice).toContain('{provider}');
+        const controls = messages.view.tools.chatbox.voice;
+        expect(controls.target_language).toMatch(/\S/);
+        expect(controls.issue.processing_overload).toMatch(/\S/);
+    }
+);
+
+it.each(languageCodes)(
     'describes quick friend favorites in %s',
     async (locale) => {
         const { default: messages } = await import(

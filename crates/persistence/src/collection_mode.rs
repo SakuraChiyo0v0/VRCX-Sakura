@@ -22,6 +22,7 @@ pub(crate) fn ensure_table(db: &DatabaseService) -> Result<()> {
              ) WITHOUT ROWID",
             &Default::default(),
         )?;
+        crate::dataset::standby::ensure_schema(db)?;
         Ok(())
     })
 }
@@ -38,11 +39,17 @@ pub fn set_managed(db: &DatabaseService, owner: &str, managed: bool) -> Result<(
         "UPDATE dataset_sync_collection_mode SET resumed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE account_prefix = @prefix AND resumed_at IS NULL"
     };
-    db.execute_non_query(
-        statement,
-        &ParamsBuilder::new().set("prefix", prefix).build(),
-    )?;
-    Ok(())
+    db.write_transaction(|tx| {
+        let args = ParamsBuilder::new().set("prefix", prefix).build();
+        tx.execute_non_query(statement, &args)?;
+        if !managed {
+            tx.execute_non_query(
+                "UPDATE dataset_sync_standby_source SET active=0 WHERE account_prefix=@prefix AND active=1",
+                &args,
+            )?;
+        }
+        Ok(())
+    })
 }
 
 pub fn is_managed(db: &DatabaseService, owner: &str) -> Result<bool> {
@@ -66,9 +73,13 @@ pub(crate) fn can_compare_profile(
     previous: &str,
 ) -> Result<bool> {
     ensure_table(db)?;
+    // A desktop can compare bios it has actually seen during this assignment.
+    // Keep the older cached value display-only, including after handoff.
     Ok(db
         .execute(
-            INVALID_BASELINE,
+            &format!("{INVALID_BASELINE} AND NOT EXISTS (
+                SELECT 1 FROM dataset_sync_standby_source
+                WHERE account_prefix=@prefix AND active=1 AND julianday(@previous)>=julianday(started_at))"),
             &ParamsBuilder::new()
                 .set("prefix", prefix)
                 .set("previous", previous)

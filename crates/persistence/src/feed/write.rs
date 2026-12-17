@@ -76,13 +76,13 @@ pub fn insert_backfilled_feed(
         let mut inserted = 0;
         let mut rows = Vec::with_capacity(new_entries.len());
         for (table, entry) in new_entries {
-            inserted += insert_feed_entry(tx, &user_prefix, entry)?;
+            inserted += insert_feed_entry(tx, &user_prefix, entry, true)?;
             let row_id = tx.execute("SELECT last_insert_rowid()", &Default::default())?;
             rows.push((table, row_id.first().map_or(0, |row| row_i64(row, 0))));
         }
         for profile_bio in profile_bios {
             if let Some(entry) = apply_backfilled_profile_bio(tx, &user_prefix, profile_bio)? {
-                inserted += insert_feed_entry(tx, &user_prefix, &entry)?;
+                inserted += insert_feed_entry(tx, &user_prefix, &entry, true)?;
             }
         }
         Ok((inserted, rows))
@@ -172,7 +172,15 @@ pub(crate) fn insert_feed_entry(
     tx: &mut DatabaseWriteTransaction<'_>,
     user_prefix: &str,
     entry: &FeedLiveEntry,
+    record_history: bool,
 ) -> Result<u64, Error> {
+    let write = |suffix: &str, sql: &str, args: &crate::common::DbParams| {
+        if record_history {
+            tx.execute_non_query(sql, args)
+        } else {
+            crate::dataset::standby::capture(tx, user_prefix, suffix, args)
+        }
+    };
     let affected = match entry {
         FeedLiveEntry::Gps {
             created_at,
@@ -184,7 +192,7 @@ pub(crate) fn insert_feed_entry(
             time,
             group_name,
             ..
-        } => tx.execute_non_query(
+        } => write("feed_gps",
             &format!("INSERT OR IGNORE INTO {user_prefix}_feed_gps (created_at, user_id, display_name, location, world_name, previous_location, time, group_name) VALUES (@created_at, @user_id, @display_name, @location, @world_name, @previous_location, @time, @group_name)"),
             &ParamsBuilder::new()
                 .set("created_at", created_at.clone())
@@ -216,7 +224,7 @@ pub(crate) fn insert_feed_entry(
             group_name,
             time,
             ..
-        } => tx.execute_non_query(
+        } => write("feed_online_offline",
             &format!("INSERT OR IGNORE INTO {user_prefix}_feed_online_offline (created_at, user_id, display_name, type, location, world_name, time, group_name) VALUES (@created_at, @user_id, @display_name, @type, @location, @world_name, @time, @group_name)"),
             &ParamsBuilder::new()
                 .set("created_at", created_at.clone())
@@ -238,7 +246,7 @@ pub(crate) fn insert_feed_entry(
             previous_status,
             previous_status_description,
             ..
-        } => tx.execute_non_query(
+        } => write("feed_status",
             &format!("INSERT OR IGNORE INTO {user_prefix}_feed_status (created_at, user_id, display_name, status, status_description, previous_status, previous_status_description) VALUES (@created_at, @user_id, @display_name, @status, @status_description, @previous_status, @previous_status_description)"),
             &ParamsBuilder::new()
                 .set("created_at", created_at.clone())
@@ -257,7 +265,7 @@ pub(crate) fn insert_feed_entry(
             bio,
             previous_bio,
             ..
-        } => tx.execute_non_query(
+        } => write("feed_bio",
             &format!("INSERT OR IGNORE INTO {user_prefix}_feed_bio (created_at, user_id, display_name, bio, previous_bio) VALUES (@created_at, @user_id, @display_name, @bio, @previous_bio)"),
             &ParamsBuilder::new()
                 .set("created_at", created_at.clone())
@@ -276,7 +284,7 @@ pub(crate) fn insert_feed_entry(
             current_avatar_image_url,
             previous_current_avatar_image_url,
             ..
-        } => tx.execute_non_query(
+        } => write("feed_avatar",
             &format!("INSERT OR IGNORE INTO {user_prefix}_feed_avatar (created_at, user_id, display_name, owner_id, avatar_name, current_avatar_image_url, previous_current_avatar_image_url) VALUES (@created_at, @user_id, @display_name, @owner_id, @avatar_name, @current_avatar_image_url, @previous_current_avatar_image_url)"),
             &ParamsBuilder::new()
                 .set("created_at", created_at.clone())

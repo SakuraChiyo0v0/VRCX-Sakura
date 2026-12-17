@@ -59,10 +59,23 @@ docker compose -f crates/headless/compose.yaml run --rm collector --confirm-prof
 docker compose -f crates/headless/compose.yaml up -d collector
 ```
 
+## Power loss and recovery
+
+Desktop buffering is available from `2.37.0-sakura.18`. Managed desktops on `2.37.0-sakura.17` or earlier do not keep this copy. No shared filesystem or collector upgrade is required.
+
+1. **Confirm the assignment.** Sync each participating desktop and check that the same account shows NAS mode. A desktop that previously confirmed this assignment can upgrade offline using its local state. Keep Sakura signed in, connected to VRChat and saving feed events.
+2. **Keep local files during the outage.** Hover over the status bar or open **Settings → Integrations → PostgreSQL data sync → Friend activity recording**. The buffer includes about two minutes of overlapping events, some already on the NAS. After a connection failure, missed heartbeat or reported gap, observations awaiting review stay in local SQLite across restarts. They stay out of regular history and cloud backups. Check free disk space during a long outage.
+3. **Restore the original services.** Bring back the same PostgreSQL workspace and collector and resume sync if you paused it. Desktop sync normally runs every 30 seconds. Repeated failures increase the delay to five minutes at most. Desktops wait for the collector to recover, confirm a fresh heartbeat or closed gap and clear its backlog. They then reconcile batches against shared history. A lost receipt retries with the same operation ID. Normal sync distributes recovered history without replaying alerts.
+4. **Check the counts.** The pending count can return to zero while new observations remain in the rolling buffer. Recovered counts only include additions from this desktop during this assignment. A second PC may add nothing if the first already filled the gap. The last reported collector gap is shown in local time and may predate the current outage.
+
+Coverage includes observed presence, visible location, status and status text, avatars, bio changes with a known baseline, friendship changes, display names and trust levels. Recovery does not enable extra profile polling or additional profile uploads. Turning off feed persistence limits buffering to relationship history. Events that no device saw or saved may be lost permanently.
+
+Each PC keeps its own queue. Matching considers account, subject, transition and observation time, preserving identifiable round trips. The usual window is eight seconds, or two seconds for adding and removing friends. Differences in clocks, visibility or ambiguous matches can leave duplicates. Changing the workspace, restoring a profile, replacing a collector or starting a new assignment isolates incompatible queues. Let the original workspace finish reconciling before switching and preserve the original files and key.
+
 ## Recovery
 
 - **Session expired.** Stop the service, repeat the interactive login command and start the service again. Keep the same directory and key through upgrades and container rebuilds.
 - **Database disconnected.** Once activated, the collector can queue observations locally while VRChat remains connected. Check certificates, workspace identity and permissions. Keep the directory intact. The same pending operations retry after recovery.
 - **Identity or assignment conflict.** If `syncError` is `identity_mismatch` or `assignment_conflict`, check the original account, workspace, database revision and device. Recording pauses and the queue is preserved. Restore the original assignment and investigate before changing any files.
 - **Collector interrupted.** Check the last health update, `realtimeConnected`, `localWritable`, `gapStart` and `gapEnd`. Downtime, a lost VRChat connection or a full disk may leave permanent gaps. A quiet session can have a recent `lastSyncAt` and an older `lastUploadAt`.
-- **Return to standalone.** Restore connectivity first. Request the change from the desktop and leave the service running until queued uploads finish and the desktop syncs through the last NAS revision. Then stop the service. There is no automatic or forced takeover.
+- **Return to standalone.** Restore connectivity first. Request the change from the desktop and leave the service running until queued uploads finish and the desktop syncs through the last NAS revision. Then stop the service. Buffering keeps the NAS assignment in place. Forced takeover is unavailable.

@@ -9,7 +9,7 @@ use sqlx::{
 };
 use std::time::Duration;
 use vrcx_0_sync_protocol::dataset::{
-    collection::{history, permits_upload, prefix},
+    collection::{history, permits_upload, prefix, StandbyScope},
     DatasetMutation,
 };
 
@@ -34,6 +34,17 @@ pub struct Control {
     pub gap: Option<String>,
 }
 
+impl Control {
+    pub fn collecting(&self) -> bool {
+        self.online
+            && self.ready
+            && !self
+                .gap
+                .as_deref()
+                .is_some_and(|s| s.trim_end().ends_with("/ open"))
+    }
+}
+
 pub struct Heartbeat<'a> {
     pub owner: &'a str,
     pub device: &'a str,
@@ -46,6 +57,8 @@ pub struct Heartbeat<'a> {
 
 pub enum Writer<'a> {
     Desktop(&'a [Control]),
+    /// Insert-only observations from the desktop's private standby queue.
+    Recovery(&'a StandbyScope),
     Collector {
         owner: &'a str,
         device: &'a str,
@@ -142,11 +155,40 @@ async fn controls(conn: &mut PgConnection) -> Result<Vec<Control>> {
 
 pub(super) async fn authorize(
     conn: &mut PgConnection,
+    workspace: &str,
     writer: &Writer<'_>,
     batch: &[DatasetMutation],
 ) -> Result<()> {
     let current = controls(conn).await?;
     match writer {
+        Writer::Recovery(scope) => {
+            // Recheck under the same workspace lock as the actual writes. A
+            // handoff or heartbeat can race the desktop's preceding read.
+            let valid = current.iter().any(|c| {
+                c.owner == scope.owner
+                    && c.device == scope.device
+                    && !c.releasing
+                    && c.pending == 0
+                    && if c.managed {
+                        c.generation == scope.generation && c.collecting()
+                    } else {
+                        scope.generation.checked_add(1) == Some(c.generation)
+                    }
+            });
+            if !valid
+                || scope.workspace != workspace
+                || scope.generation < 1
+                || scope.profile_id.is_empty()
+                || scope.profile_id == scope.device
+                || batch.iter().any(|m| {
+                    m.base_revision != 0
+                        || m.source_id.as_deref() != Some(scope.profile_id.as_str())
+                        || !permits_upload(&scope.owner, &m.row, false)
+                })
+            {
+                return Err(STALE);
+            }
+        }
         Writer::Desktop(known) => {
             for c in &current {
                 let expected = known
@@ -324,7 +366,7 @@ impl DatasetStore {
                     && c.online
             })
             .ok_or(STALE)?;
-        if c.cutoff > head || (enable && (!c.ready || c.pending != 0)) {
+        if c.cutoff > head || (enable && (!c.collecting() || c.pending != 0)) {
             return Err(STALE);
         }
         sqlx::query(

@@ -59,3 +59,25 @@ export function collectorTime(value: string | null, language: string) {
         { appLocale: language }
     );
 }
+
+/** Collector health uses "RFC3339 / RFC3339" or "RFC3339 / open". */
+export function collectorGap(value: string, language: string, ongoing: string) {
+    const parts = value.split('/').map((part) => part.trim());
+    if (parts.length !== 2) return '—';
+    const [from, to] = parts;
+    const start = new Date(from);
+    if (!Number.isFinite(start.getTime())) return '—';
+    const label = collectorTime(from, language);
+    if (to === 'open') return `${label} – ${ongoing}`;
+    const end = new Date(to);
+    if (!Number.isFinite(end.getTime()) || end < start) return '—';
+    const until =
+        start.toDateString() === end.toDateString()
+            ? formatDateTimeWithPreferences(
+                  to,
+                  { hour: '2-digit', minute: '2-digit' },
+                  { appLocale: language }
+              )
+            : collectorTime(to, language);
+    return `${label} – ${until}`;
+}

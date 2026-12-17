@@ -109,21 +109,24 @@ impl<'a> Events<'a> {
         change: &PreparedMutation<'_>,
         latest: &HashMap<Hash, DatasetRecord>,
         batch: &[PreparedMutation<'_>],
+        recovery: bool,
     ) -> Option<Hash> {
         let event = change.event.as_ref()?;
         let window = event.window_ns as u64;
         let source = change.mutation.source_id.as_deref()?;
         let nearby = self.by_subject.get(&event.subject)?;
 
-        let live = |row: &&IndexedObservation| {
+        // A delayed desktop observation must not resurrect a retired event
+        // merely because it saw the same transition a few milliseconds later.
+        let eligible = |row: &&IndexedObservation| {
             latest
                 .get(&row.canonical_key)
-                .is_some_and(|record| record.row.row.is_some())
+                .is_some_and(|record| recovery || record.row.row.is_some())
         };
         let near = |row: &&IndexedObservation| {
             row.signature == event.signature && row.time_ns.abs_diff(event.observed_at_ns) <= window
         };
-        let mut candidates = nearby.iter().filter(live).filter(near);
+        let mut candidates = nearby.iter().filter(eligible).filter(near);
         let anchor = candidates.next()?;
         let key = anchor.canonical_key;
         if candidates.any(|candidate| candidate.canonical_key != key) {
@@ -146,7 +149,7 @@ impl<'a> Events<'a> {
         if group_end.abs_diff(group_start) > window
             || nearby
                 .iter()
-                .filter(live)
+                .filter(eligible)
                 .any(|other| other.signature != event.signature && between(other.time_ns))
             || batch.iter().any(|other| {
                 let Some(pending) = other.event.as_ref() else {

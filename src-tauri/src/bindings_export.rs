@@ -185,6 +185,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::application::chatbox::app__chatbox_typing_set,
             commands::application::chatbox::app__chatbox_samples_render,
             commands::application::voice_chatbox::app__voice_chatbox_snapshot,
+            commands::application::voice_chatbox::app__voice_chatbox_listener_status,
             commands::application::voice_chatbox::app__voice_chatbox_devices,
             commands::application::voice_chatbox::app__voice_chatbox_save,
             commands::application::voice_chatbox::app__voice_chatbox_start,

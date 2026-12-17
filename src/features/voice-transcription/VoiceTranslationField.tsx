@@ -38,12 +38,16 @@ export function VoiceTranslationField({
                 <FieldLabel htmlFor={id}>
                     {label('translation_provider')}
                 </FieldLabel>
-                <div className="w-40 max-w-full min-w-0">
+                <div className="w-48 max-w-full min-w-0">
                     <VoiceSelect
                         id={id}
                         value={editing ? 'baidu' : provider}
                         disabled={disabled}
                         items={[
+                            {
+                                value: 'microsoft',
+                                label: label('provider_microsoft')
+                            },
                             {
                                 value: 'google',
                                 label: label('provider_google')
@@ -54,6 +58,7 @@ export function VoiceTranslationField({
                             if (value === 'baidu' && !baiduConfigured) {
                                 setEditing(true);
                             } else if (
+                                value === 'microsoft' ||
                                 value === 'baidu' ||
                                 value === 'google'
                             ) {

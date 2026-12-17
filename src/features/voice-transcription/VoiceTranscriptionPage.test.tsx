@@ -45,6 +45,8 @@ const idle: VoiceSnapshot = {
         translationProvider: 'google'
     },
     inputLevelDb: null,
+    skippedCaptions: 0,
+    droppedAudioFrames: 0,
     baiduConfigured: false,
     issue: null,
     preview: null,
@@ -255,7 +257,8 @@ describe('VoiceTranscriptionPage', () => {
             preview: {
                 id: 1,
                 transcript: 'old phrase',
-                translation: text,
+                translations: [{ status: 'translated', language: 'en', text }],
+                truncated: true,
                 sendText: payload,
                 sent: true
             }
@@ -327,7 +330,14 @@ describe('VoiceTranscriptionPage', () => {
         const preview = {
             id: 7,
             transcript: '来看看这个',
-            translation: 'Take a look at this.',
+            translations: [
+                {
+                    status: 'translated',
+                    language: 'en',
+                    text: 'Take a look at this.'
+                }
+            ],
+            truncated: false,
             sendText: 'Take a look at this.',
             sent: false
         };
@@ -355,6 +365,204 @@ describe('VoiceTranscriptionPage', () => {
         expect(screen.queryByRole('switch')).toBeNull();
     });
 
+    it('keeps up to four targets in selection order and saves the Chatbox original and Microsoft without credentials', async () => {
+        const user = userEvent.setup();
+        let snapshot: VoiceSnapshot = {
+            ...idle,
+            mode: 'translation',
+            phase: 'listening',
+            listening: true
+        };
+        bridge.appVoiceChatboxSnapshot.mockImplementation(async () => snapshot);
+        bridge.appVoiceChatboxSave.mockImplementation(async (settings) => {
+            snapshot = { ...snapshot, settings };
+        });
+        const view = renderPage();
+        const target = await screen.findByRole('combobox', {
+            name: 'view.tools.chatbox.voice.target_language'
+        });
+        await user.click(target);
+        expect(
+            (
+                await screen.findByRole('option', { name: 'English' })
+            ).getAttribute('aria-disabled')
+        ).toBe('true');
+        for (const name of ['日本語', '한국어', '中文（繁體）']) {
+            await user.click(await screen.findByRole('option', { name }));
+            await waitForSettingsSave();
+        }
+        expect(
+            screen
+                .getByRole('option', { name: 'Deutsch' })
+                .getAttribute('aria-disabled')
+        ).toBe('true');
+        expect(target.textContent).toContain('4/4');
+        expect(snapshot.settings.additionalTargetLanguages).toEqual([
+            'ja',
+            'ko',
+            'zh-TW'
+        ]);
+        await user.click(screen.getByRole('option', { name: 'English' }));
+        await waitForSettingsSave();
+        expect(snapshot.settings.targetLanguage).toBe('ja');
+        expect(snapshot.settings.additionalTargetLanguages).toEqual([
+            'ko',
+            'zh-TW'
+        ]);
+        await user.keyboard('{Escape}');
+        const include = screen.getByRole('checkbox', {
+            name: 'voice_tool.include_original'
+        });
+        expect(include.getAttribute('aria-checked')).toBe('false');
+        await user.click(include);
+        await waitForSettingsSave();
+        await user.click(
+            screen.getByRole('combobox', {
+                name: 'voice_tool.translation_provider'
+            })
+        );
+        await user.click(
+            await screen.findByRole('option', {
+                name: 'voice_tool.provider_microsoft'
+            })
+        );
+        await waitForSettingsSave();
+        expect(bridge.appVoiceChatboxSave).toHaveBeenLastCalledWith(
+            {
+                ...idle.settings,
+                targetLanguage: 'ja',
+                additionalTargetLanguages: ['ko', 'zh-TW'],
+                includeOriginal: true,
+                translationProvider: 'microsoft'
+            },
+            null
+        );
+        expect(screen.queryByLabelText('App ID')).toBeNull();
+        expect(screen.getByText(/voice_tool\.microsoft_hint/)).toBeTruthy();
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+        view.unmount();
+        renderPage();
+        const restored = await screen.findByRole('checkbox', {
+            name: 'voice_tool.include_original'
+        });
+        expect(restored.getAttribute('aria-checked')).toBe('true');
+        expect(screen.getByText('3/4')).toBeTruthy();
+    });
+
+    it('shows per-language results and a combined preview without a false truncation warning', async () => {
+        const snapshot: VoiceSnapshot = {
+            ...idle,
+            listening: true,
+            mode: 'translation',
+            phase: 'listening',
+            settings: {
+                ...idle.settings,
+                includeOriginal: true,
+                additionalTargetLanguages: ['ja', 'ko']
+            },
+            preview: {
+                id: 9,
+                transcript: '欢迎',
+                translations: [
+                    { status: 'translated', language: 'en', text: 'Welcome' },
+                    { status: 'failed', language: 'ja', issue: 'rate_limited' },
+                    { status: 'translated', language: 'ko', text: '환영합니다' }
+                ],
+                sendText: '欢迎\nWelcome\n환영합니다',
+                truncated: false,
+                sent: true
+            }
+        };
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue(snapshot);
+        renderPage();
+        await screen.findByText('voice_tool.rate_limited');
+        expect(screen.getByText('Welcome').getAttribute('lang')).toBe('en');
+        expect(screen.getByText('환영합니다').getAttribute('lang')).toBe('ko');
+        expect(
+            screen
+                .getByText('voice_tool.chatbox_preview')
+                .parentElement?.querySelector('p')?.textContent
+        ).toBe(snapshot.preview?.sendText);
+        expect(screen.queryByText('voice_tool.truncated')).toBeNull();
+        expect(screen.getByText('voice_tool.chatbox_sent')).toBeTruthy();
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...snapshot,
+            issue: 'translation_failed',
+            preview: {
+                ...snapshot.preview,
+                translations: [
+                    {
+                        status: 'failed',
+                        language: 'en',
+                        issue: 'network_unavailable'
+                    }
+                ],
+                sent: false,
+                sendText: null
+            }
+        });
+        await screen.findByText('voice_tool.not_sent');
+        expect(screen.getByText('voice_tool.translation_failed')).toBeTruthy();
+        expect(screen.queryByText('voice_tool.chatbox_preview')).toBeNull();
+        expect(screen.queryByText('voice_tool.chatbox_sent')).toBeNull();
+    });
+
+    it('reports skipped phrases separately from audio loss and keeps pause working through automatic recovery', async () => {
+        const user = userEvent.setup();
+        const active = {
+            ...idle,
+            listening: true,
+            mode: 'transcription',
+            phase: 'listening',
+            skippedCaptions: 7,
+            droppedAudioFrames: 64
+        };
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue(active);
+        renderPage();
+        await screen.findByText(/voice_tool\.skipped_captions/);
+        expect(screen.getByText(/voice_tool\.skipped_audio/)).toBeTruthy();
+        expect(screen.queryByText('voice_tool.include_original')).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...active,
+            phase: 'reconnecting',
+            issue: 'timeout'
+        });
+        await screen.findByText('voice_tool.auto_retry');
+        expect(screen.queryByText('voice_tool.streaming_failed')).toBeNull();
+        expect(bridge.appVoiceChatboxStop).not.toHaveBeenCalled();
+        bridge.appVoiceChatboxStop.mockImplementationOnce(async () => {
+            bridge.appVoiceChatboxSnapshot.mockResolvedValue(idle);
+        });
+        await user.click(
+            screen.getByRole('button', { name: 'voice_tool.stop_listening' })
+        );
+        await screen.findByRole('button', {
+            name: 'voice_tool.start_listening'
+        });
+        expect(bridge.appVoiceChatboxStop).toHaveBeenCalledTimes(1);
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+        expect(screen.queryByText('voice_tool.unexpected_stop')).toBeNull();
+    });
+
+    it('explains an unrecoverable microphone error even on the TTS tab', async () => {
+        const user = userEvent.setup();
+        bridge.appVoiceChatboxSnapshot.mockResolvedValue({
+            ...idle,
+            mode: 'translation',
+            issue: 'mic_permission'
+        });
+        renderPage();
+        const error = await screen.findByRole('alert');
+        expect(error.textContent).toContain('voice_tool.unexpected_stop');
+        expect(error.textContent).toContain('voice_tool.mic_permission');
+        await user.click(screen.getByRole('tab', { name: 'voice_tool.tts' }));
+        expect(screen.getByRole('alert')).toBe(error);
+        expect(screen.queryByText('voice_tool.include_original')).toBeNull();
+        expect(bridge.appVoiceChatboxStart).not.toHaveBeenCalled();
+    });
+
     it('restores an active transcription session on return and pauses only on request', async () => {
         const user = userEvent.setup();
         bridge.appVoiceChatboxStart.mockImplementation(async () => {
@@ -366,7 +574,8 @@ describe('VoiceTranscriptionPage', () => {
                 preview: {
                     id: 12,
                     transcript: '你好',
-                    translation: null,
+                    translations: [],
+                    truncated: false,
                     sendText: '你好',
                     sent: true
                 }

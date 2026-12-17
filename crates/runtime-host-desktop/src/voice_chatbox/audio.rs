@@ -64,7 +64,7 @@ pub(super) mod native {
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample, SupportedStreamConfig};
-    use tokio::sync::mpsc::{error::TrySendError, Sender};
+    use tokio::sync::broadcast::Sender;
 
     use super::{append_pcm, VoiceIssue, FRAME_MS, OUTPUT_HZ};
     use crate::voice_chatbox::VoiceDevice;
@@ -96,25 +96,18 @@ pub(super) mod native {
             let output_samples = OUTPUT_HZ as usize * FRAME_MS / 1000;
             let mut pcm = Vec::with_capacity(output_samples * 2);
             append_pcm(&mut pcm, frame, rate, output_samples);
-            send_frame(&output, pcm)
+            // The receiver counts overruns. A stalled socket must not stop the device.
+            output.send(Ok(pcm)).is_ok()
         });
         if let Err(issue) = result {
-            let _ = output.blocking_send(Err(issue));
-        }
-    }
-
-    fn send_frame<T>(output: &Sender<Result<T, VoiceIssue>>, frame: T) -> Result<bool, VoiceIssue> {
-        match output.try_send(Ok(frame)) {
-            Ok(()) => Ok(true),
-            Err(TrySendError::Closed(_)) => Ok(false),
-            Err(TrySendError::Full(_)) => Err(VoiceIssue::ProcessingOverload),
+            let _ = output.send(Err(issue));
         }
     }
 
     fn capture_frames(
         device: Option<String>,
         end: mpsc::Receiver<()>,
-        mut on_frame: impl FnMut(&[f32], u32) -> Result<bool, VoiceIssue>,
+        mut on_frame: impl FnMut(&[f32], u32) -> bool,
     ) -> Result<(), VoiceIssue> {
         if !matches!(end.try_recv(), Err(mpsc::TryRecvError::Empty)) {
             return Ok(());
@@ -156,7 +149,7 @@ pub(super) mod native {
             pending.append(&mut *buffer.lock().unwrap_or_else(|error| error.into_inner()));
             let complete_length = pending.len() / frame_size * frame_size;
             for frame in pending[..complete_length].chunks_exact(frame_size) {
-                if !on_frame(frame, rate)? {
+                if !on_frame(frame, rate) {
                     return Ok(());
                 }
             }

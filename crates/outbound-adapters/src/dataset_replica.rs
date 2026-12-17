@@ -2,13 +2,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use vrcx_0_contracts::memos::MemoSaveResult;
+pub use vrcx_0_persistence::dataset::standby::StandbyReport;
 use vrcx_0_persistence::profile_backup::{
     create_backup_archive, read_profile_database_version, ProfileBackupKind,
     ProfileBackupManifestMetadata,
 };
 use vrcx_0_persistence::DatabaseService;
 use vrcx_0_persistence::{dataset, memos, secrets};
-use vrcx_0_sync_protocol::dataset::DatasetRow;
+use vrcx_0_sync_protocol::dataset::{collection::StandbyScope, DatasetMutation, DatasetRow};
 
 pub use vrcx_0_persistence::dataset::{
     dependency_rank, portable_config_key, ApplyReport, DatasetAccountPreview, DatasetSnapshot,
@@ -31,6 +32,53 @@ impl LocalDatasetReplica {
 
     pub fn is_managed(&self, owner: &str) -> DatasetReplicaResult<bool> {
         vrcx_0_persistence::collection_mode::is_managed(&self.0, owner)
+    }
+
+    pub fn activate_standby(
+        &self,
+        scope: &StandbyScope,
+        heartbeat: i64,
+        gap: Option<&str>,
+    ) -> DatasetReplicaResult<()> {
+        dataset::standby::activate(&self.0, scope, heartbeat, gap)
+    }
+
+    pub fn interrupt_standby(
+        &self,
+        workspace: &str,
+        profile: &str,
+        owner: Option<&str>,
+    ) -> DatasetReplicaResult<()> {
+        dataset::standby::interrupt(&self.0, workspace, profile, owner)
+    }
+
+    pub fn checkpoint_standby(
+        &self,
+        scope: &StandbyScope,
+        heartbeat: i64,
+        gap: Option<&str>,
+        released: bool,
+    ) -> DatasetReplicaResult<bool> {
+        dataset::standby::checkpoint(&self.0, scope, heartbeat, gap, released)
+    }
+
+    pub fn standby_batch(
+        &self,
+        scope: &StandbyScope,
+    ) -> DatasetReplicaResult<Vec<DatasetMutation>> {
+        dataset::standby::batch(&self.0, scope)
+    }
+
+    pub fn acknowledge_standby(
+        &self,
+        scope: &StandbyScope,
+        receipts: &[(String, bool)],
+    ) -> DatasetReplicaResult<()> {
+        dataset::standby::acknowledge(&self.0, scope, receipts)
+    }
+
+    pub fn standby_report(&self, scope: &StandbyScope) -> DatasetReplicaResult<StandbyReport> {
+        dataset::standby::report(&self.0, scope)
     }
 
     pub fn scan(&self) -> DatasetReplicaResult<DatasetSnapshot> {

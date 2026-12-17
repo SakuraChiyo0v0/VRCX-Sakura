@@ -16,6 +16,8 @@ import type {
     CollectorStatus,
     DatasetSyncStatus
 } from '@/services/datasetSyncService';
+import { collectorGap, collectorTime } from '@/services/useCollectorStatus';
+import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { DatasetCollector } from './DatasetCollector';
@@ -50,6 +52,11 @@ const ready: CollectorStatus = {
     lastHeartbeatAt: '2026-12-09T09:42:00Z',
     lastUploadAt: null,
     pending: 0,
+    localStandby: false,
+    localBuffered: 0,
+    localPending: 0,
+    localRecovered: 0,
+    localIsolated: 0,
     profileHistory: false,
     blocker: null,
     gap: null
@@ -82,8 +89,80 @@ describe('NAS collection mode', () => {
     });
     afterEach(() => {
         cleanup();
+        usePreferencesStore.setState({ feedPersistenceDisabled: false });
         vi.useRealTimers();
         useRuntimeStore.getState().resetRuntimeState();
+    });
+
+    it('distinguishes a saved buffer, disabled recording and a disconnected VRChat session', async () => {
+        usePreferencesStore.setState({ feedPersistenceDisabled: true });
+        openPanel(
+            {
+                managed: true,
+                online: false,
+                ready: false,
+                localStandby: true,
+                localBuffered: 20,
+                localPending: 20,
+                localIsolated: 2,
+                localRecovered: 3
+            },
+            'error'
+        );
+        await screen.findByText(`${label}.buffered`);
+        for (const key of [
+            'local_offline',
+            'local_disabled',
+            'isolated',
+            'recovered',
+            'resume'
+        ]) {
+            expect(screen.getByText(`${label}.${key}`)).toBeTruthy();
+        }
+        act(() => {
+            useRuntimeStore
+                .getState()
+                .setTransportState({ websocketConnected: true });
+            usePreferencesStore.setState({ feedPersistenceDisabled: false });
+        });
+        expect(screen.queryByText(`${label}.local_offline`)).toBeNull();
+        expect(screen.queryByText(`${label}.local_disabled`)).toBeNull();
+    });
+
+    it('keeps existing counts visible if the desktop writer fails', async () => {
+        openPanel(
+            {
+                managed: true,
+                online: false,
+                ready: false,
+                localStandby: false,
+                localBuffered: 5,
+                localPending: 5
+            },
+            'error'
+        );
+        await screen.findByText(`${label}.local_unavailable`);
+        expect(screen.getByText(`${label}.buffered`)).toBeTruthy();
+        expect(screen.queryByText(`${label}.local_offline`)).toBeNull();
+    });
+
+    it('uses local calendar days and times for possible NAS gaps', () => {
+        const start = '2026-12-16T18:27:56.284803982+00:00';
+        const end = '2026-12-16T18:31:02.153248476+00:00';
+        const nextDay = '2026-12-17T18:31:02.153248476+00:00';
+        const first = collectorTime(start, 'zh-CN');
+        expect(first).not.toBe('-');
+        const short = collectorGap(`${start} / ${end}`, 'zh-CN', '至今');
+        expect(short).toContain(first);
+        expect(short).toContain(':31');
+        expect(short).not.toMatch(/284803982|T18|\+00:00/);
+        expect(collectorGap(`${start} / open`, 'zh-CN', '至今')).toBe(
+            `${first} – 至今`
+        );
+        expect(
+            collectorGap(`${start} / ${nextDay}`, 'zh-CN', '至今')
+        ).toContain(collectorTime(nextDay, 'zh-CN'));
+        expect(collectorGap('raw diagnostic text', 'zh-CN', '至今')).toBe('—');
     });
 
     it('requires confirmation and submits the exact previewed binding', async () => {

@@ -37,6 +37,42 @@ afterEach(() => {
     vi.resetAllMocks();
 });
 describe('NAS status bar', () => {
+    it('reads local counts on a cold start while the database is unavailable', async () => {
+        useRuntimeStore
+            .getState()
+            .setTransportState({ websocketConnected: true });
+        api.status.mockResolvedValue({ target: 'test', phase: 'error' });
+        api.collectorStatus.mockResolvedValue({
+            ...normal,
+            online: false,
+            ready: false,
+            blocker: 'unreachable',
+            localStandby: true,
+            localBuffered: 17,
+            localPending: 17
+        });
+        const client = mount();
+        await screen.findByText(key + 'local');
+        expect(screen.getByText('17')).toBeTruthy();
+        expect(screen.getByText(key + 'unavailable')).toBeTruthy();
+        act(() =>
+            useRuntimeStore
+                .getState()
+                .setTransportState({ websocketConnected: false })
+        );
+        expect(screen.getByText(key + 'at_risk')).toBeTruthy();
+        expect(screen.queryByText('17')).toBeNull();
+        api.collectorStatus.mockResolvedValue({
+            ...normal,
+            localStandby: true,
+            localBuffered: 0,
+            localPending: 0
+        });
+        api.status.mockResolvedValue({ target: 'test', phase: 'ready' });
+        await client.invalidateQueries();
+        await screen.findByText(key + 'active');
+        expect(screen.queryByText('17')).toBeNull();
+    });
     it.each([
         ['active', {}, 'status-online'],
         ['ready', { managed: false }, 'bg-muted'],

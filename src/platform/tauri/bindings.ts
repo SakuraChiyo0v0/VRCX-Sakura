@@ -160,6 +160,10 @@ export const commands = {
         __TAURI_INVOKE<string[]>('app__chatbox_samples_render', { lines }),
     appVoiceChatboxSnapshot: () =>
         __TAURI_INVOKE<VoiceSnapshot>('app__voice_chatbox_snapshot'),
+    appVoiceChatboxListenerStatus: () =>
+        __TAURI_INVOKE<VoiceListenerStatus>(
+            'app__voice_chatbox_listener_status'
+        ),
     appVoiceChatboxDevices: () =>
         __TAURI_INVOKE<VoiceDevice[]>('app__voice_chatbox_devices'),
     appVoiceChatboxSave: (
@@ -4403,6 +4407,11 @@ export type CollectorStatus = {
     ready: boolean;
     online: boolean;
     pending: number;
+    localStandby?: boolean;
+    localBuffered?: number;
+    localPending?: number;
+    localRecovered?: number;
+    localIsolated?: number;
     profileHistory: boolean;
     lastHeartbeatAt: string | null;
     lastUploadAt: string | null;
@@ -8857,6 +8866,12 @@ export type VoiceIssue =
 
 export type VoiceLanguage = 'auto' | 'chinese' | 'japanese' | 'english';
 
+export type VoiceListenerStatus =
+    | { status: 'idle' }
+    | { status: 'listening' }
+    | { status: 'reconnecting' }
+    | { status: 'stopped'; issue: VoiceIssue };
+
 export type VoiceListeningMode = 'transcription' | 'translation';
 
 export type VoicePhase =
@@ -8869,8 +8884,9 @@ export type VoicePhase =
 export type VoicePreview = {
     id: number;
     transcript: string;
-    translation: string | null;
+    translations: VoiceTranslation[];
     sendText: string | null;
+    truncated: boolean;
     sent: boolean;
 };
 
@@ -8880,6 +8896,8 @@ export type VoiceSettings = {
     inputThresholdDb?: number;
     sourceLanguage?: VoiceLanguage;
     targetLanguage?: string;
+    additionalTargetLanguages?: string[];
+    includeOriginal?: boolean;
     translationProvider?: VoiceTranslationProvider;
 };
 
@@ -8890,13 +8908,19 @@ export type VoiceSnapshot = {
     phase: VoicePhase;
     settings: VoiceSettings;
     inputLevelDb: number | null;
+    skippedCaptions: number;
+    droppedAudioFrames: number;
     baiduConfigured: boolean;
     issue: VoiceIssue | null;
     preview: VoicePreview | null;
     partial: string | null;
 };
 
-export type VoiceTranslationProvider = 'google' | 'baidu';
+export type VoiceTranslation =
+    | { status: 'translated'; language: string; text: string }
+    | { status: 'failed'; language: string; issue: VoiceIssue };
+
+export type VoiceTranslationProvider = 'google' | 'microsoft' | 'baidu';
 
 export type VrOverlayRuntimeSnapshot = {
     enabled: boolean;

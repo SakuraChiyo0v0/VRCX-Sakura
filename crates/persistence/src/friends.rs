@@ -208,7 +208,7 @@ fn replace_current(
         }
         let mut written_history_count = 0;
         let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
-        for entry in options.history_entries.iter().filter(|_| !managed) {
+        for entry in &options.history_entries {
             let target_user_id = normalize_text(&entry.user_id);
             if target_user_id.is_empty() {
                 continue;
@@ -218,11 +218,10 @@ fn replace_current(
                 &ParamsBuilder::new().set("user_id", target_user_id).build(),
             )?;
             if affected > 0 {
-                add_friend_log_history_entry(tx, &user_prefix, entry)?;
-                written_history_count += 1;
+                written_history_count += add_friend_log_history_entry(tx, &user_prefix, entry, managed, false)?;
             }
         }
-        for entry in options.added_history_entries.iter().filter(|_| !managed) {
+        for entry in &options.added_history_entries {
             let target_user_id = normalize_text(&entry.user_id);
             if target_user_id.is_empty() {
                 continue;
@@ -232,8 +231,7 @@ fn replace_current(
                 &ParamsBuilder::new().set("user_id", target_user_id).build(),
             )?;
             if existing_rows.is_empty() {
-                add_friend_log_history_entry(tx, &user_prefix, entry)?;
-                written_history_count += 1;
+                written_history_count += add_friend_log_history_entry(tx, &user_prefix, entry, managed, false)?;
             }
         }
         tx.execute_non_query(
@@ -302,16 +300,13 @@ pub fn friend_log_delete_current_array(
             )?;
             if affected > 0 {
                 deleted_count += affected;
-                if managed {
-                    continue;
-                }
                 if let Some(entry) = options
                     .history_entries
                     .iter()
                     .find(|entry| normalize_text(&entry.user_id) == *target_user_id)
                 {
-                    add_friend_log_history_entry(tx, &user_prefix, entry)?;
-                    written_history_count += 1;
+                    written_history_count +=
+                        add_friend_log_history_entry(tx, &user_prefix, entry, managed, false)?;
                 }
             }
         }
@@ -366,7 +361,7 @@ pub fn friend_log_upsert_current(
         if let Some(history_entry) = options
             .history_entry
             .as_ref()
-            .filter(|_| !managed && (written.inserted || options.force_history))
+            .filter(|_| written.inserted || options.force_history)
         {
             let mut history_entry = history_entry.clone();
             history_entry.user_id = target_user_id.clone();
@@ -376,8 +371,8 @@ pub fn friend_log_upsert_current(
             if value_as_i64(&history_entry.friend_number) <= 0 {
                 history_entry.friend_number = Value::from(written.plan.friend_number);
             }
-            add_friend_log_history_entry(tx, &user_prefix, &history_entry)?;
-            history_count = 1;
+            history_count =
+                add_friend_log_history_entry(tx, &user_prefix, &history_entry, managed, false)?;
         }
         Ok((written.inserted, history_count))
     })?;
@@ -402,26 +397,13 @@ pub fn friend_log_history_add(
         let managed = crate::collection_mode::managed_in(tx, &user_prefix)?;
         for entry in &entries {
             // Outgoing request/cancellation exists only on the initiating desktop.
-            if managed && automatic_relationship(entry.r#type.trim()) {
-                continue;
-            }
-            if entry.r#type.trim().is_empty() || entry.user_id.trim().is_empty() {
-                continue;
-            }
-            let affected = tx.execute_non_query(
-                &format!("INSERT OR IGNORE INTO {user_prefix}_friend_log_history (created_at, type, user_id, display_name, previous_display_name, trust_level, previous_trust_level, friend_number) VALUES (@created_at, @type, @user_id, @display_name, @previous_display_name, @trust_level, @previous_trust_level, @friend_number)"),
-                &ParamsBuilder::new()
-                    .set("created_at", entry.created_at.clone())
-                    .set("type", entry.r#type.clone())
-                    .set("user_id", normalize_text(&entry.user_id))
-                    .set("display_name", entry.display_name.clone())
-                    .set("previous_display_name", entry.previous_display_name.clone())
-                    .set("trust_level", entry.trust_level.clone())
-                    .set("previous_trust_level", entry.previous_trust_level.clone())
-                    .set("friend_number", value_as_i64(&entry.friend_number))
-                    .build(),
+            written_count += add_friend_log_history_entry(
+                tx,
+                &user_prefix,
+                entry,
+                managed && automatic_relationship(entry.r#type.trim()),
+                true,
             )?;
-            written_count += affected;
         }
         Ok::<i64, crate::Error>(written_count)
     })?;
@@ -452,28 +434,32 @@ pub fn friend_log_history_delete(
     )
 }
 
-pub(crate) fn add_friend_log_history_entry(
+fn add_friend_log_history_entry(
     tx: &mut DatabaseWriteTransaction<'_>,
     user_prefix: &str,
     entry: &FriendLogHistoryEntryInput,
-) -> Result<(), crate::Error> {
+    managed: bool,
+    ignore_duplicate: bool,
+) -> Result<i64, crate::Error> {
     if entry.r#type.trim().is_empty() || entry.user_id.trim().is_empty() {
-        return Ok(());
+        return Ok(0);
     }
-    tx.execute_non_query(
-        &format!("INSERT INTO {user_prefix}_friend_log_history (created_at, type, user_id, display_name, previous_display_name, trust_level, previous_trust_level, friend_number) VALUES (@created_at, @type, @user_id, @display_name, @previous_display_name, @trust_level, @previous_trust_level, @friend_number)"),
-        &ParamsBuilder::new()
-            .set("created_at", entry.created_at.clone())
-            .set("type", entry.r#type.clone())
-            .set("user_id", normalize_text(&entry.user_id))
-            .set("display_name", entry.display_name.clone())
-            .set("previous_display_name", entry.previous_display_name.clone())
-            .set("trust_level", entry.trust_level.clone())
-            .set("previous_trust_level", entry.previous_trust_level.clone())
-            .set("friend_number", value_as_i64(&entry.friend_number))
-            .build(),
-    )?;
-    Ok(())
+    write_relationship(
+        tx,
+        user_prefix,
+        &FriendLogHistoryEntry {
+            created_at: &entry.created_at,
+            entry_type: &entry.r#type,
+            user_id: &normalize_text(&entry.user_id),
+            display_name: &entry.display_name,
+            previous_display_name: &entry.previous_display_name,
+            trust_level: &entry.trust_level,
+            previous_trust_level: &entry.previous_trust_level,
+            friend_number: value_as_i64(&entry.friend_number),
+        },
+        !managed,
+        ignore_duplicate,
+    )
 }
 
 pub(crate) fn current_friend_trust_level(entry: &FriendLogCurrentEntryInput) -> String {
@@ -588,11 +574,8 @@ pub(crate) fn upsert_friend_log_current(
     else {
         return Ok(0);
     };
-    if !record_history {
-        return Ok(affected);
-    }
     for history in &plan.history {
-        affected = affected.saturating_add(add_friend_log_history(
+        affected = affected.saturating_add(affected_count(write_relationship(
             tx,
             user_prefix,
             &FriendLogHistoryEntry {
@@ -605,7 +588,9 @@ pub(crate) fn upsert_friend_log_current(
                 previous_trust_level: &history.previous_trust_level,
                 friend_number: plan.friend_number,
             },
-        )?);
+            record_history,
+            false,
+        )?));
     }
     Ok(affected)
 }
@@ -637,8 +622,8 @@ pub(crate) fn delete_friend_log_current(
         &ParamsBuilder::new().set("user_id", target_user_id).build(),
     )?;
     let mut affected = affected_count(deleted);
-    if deleted > 0 && record_history {
-        affected = affected.saturating_add(add_friend_log_history(
+    if deleted > 0 {
+        affected = affected.saturating_add(affected_count(write_relationship(
             tx,
             user_prefix,
             &FriendLogHistoryEntry {
@@ -651,32 +636,44 @@ pub(crate) fn delete_friend_log_current(
                 previous_trust_level: "",
                 friend_number: existing.friend_number,
             },
-        )?);
+            record_history,
+            false,
+        )?));
     }
     Ok(affected)
 }
 
-fn add_friend_log_history(
+fn write_relationship(
     tx: &mut DatabaseWriteTransaction<'_>,
     user_prefix: &str,
     entry: &FriendLogHistoryEntry<'_>,
-) -> Result<u64, Error> {
+    record_history: bool,
+    ignore_duplicate: bool,
+) -> Result<i64, Error> {
+    let args = ParamsBuilder::new()
+        .set("created_at", entry.created_at)
+        .set("type", entry.entry_type)
+        .set("user_id", entry.user_id)
+        .set("display_name", entry.display_name)
+        .set("previous_display_name", entry.previous_display_name)
+        .set("trust_level", entry.trust_level)
+        .set("previous_trust_level", entry.previous_trust_level)
+        .set("friend_number", entry.friend_number)
+        .build();
+    if !record_history {
+        return crate::dataset::standby::capture(tx, user_prefix, "friend_log_history", &args);
+    }
+    let insert = if ignore_duplicate {
+        "INSERT OR IGNORE"
+    } else {
+        "INSERT"
+    };
     tx.execute_non_query(
         &format!(
-            "INSERT INTO {user_prefix}_friend_log_history (created_at, type, user_id, display_name, previous_display_name, trust_level, previous_trust_level, friend_number) VALUES (@created_at, @type, @user_id, @display_name, @previous_display_name, @trust_level, @previous_trust_level, @friend_number)"
+            "{insert} INTO {user_prefix}_friend_log_history (created_at, type, user_id, display_name, previous_display_name, trust_level, previous_trust_level, friend_number) VALUES (@created_at, @type, @user_id, @display_name, @previous_display_name, @trust_level, @previous_trust_level, @friend_number)"
         ),
-        &ParamsBuilder::new()
-            .set("created_at", entry.created_at)
-            .set("type", entry.entry_type)
-            .set("user_id", entry.user_id)
-            .set("display_name", entry.display_name)
-            .set("previous_display_name", entry.previous_display_name)
-            .set("trust_level", entry.trust_level)
-            .set("previous_trust_level", entry.previous_trust_level)
-            .set("friend_number", entry.friend_number)
-            .build(),
+        &args,
     )
-    .map(affected_count)
 }
 
 fn next_friend_number(

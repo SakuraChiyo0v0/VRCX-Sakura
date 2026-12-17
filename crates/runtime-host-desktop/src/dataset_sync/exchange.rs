@@ -71,12 +71,17 @@ impl DatasetSyncRuntime {
     ) -> Result<()> {
         self.check_profile(binding).await?;
         let roles = self.collection_roles(journal, binding, remote).await?;
-        let head = remote.head(&binding.workspace).await?;
+        let mut head = remote.head(&binding.workspace).await?;
         let mut cursor = binding.cursor;
-        if cursor > head {
+        if cursor > head || roles.remote.iter().any(|control| control.cutoff > head) {
             return Err(DatasetError::Context(
                 "远程数据库历史已回退，请检查备份及连接地址".into(),
             ));
+        }
+        if self.recover_history(binding, &roles.remote, remote).await? {
+            // Pull the canonical rows, including other clients' observations,
+            // in this cycle. The normal merge is the sole local history writer.
+            head = remote.head(&binding.workspace).await?;
         }
 
         let (recovered, _) = self.finish_pending_merge(journal).await?;

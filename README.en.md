@@ -8,7 +8,7 @@
 
 [简体中文](README.md) · **English** · [Download Sakura](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) · [Release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases)
 
-**Shut down one PC at night and open Sakura on another in the morning.** Once it syncs, you can browse overnight friend activity. After handoff, only the NAS automatically records that account’s friend history. Desktops still show live updates and alerts, and you can browse synced history offline.
+**Shut down one PC at night and open Sakura on another in the morning.** Once it syncs, you can browse overnight friend activity. After handoff, the NAS collects friend history. Updated desktops automatically buffer the changes they receive and let you browse synced history offline.
 
 - **Record around the clock.** See [NAS recording and the status light](#nas-friend-history-collector) or follow the [NAS deployment guide](guides/nas-collector.md).
 - **Sync across PCs.** Set up [sync and backup](#postgresql-sync-and-backup) without a collector. Recording stops when all recording devices are off.
@@ -62,15 +62,20 @@ The NAS records friend presence, visible location, status, avatar and relationsh
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | 🟢 Green  | The NAS has taken over, the collector is ready and the upload queue is empty.                                                        |
 | 🟡 Yellow | Handoff is in progress, the collector is not ready, uploads are pending or the desktop cannot confirm the status. Hover for details. |
-| 🔴 Red    | The last heartbeat from the managed collector was over 90 seconds ago. Check the NAS container and network.                          |
+| 🔴 Red    | The heartbeat expired or the desktop warns that events may be missed. Check the NAS, VRChat connection and feed settings.            |
 | ⚪ Gray   | This account is in standalone mode. The desktop records friend activity.                                                             |
+
+**Local buffering and recovery** are available from `2.37.0-sakura.18`. Managed desktops on `2.37.0-sakura.17` or earlier lack this protection. An upgraded desktop can reuse its confirmed assignment while the NAS is offline. Keep Sakura signed in, connected to VRChat and saving feed events. Leave NAS mode enabled.
+
+- A short rolling buffer covers the time before an outage is detected. Its count includes possible duplicates. Hover over the status bar or open Friend activity recording for pending, recovered and isolated counts.
+- When the collector is ready and has cleared its backlog, the desktop submits buffered observations to the original PostgreSQL workspace for matching against the NAS and other PCs. New history appears through normal sync without replaying alerts. Pending observations survive restarts and stay out of cloud backups.
 
 **What happens during an outage?**
 
 - **PC offline.** The NAS keeps recording. You can read previously synced history offline. When the PC reconnects, Sakura fetches missed events without replaying alerts.
 - **PostgreSQL offline.** An active collector that stays connected to VRChat queues new events on the NAS and uploads them when the database returns.
 - **PC offline during handoff.** The PC may still be recording independently. When it reconnects and learns that the NAS has taken over, Sakura sets aside that account’s unsent friend activity locally to prevent duplicate uploads. If you notice gaps, keep the original data and compare both histories before making changes.
-- **NAS downtime or lost VRChat connection.** Gaps are possible. Desktops never take over automatically. Restore connectivity and finish the handoff in the original workspace before returning to standalone recording or switching databases. Keep the key separate from the data directory.
+- **NAS downtime or lost VRChat connection.** Updated managed desktops can recover changes they received and were allowed to save. Events missed by every device or never saved by older clients cannot be reconstructed. Clock skew or differences in visibility may leave duplicates. Finish recovery and handoff in the original workspace before switching modes or databases. See [power loss and recovery](guides/nas-collector.md#power-loss-and-recovery).
 
 ### Quick friend favorites
 
@@ -124,7 +129,17 @@ On Windows, open **Tools → Voice & translation**. For **Transcription** or **T
 - Changing rooms or translation providers discards pending phrases. Speech may be missed during reconnection. Signing out or switching accounts stops listening and playback and clears the previous account’s results.
 - **Text to speech** keeps the draft and selected voice for the current sign-in session. Return to the page to stop playback.
 
-In translation mode, choose **Google Translate** or **Baidu Translate**. Baidu requires an App ID and secret for its General Translation API. Sakura encrypts the credentials on this device. While listening, microphone audio goes to Bing for recognition. Only translation mode sends the recognized text to the selected provider. [Baidu Translate API](https://fanyi-api.baidu.com/product/113)
+**Multiple languages and original text (from `2.37.0-sakura.18`).** In **Translation → Translate to**, select one to four languages in display order. Turn on **Include original in Chatbox** to show the original in VRChat. This option defaults to off. Upgrading preserves your existing language and provider. Sakura always shows the original and individual results locally. Changing the target languages or the original text option discards pending phrases and keeps listening.
+
+Each phrase produces at most one message. The optional original comes first, followed by successful translations. Identical lines appear once. Sakura marks failed languages and sends nothing if every translation fails. When the combined text exceeds 144 characters, Sakura shortens long lines to leave room for each language. Expand **View Chatbox text** to inspect the combined text. Shortened messages appear automatically. Line wrapping in VRChat can still affect what fits.
+
+**Listening recovery (from `2.37.0-sakura.18`).** Transcription and translation skip older audio or phrases when processing falls behind. Phrases expire 12 seconds after recognition. Sakura reports skipped phrases or missing audio and continues listening. Temporary network interruptions, speech service rate limits and unavailable devices trigger automatic retries. Speech may be missed while reconnecting. Other pages show a notice for prolonged retries or unexpected stops. Errors that require action, such as denied microphone access, show the reason. Pausing manually cancels retries.
+
+**Providers and privacy.** While listening, microphone audio goes to Bing for recognition. Only translation mode sends recognized text to the selected provider. Sakura never switches providers automatically on failure.
+
+- **Microsoft (Edge)** is available from `2.37.0-sakura.18`. It supports multiple languages in one request without an API key. The Edge online translation service may change or rate-limit requests.
+- **Google Translate** is the default provider. It receives parallel requests for multiple languages.
+- **Baidu Translate** requires an App ID and secret for its [General Translation API](https://fanyi-api.baidu.com/product/113). Sakura encrypts the credentials on this device and starts requests at least one second apart.
 
 ### Screenshots and images
 
@@ -146,7 +161,7 @@ A regular scan refreshes old index entries after upgrading. New photos update av
 
 An unavailable older thumbnail size leaves newer covers intact, and images over 2 MiB can load directly. Older boop notifications recognize default emoji such as `can't_see`.
 
-Builds after `2.37.0-sakura.17` fix the send error for **Boop → Default Emojis → Bats**. You can also select Bats from **Recent** or use it to reply to a boop. Older notifications keep the bat preview. No need to clear your history.
+Version `2.37.0-sakura.18` fixes the send error for **Boop → Default Emojis → Bats**. You can also select Bats from **Recent** or use it to reply to a boop. Older notifications keep the bat preview. No need to clear your history.
 
 ### Download speed and game cache
 

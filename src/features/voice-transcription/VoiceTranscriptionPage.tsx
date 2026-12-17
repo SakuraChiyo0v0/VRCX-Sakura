@@ -1,11 +1,15 @@
-import { onlineManager, useMutation, useQuery } from '@tanstack/react-query';
-import { MicIcon, PauseIcon } from 'lucide-react';
+import {
+    onlineManager,
+    useMutation,
+    useQuery,
+    useQueryClient
+} from '@tanstack/react-query';
+import { LoaderCircleIcon, MicIcon, PauseIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { PageBody, PageScaffold } from '@/components/layout/PageScaffold';
 import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
-import { getLanguageName, languageCodes } from '@/localization/index';
 import {
     commands,
     type VoiceBaiduCredentials,
@@ -14,13 +18,16 @@ import {
 } from '@/platform/tauri/bindings';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { Button } from '@/ui/shadcn/button';
-import { Card, CardContent, CardHeader } from '@/ui/shadcn/card';
+import { Checkbox } from '@/ui/shadcn/checkbox';
 import { FieldLabel } from '@/ui/shadcn/field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 import { VoiceDeviceField } from './VoiceDeviceField';
+import { voiceErrorLabel } from './voiceErrorLabel';
 import { VoiceInputThreshold } from './VoiceInputThreshold';
+import { VoiceResults } from './VoiceResults';
 import { VoiceSelect } from './VoiceSelect';
+import { VoiceTargetLanguages } from './VoiceTargetLanguages';
 import { VoiceTranslationField } from './VoiceTranslationField';
 import { VoiceTtsPanel } from './VoiceTtsPanel';
 
@@ -34,44 +41,13 @@ function listeningMode(tab: ListeningTab) {
     return tab === 'translate' ? 'translation' : 'transcription';
 }
 
-const issueLabels: Record<string, string> = {
-    unsupported: scope + '.issue.unsupported',
-    device_unavailable: scope + '.issue.device_unavailable',
-    processing_overload: scope + '.issue.processing_overload',
-    storage: scope + '.issue.storage',
-    invalid_settings: scope + '.issue.invalid_settings',
-    offline: 'voice_tool.offline',
-    context_changed: 'voice_tool.result_changed',
-    mic_permission: 'voice_tool.mic_permission',
-    mic_busy: 'voice_tool.mic_busy',
-    mic_format: 'voice_tool.mic_format',
-    mic_open_failed: 'voice_tool.mic_open_failed',
-    chatbox_isolated: 'voice_tool.chatbox_isolated',
-    chatbox_unavailable: 'voice_tool.chatbox_send_failed',
-    translation_failed: 'voice_tool.translation_failed',
-    baidu_credentials_required: 'voice_tool.baidu_credentials_required',
-    invalid_baidu_credentials: 'voice_tool.invalid_baidu_credentials',
-    rate_limited: 'voice_tool.streaming_failed',
-    timeout: 'voice_tool.streaming_failed',
-    network_unavailable: 'voice_tool.streaming_failed',
-    service_rejected: 'voice_tool.streaming_failed',
-    invalid_response: 'voice_tool.streaming_failed',
-    service_unavailable: 'voice_tool.streaming_failed'
-};
-
-function voiceErrorLabel(error: unknown) {
-    const message = error instanceof Error ? error.message : error;
-    const code =
-        typeof message === 'string' ? message.split(': ').at(-1) : null;
-    return (code && issueLabels[code]) || scope + '.issue.request_failed';
-}
-
 export function VoiceTranscriptionPage() {
     const { t } = useTranslation();
     const id = useId();
     const label = (key: string) => t('voice_tool.' + key);
     const [selectedMode, setSelectedMode] = useState<Mode | null>(null);
     const owner = useRuntimeStore((state) => state.auth.currentUserId);
+    const client = useQueryClient();
     const stopRequested = useRef(false);
     const [savingBaidu, setSavingBaidu] = useState(false);
     const [baiduError, setBaiduError] = useState<unknown>(null);
@@ -101,10 +77,6 @@ export function VoiceTranscriptionPage() {
     const provider = snapshot?.settings.translationProvider ?? 'google';
     const partial = listening ? snapshot?.partial : null;
     const preview = mode === activeMode && !partial ? snapshot?.preview : null;
-    const shortened =
-        preview?.sendText &&
-        preview.sendText !== (preview.translation ?? preview.transcript);
-
     const listeningAction = useMutation({
         networkMode: 'always',
         mutationFn: async (next: ListeningTab | null) => {
@@ -125,6 +97,10 @@ export function VoiceTranscriptionPage() {
                     setSelectedMode(null);
                 }
             }
+            // The user may already be on another page by the time start/stop resolves.
+            void client.invalidateQueries({
+                queryKey: ['voice-chatbox', 'listener-status', owner]
+            });
             await state.refetch();
         }
     });
@@ -137,8 +113,12 @@ export function VoiceTranscriptionPage() {
         }
     });
 
+    const settings = saveAction.isPending
+        ? saveAction.variables
+        : snapshot?.settings;
+
     function updateSettings(update: Partial<VoiceSettings>) {
-        if (!snapshot) return;
+        if (!snapshot || saveAction.isPending) return;
         setBaiduError(null);
         saveAction.mutate({ ...snapshot.settings, ...update });
     }
@@ -174,11 +154,16 @@ export function VoiceTranscriptionPage() {
     const canStop = listening || starting;
     const phase =
         starting && !listening ? 'connecting' : (snapshot?.phase ?? 'idle');
+    const reconnecting = listening && phase === 'reconnecting';
+    const stopped = !listening && !!snapshot?.mode && !!snapshot.issue;
+    const failedTranslation =
+        preview?.translations.some((result) => result.status === 'failed') &&
+        !preview.sendText;
     const issue =
         listeningAction.error ??
         baiduError ??
         saveAction.error ??
-        snapshot?.issue;
+        (reconnecting || failedTranslation || stopped ? null : snapshot?.issue);
 
     function changeMode(next: Mode) {
         if (controlsBusy) return;
@@ -232,6 +217,12 @@ export function VoiceTranscriptionPage() {
                         </Button>
                     </div>
                 )}
+                {stopped && !state.isError && (
+                    <p role="alert" className="text-destructive text-sm">
+                        {label('unexpected_stop')}{' '}
+                        {t(voiceErrorLabel(snapshot.issue))}
+                    </p>
+                )}
                 <Tabs
                     className="min-h-0 flex-1"
                     value={mode}
@@ -258,111 +249,82 @@ export function VoiceTranscriptionPage() {
                             value={mode}
                             className="flex min-h-0 flex-col gap-3 overflow-y-auto px-px pb-px"
                         >
-                            <div
-                                className={
-                                    translating
-                                        ? 'grid gap-3 sm:grid-cols-2'
-                                        : 'grid gap-3'
-                                }
-                            >
-                                <VoiceResult
-                                    title={label('source_result')}
-                                    empty={label('waiting_for_speech')}
-                                >
-                                    {partial ?? preview?.transcript}
-                                </VoiceResult>
-                                {translating && (
-                                    <VoiceResult
-                                        title={label('translation_result')}
-                                        empty={label(
-                                            phase === 'translating'
-                                                ? 'translating'
-                                                : 'waiting_for_translation'
-                                        )}
-                                    >
-                                        {preview?.translation}
-                                    </VoiceResult>
-                                )}
-                            </div>
-                            {snapshot?.supported && (
-                                <>
-                                    <div
-                                        className={
-                                            translating
-                                                ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center justify-items-center gap-3 [&>[data-slot=select-trigger]]:max-w-44'
-                                                : 'flex max-w-xs items-center gap-2'
-                                        }
-                                    >
+                            <VoiceResults
+                                preview={preview}
+                                partial={partial}
+                                translating={translating}
+                                pending={phase === 'translating'}
+                                originalControl={
+                                    translating &&
+                                    snapshot?.supported && (
                                         <FieldLabel
-                                            htmlFor={id + '-source'}
-                                            className={
-                                                translating
-                                                    ? 'sr-only'
-                                                    : 'shrink-0'
-                                            }
+                                            htmlFor={id + '-original'}
+                                            className="rounded-sm text-xs"
                                         >
-                                            {t(scope + '.source_language')}
+                                            <Checkbox
+                                                id={id + '-original'}
+                                                checked={
+                                                    settings?.includeOriginal ??
+                                                    false
+                                                }
+                                                disabled={controlsBusy}
+                                                onCheckedChange={(
+                                                    includeOriginal
+                                                ) =>
+                                                    updateSettings({
+                                                        includeOriginal
+                                                    })
+                                                }
+                                            />
+                                            {label('include_original')}
                                         </FieldLabel>
-                                        <VoiceSelect
-                                            id={id + '-source'}
-                                            value={
-                                                snapshot.settings
-                                                    .sourceLanguage ?? 'english'
-                                            }
-                                            disabled={controlsBusy}
-                                            items={sourceLanguages.map(
-                                                (value) => ({
-                                                    value,
-                                                    label: t(
-                                                        scope +
-                                                            '.language.' +
-                                                            value
-                                                    )
-                                                })
-                                            )}
-                                            onChange={(value) =>
-                                                updateSettings({
-                                                    sourceLanguage:
-                                                        value as VoiceLanguage
-                                                })
-                                            }
-                                        />
-                                        {translating && (
-                                            <>
-                                                <FieldLabel
-                                                    htmlFor={id + '-target'}
-                                                    className="text-center"
-                                                >
-                                                    {t(
-                                                        scope +
-                                                            '.target_language'
-                                                    )}
-                                                </FieldLabel>
+                                    )
+                                }
+                            />
+                            {snapshot?.supported && settings && (
+                                <>
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                        <div className="flex min-w-0 items-center gap-2 sm:max-w-xs">
+                                            <FieldLabel
+                                                htmlFor={id + '-source'}
+                                                className="shrink-0"
+                                            >
+                                                {t(scope + '.source_language')}
+                                            </FieldLabel>
+                                            <div className="min-w-0 flex-1 sm:w-40">
                                                 <VoiceSelect
-                                                    id={id + '-target'}
+                                                    id={id + '-source'}
                                                     value={
-                                                        snapshot.settings
-                                                            .targetLanguage ??
-                                                        'en'
+                                                        settings.sourceLanguage ??
+                                                        'english'
                                                     }
                                                     disabled={controlsBusy}
-                                                    items={languageCodes.map(
+                                                    items={sourceLanguages.map(
                                                         (value) => ({
                                                             value,
-                                                            label: getLanguageName(
-                                                                value
+                                                            label: t(
+                                                                scope +
+                                                                    '.language.' +
+                                                                    value
                                                             )
                                                         })
                                                     )}
-                                                    onChange={(
-                                                        targetLanguage
-                                                    ) =>
+                                                    onChange={(value) =>
                                                         updateSettings({
-                                                            targetLanguage
+                                                            sourceLanguage:
+                                                                value as VoiceLanguage
                                                         })
                                                     }
                                                 />
-                                            </>
+                                            </div>
+                                        </div>
+                                        {translating && (
+                                            <VoiceTargetLanguages
+                                                id={id + '-target'}
+                                                settings={settings}
+                                                disabled={controlsBusy}
+                                                onChange={updateSettings}
+                                            />
                                         )}
                                     </div>
                                     <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -425,11 +387,7 @@ export function VoiceTranscriptionPage() {
                                         )}
                                     </div>
                                     <VoiceInputThreshold
-                                        settings={
-                                            saveAction.isPending
-                                                ? saveAction.variables
-                                                : snapshot.settings
-                                        }
+                                        settings={settings}
                                         level={
                                             listening && !state.isError
                                                 ? snapshot.inputLevelDb
@@ -440,23 +398,73 @@ export function VoiceTranscriptionPage() {
                                     />
                                     <p
                                         role="status"
-                                        className="text-muted-foreground text-sm"
+                                        className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
                                     >
                                         {canStop && !state.isError && (
-                                            <>
-                                                <span>
-                                                    {label('phase.' + phase)}
-                                                </span>{' '}
-                                                ·{' '}
-                                            </>
+                                            <span className="text-foreground inline-flex items-center gap-1.5 font-medium">
+                                                {reconnecting ||
+                                                phase === 'connecting' ? (
+                                                    <LoaderCircleIcon
+                                                        aria-hidden
+                                                        className="size-4 shrink-0 motion-safe:animate-spin"
+                                                    />
+                                                ) : (
+                                                    <span
+                                                        className="size-2 shrink-0 rounded-full bg-emerald-500"
+                                                        aria-hidden
+                                                    />
+                                                )}
+                                                {label('phase.' + phase)}
+                                            </span>
                                         )}
                                         <span>
-                                            {preview?.sent
-                                                ? label('chatbox_sent')
-                                                : label('send_on_phrase_end')}
+                                            {reconnecting
+                                                ? label('auto_retry')
+                                                : preview?.sent
+                                                  ? label('chatbox_sent')
+                                                  : failedTranslation
+                                                    ? label('not_sent')
+                                                    : label(
+                                                          'send_on_phrase_end'
+                                                      )}
                                         </span>
+                                        {reconnecting &&
+                                            snapshot.issue &&
+                                            [
+                                                'device_unavailable',
+                                                'mic_busy',
+                                                'mic_open_failed',
+                                                'rate_limited'
+                                            ].includes(snapshot.issue) && (
+                                                <span>
+                                                    {t(
+                                                        voiceErrorLabel(
+                                                            snapshot.issue
+                                                        )
+                                                    )}
+                                                </span>
+                                            )}
                                     </p>
-                                    {shortened && (
+                                    {listening &&
+                                        (snapshot.skippedCaptions > 0 ||
+                                            snapshot.droppedAudioFrames >
+                                                0) && (
+                                            <p
+                                                role="status"
+                                                className="text-muted-foreground text-sm"
+                                            >
+                                                {snapshot.skippedCaptions > 0 &&
+                                                    t(
+                                                        'voice_tool.skipped_captions',
+                                                        {
+                                                            count: snapshot.skippedCaptions
+                                                        }
+                                                    )}{' '}
+                                                {snapshot.droppedAudioFrames >
+                                                    0 && label('skipped_audio')}
+                                            </p>
+                                        )}
+                                    {preview?.sendText && preview.truncated && (
                                         <div className="text-sm">
                                             <p>{label('truncated')}</p>
                                             <p className="break-words whitespace-pre-wrap">
@@ -464,6 +472,18 @@ export function VoiceTranscriptionPage() {
                                             </p>
                                         </div>
                                     )}
+                                    {preview?.sendText &&
+                                        !preview.truncated &&
+                                        preview.sendText.includes('\n') && (
+                                            <details className="text-sm">
+                                                <summary className="text-muted-foreground cursor-pointer">
+                                                    {label('chatbox_preview')}
+                                                </summary>
+                                                <p className="mt-1 break-words whitespace-pre-wrap">
+                                                    {preview.sendText}
+                                                </p>
+                                            </details>
+                                        )}
                                     <p className="text-muted-foreground text-xs">
                                         {label('kikitan_notice')}
                                         {translating && (
@@ -478,6 +498,9 @@ export function VoiceTranscriptionPage() {
                                                         )
                                                     }
                                                 )}
+                                                {provider === 'microsoft' &&
+                                                    ' ' +
+                                                        label('microsoft_hint')}
                                             </>
                                         )}
                                     </p>
@@ -512,36 +535,5 @@ export function VoiceTranscriptionPage() {
                 </Tabs>
             </PageBody>
         </PageScaffold>
-    );
-}
-
-function VoiceResult({
-    title,
-    empty,
-    children
-}: {
-    title: string;
-    empty: string;
-    children?: string | null;
-}) {
-    return (
-        <Card
-            size="sm"
-            className="ring-stroke-subtle min-h-36 gap-2 shadow-none"
-        >
-            <CardHeader>
-                <h2 className="text-sm font-medium">{title}</h2>
-            </CardHeader>
-            <CardContent
-                aria-live="polite"
-                className="break-words whitespace-pre-wrap"
-            >
-                {children ? (
-                    <p>{children}</p>
-                ) : (
-                    <p className="text-muted-foreground">{empty}</p>
-                )}
-            </CardContent>
-        </Card>
     );
 }

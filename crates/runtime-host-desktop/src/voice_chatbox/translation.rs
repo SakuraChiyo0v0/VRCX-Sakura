@@ -1,12 +1,204 @@
-use std::fmt::Write as _;
+mod microsoft;
 
+use std::{fmt::Write as _, time::Duration};
+
+use futures_util::future::join_all;
 use md5::{Digest, Md5};
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize};
+use tokio::time::{sleep_until, timeout_at, Instant};
 use vrcx_0_outbound_adapters::open_device_secret;
 
-use super::{VoiceBaiduCredentials, VoiceIssue};
+use super::{
+    VoiceBaiduCredentials, VoiceIssue, VoiceLanguage, VoiceSettings, VoiceTranslation,
+    VoiceTranslationProvider, MAX_TARGETS, TARGET_LANGUAGES,
+};
 
 const BAIDU_ENDPOINT: &str = "https://fanyi-api.baidu.com/api/trans/vip/translate";
+
+pub(super) struct Translator {
+    client: reqwest::Client,
+    provider: VoiceTranslationProvider,
+    source: VoiceLanguage,
+    baidu_credentials: Option<String>,
+    next_baidu_start: Instant,
+}
+
+impl Translator {
+    pub(super) fn new(
+        client: reqwest::Client,
+        settings: &VoiceSettings,
+        baidu_credentials: Option<String>,
+    ) -> Self {
+        Self {
+            client,
+            provider: settings.translation_provider,
+            source: settings.source_language,
+            baidu_credentials,
+            next_baidu_start: Instant::now(),
+        }
+    }
+
+    pub(super) async fn translate(
+        &mut self,
+        text: &str,
+        targets: Vec<String>,
+        expires: Instant,
+    ) -> Vec<VoiceTranslation> {
+        // Leave time to queue and dispatch the successful languages even if another times out.
+        let deadline = expires - Duration::from_millis(250);
+        let text = text.trim();
+        if text.is_empty()
+            || text.chars().count() > 4000
+            || targets.is_empty()
+            || targets.len() > MAX_TARGETS
+            || targets
+                .iter()
+                .any(|target| !TARGET_LANGUAGES.contains(&target.as_str()))
+        {
+            return failures(targets, VoiceIssue::InvalidSettings);
+        }
+        if deadline <= Instant::now() {
+            return failures(targets, VoiceIssue::Timeout);
+        }
+        match self.provider {
+            VoiceTranslationProvider::Microsoft => {
+                let request = microsoft::translate(&self.client, text, self.source, &targets);
+                match timeout_at(deadline, request).await {
+                    Ok(Ok(results)) => results,
+                    Ok(Err(issue)) => failures(targets, issue),
+                    Err(_) => failures(targets, VoiceIssue::Timeout),
+                }
+            }
+            VoiceTranslationProvider::Google => {
+                join_all(targets.into_iter().map(|target| async {
+                    let result =
+                        timeout_at(deadline, google_translate(&self.client, text, &target))
+                            .await
+                            .unwrap_or(Err(VoiceIssue::Timeout));
+                    translation_result(target, result)
+                }))
+                .await
+            }
+            VoiceTranslationProvider::Baidu => {
+                if text.len() > 6000 {
+                    return failures(targets, VoiceIssue::InvalidSettings);
+                }
+                let Some(credentials) = self
+                    .baidu_credentials
+                    .as_deref()
+                    .and_then(open_device_secret)
+                    .and_then(|secret| serde_json::from_str(&secret).ok())
+                else {
+                    return failures(targets, VoiceIssue::BaiduCredentialsRequired);
+                };
+                let mut results = Vec::with_capacity(targets.len());
+                let mut rejected = None;
+                for target in targets {
+                    // The standard Baidu plan permits one request per second, across phrases.
+                    let result = if let Some(issue) = rejected {
+                        Err(issue)
+                    } else if self.next_baidu_start.max(Instant::now()) >= deadline {
+                        Err(VoiceIssue::Timeout)
+                    } else {
+                        sleep_until(self.next_baidu_start).await;
+                        self.next_baidu_start = Instant::now() + Duration::from_secs(1);
+                        timeout_at(
+                            deadline,
+                            baidu_translate(&self.client, text, &target, &credentials),
+                        )
+                        .await
+                        .unwrap_or(Err(VoiceIssue::Timeout))
+                    };
+                    if let Err(
+                        issue @ (VoiceIssue::InvalidBaiduCredentials | VoiceIssue::RateLimited),
+                    ) = &result
+                    {
+                        rejected = Some(*issue);
+                    }
+                    results.push(translation_result(target, result));
+                }
+                results
+            }
+        }
+    }
+}
+
+fn failures(targets: Vec<String>, issue: VoiceIssue) -> Vec<VoiceTranslation> {
+    targets
+        .into_iter()
+        .map(|language| VoiceTranslation::Failed { language, issue })
+        .collect()
+}
+
+fn translation_result(language: String, result: Result<String, VoiceIssue>) -> VoiceTranslation {
+    match result {
+        Ok(text) if !text.trim().is_empty() => VoiceTranslation::Translated { language, text },
+        Ok(_) => VoiceTranslation::Failed {
+            language,
+            issue: VoiceIssue::InvalidResponse,
+        },
+        Err(issue) => VoiceTranslation::Failed { language, issue },
+    }
+}
+
+async fn request_json<T: DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+) -> Result<T, VoiceIssue> {
+    let response = request.send().await.map_err(|error| {
+        if error.is_timeout() {
+            VoiceIssue::Timeout
+        } else {
+            VoiceIssue::NetworkUnavailable
+        }
+    })?;
+    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(VoiceIssue::RateLimited);
+    }
+    if !response.status().is_success() {
+        tracing::warn!(status = %response.status(), "voice translation request was rejected");
+        return Err(VoiceIssue::ServiceRejected);
+    }
+    response.json().await.map_err(|error| {
+        if error.is_timeout() {
+            VoiceIssue::Timeout
+        } else {
+            VoiceIssue::InvalidResponse
+        }
+    })
+}
+
+#[derive(Deserialize)]
+struct GoogleResponse {
+    sentences: Vec<GoogleSentence>,
+}
+
+#[derive(Deserialize)]
+struct GoogleSentence {
+    trans: String,
+}
+
+async fn google_translate(
+    client: &reqwest::Client,
+    text: &str,
+    target: &str,
+) -> Result<String, VoiceIssue> {
+    let mut url = reqwest::Url::parse("https://translate.googleapis.com/translate_a/single")
+        .map_err(|_| VoiceIssue::InvalidSettings)?;
+    url.query_pairs_mut().extend_pairs([
+        ("client", "gtx"),
+        ("sl", "auto"),
+        ("tl", target),
+        ("dt", "t"),
+        ("dj", "1"),
+        ("q", text),
+    ]);
+    let result: GoogleResponse = request_json(client.get(url)).await?;
+    Ok(result
+        .sentences
+        .into_iter()
+        .map(|sentence| sentence.trans)
+        .collect())
+}
 
 fn baidu_language(language: &str) -> &str {
     match language {
@@ -78,58 +270,66 @@ impl BaiduResponse {
     }
 }
 
-pub(super) async fn baidu_translate(
+async fn baidu_translate(
     client: &reqwest::Client,
     text: &str,
     target: &str,
-    stored_credentials: Option<&str>,
+    credentials: &VoiceBaiduCredentials,
 ) -> Result<String, VoiceIssue> {
-    let text = text.trim();
-    if text.is_empty() || text.len() > 6000 {
-        return Err(VoiceIssue::InvalidSettings);
-    }
-    let credentials = stored_credentials
-        .and_then(open_device_secret)
-        .and_then(|secret| serde_json::from_str(&secret).ok())
-        .ok_or(VoiceIssue::BaiduCredentialsRequired)?;
     let salt = uuid::Uuid::new_v4().as_fields().0.to_string();
-    let response = client
+    let request = client
         .post(BAIDU_ENDPOINT)
         .header(
             reqwest::header::CONTENT_TYPE,
             "application/x-www-form-urlencoded",
         )
-        .body(baidu_form(text, target, &salt, &credentials))
-        .send()
-        .await
-        .map_err(|error| {
-            if error.is_timeout() {
-                VoiceIssue::Timeout
-            } else {
-                VoiceIssue::NetworkUnavailable
-            }
-        })?;
-    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return Err(VoiceIssue::RateLimited);
-    }
-    response
-        .error_for_status()
-        .map_err(|_| VoiceIssue::ServiceRejected)?
-        .json::<BaiduResponse>()
-        .await
-        .map_err(|error| {
-            if error.is_timeout() {
-                VoiceIssue::Timeout
-            } else {
-                VoiceIssue::InvalidResponse
-            }
-        })?
+        .body(baidu_form(text, target, &salt, credentials));
+    request_json::<BaiduResponse>(request)
+        .await?
         .translated_text()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn missing_baidu_keys_and_expired_phrases_do_not_wait_or_start_requests() {
+        let settings = VoiceSettings {
+            translation_provider: VoiceTranslationProvider::Baidu,
+            additional_target_languages: vec!["ko".into(), "ja".into(), "fr".into()],
+            ..Default::default()
+        };
+        let mut translator = Translator::new(reqwest::Client::new(), &settings, None);
+        let start = translator.next_baidu_start;
+        let items = translator
+            .translate(
+                "example",
+                settings.normalized_targets(),
+                start + Duration::from_secs(12),
+            )
+            .await;
+        assert_eq!(items.len(), 4);
+        assert!(items.iter().all(|item| matches!(
+            item,
+            VoiceTranslation::Failed {
+                issue: VoiceIssue::BaiduCredentialsRequired,
+                ..
+            }
+        )));
+        assert_eq!(translator.next_baidu_start, start);
+        let items = translator
+            .translate("example", settings.normalized_targets(), start)
+            .await;
+        assert!(items.iter().all(|item| matches!(
+            item,
+            VoiceTranslation::Failed {
+                issue: VoiceIssue::Timeout,
+                ..
+            }
+        )));
+        assert_eq!(translator.next_baidu_start, start);
+    }
 
     #[test]
     fn baidu_form_matches_the_documented_signature_and_language_codes() {

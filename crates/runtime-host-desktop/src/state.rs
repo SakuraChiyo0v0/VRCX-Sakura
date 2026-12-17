@@ -327,6 +327,7 @@ impl DesktopRuntimeHostState {
             vrcx_0_outbound_adapters::dataset_replica::LocalDatasetReplica::new(Arc::clone(
                 runtime.database(),
             )),
+            runtime.desktop_assembly().sync().clone(),
             runtime.profile_backup().clone(),
             &runtime.paths().app_data,
             dataset_app_version,

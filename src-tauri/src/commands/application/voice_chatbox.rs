@@ -2,8 +2,8 @@
 
 use tauri::State;
 use vrcx_0_runtime_host_desktop::voice_chatbox::{
-    VoiceBaiduCredentials, VoiceDevice, VoiceIssue, VoiceListeningMode, VoiceSettings,
-    VoiceSnapshot,
+    VoiceBaiduCredentials, VoiceDevice, VoiceIssue, VoiceListenerStatus, VoiceListeningMode,
+    VoiceSettings, VoiceSnapshot,
 };
 
 use crate::state::AppState;
@@ -12,6 +12,12 @@ use crate::state::AppState;
 #[specta::specta]
 pub fn app__voice_chatbox_snapshot(state: State<'_, AppState>) -> VoiceSnapshot {
     state.runtime_host().voice_chatbox().snapshot()
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn app__voice_chatbox_listener_status(state: State<'_, AppState>) -> VoiceListenerStatus {
+    state.runtime_host().voice_chatbox().listener_status()
 }
 
 #[tauri::command]

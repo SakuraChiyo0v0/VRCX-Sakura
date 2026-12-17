@@ -6,6 +6,8 @@ use vrcx_0_sync_postgres::{
 };
 use vrcx_0_sync_protocol::dataset::DatasetMutation;
 
+mod standby;
+
 const OWNER: &str = "usr_Sync-fixture";
 
 fn request(status: CollectorStatus, enabled: bool) -> CollectorSwitch {

@@ -2,6 +2,18 @@
 use super::DatasetRow;
 use serde_json::Value;
 
+/// A recovery cannot be redirected by changing accounts, restoring a profile
+/// or assigning a new collector. Only the immediately following release can
+/// settle an earlier assignment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandbyScope {
+    pub workspace: String,
+    pub profile_id: String,
+    pub owner: String,
+    pub device: String,
+    pub generation: i64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SocialHistory {
     Feed,

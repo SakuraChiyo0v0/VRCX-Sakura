@@ -10,6 +10,7 @@ mod dedup;
 mod exchange;
 mod journal;
 mod merge;
+mod standby;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -27,6 +28,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use vrcx_0_application_core::RuntimeSyncEngine;
 use vrcx_0_contracts::memos::MemoSaveResult;
 use vrcx_0_outbound_adapters::dataset_replica::{
     open_connection_parameters, seal_connection_parameters, ApplyReport, DatasetReplicaError,
@@ -142,6 +144,7 @@ struct Preview {
 
 pub struct DatasetSyncRuntime {
     db: LocalDatasetReplica,
+    sync_health: RuntimeSyncEngine,
     profile_backup: ProfileBackupRuntime,
     app_version: String,
     app_data: PathBuf,
@@ -159,14 +162,16 @@ pub struct DatasetSyncRuntime {
 impl DatasetSyncRuntime {
     pub(crate) fn new(
         db: LocalDatasetReplica,
+        sync_health: RuntimeSyncEngine,
         profile_backup: ProfileBackupRuntime,
         app_data: &Path,
         app_version: String,
         refresh_friend_numbers: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let journal_path = app_data.join("dataset-sync-state.sqlite3");
-        Self {
+        let runtime = Self {
             db,
+            sync_health,
             profile_backup,
             app_version,
             app_data: app_data.to_owned(),
@@ -179,7 +184,11 @@ impl DatasetSyncRuntime {
             preview: Mutex::new(None),
             dedup_preview: Mutex::new(None),
             last_error: Mutex::new(None),
+        };
+        if let Err(error) = runtime.restore_standby() {
+            *runtime.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
         }
+        runtime
     }
 
     pub fn save_user_memo_checked(

@@ -54,6 +54,16 @@ fn set_profile_id(db: &DatabaseService, renew: bool) -> Result<String> {
         if let Some(current) = current.filter(|_| !renew) {
             return Ok(current);
         }
+        // Restoring a local backup also restores its private standby tables.
+        // Keep the old observations isolated until their original binding is
+        // available. A replacement profile must never append to that queue.
+        if table_exists(conn, "dataset_sync_standby_source")? {
+            conn.execute(
+                "UPDATE dataset_sync_standby_source SET active=0 WHERE active=1",
+                [],
+            )
+            .map_err(Error::sqlite)?;
+        }
         let profile_id = Uuid::new_v4().to_string();
         conn.execute(
             "INSERT INTO dataset_sync_local_meta (singleton, profile_id) VALUES (1, ?1)

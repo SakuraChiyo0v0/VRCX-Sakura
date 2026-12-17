@@ -39,6 +39,7 @@ fn new_profile(path: &Path) -> (Arc<DatabaseService>, DatasetSyncRuntime) {
     )));
     let runtime = DatasetSyncRuntime::new(
         LocalDatasetReplica::new(db.clone()),
+        RuntimeSyncEngine::new(),
         profile_backup,
         path,
         "2.36.0".into(),

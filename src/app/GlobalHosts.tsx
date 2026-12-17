@@ -16,6 +16,7 @@ import { VrcNotificationCenterHost } from '@/features/notifications/VrcNotificat
 import { PrivacyLockDialogHost } from '@/features/privacy-lock/PrivacyLockDialogHost';
 import { PrivacyLockOverlay } from '@/features/privacy-lock/PrivacyLockOverlay';
 import { CommunityThemeUpdateToastHost } from '@/features/themes/CommunityThemeUpdateToastHost';
+import { VoiceListenerStatusHost } from '@/features/voice-transcription/VoiceListenerStatusHost';
 
 export function GlobalHosts() {
     return (
@@ -24,6 +25,7 @@ export function GlobalHosts() {
             <CommunityThemeSafetyHost />
             <CommunityThemeUpdateToastHost />
             <BackgroundRouteResumeHost />
+            <VoiceListenerStatusHost />
             <ModalHost />
             <DialogHost />
             <LinuxRenderingTrialHost />

@@ -77,8 +77,51 @@ fn all_history(db: &DatabaseService) -> Vec<FriendLogHistoryOutput> {
 fn managed_history_keeps_manual_requests_and_current_roster_only() -> crate::Result<()> {
     let (_dir, db) = test_db("managed-manual-actions");
     crate::collection_mode::set_managed(&db, "usr_self", true)?;
+    check_managed_actions(&db)
+}
+
+#[test]
+fn standby_buffers_roster_changes_but_never_outgoing_requests() -> crate::Result<()> {
+    use crate::dataset::{ensure_profile_id, standby};
+    use vrcx_0_sync_protocol::dataset::collection::StandbyScope;
+    let (_dir, db) = test_db("standby-manual-actions");
+    let scope = StandbyScope {
+        owner: "usr_self".into(),
+        profile_id: ensure_profile_id(&db)?,
+        device: "nas".into(),
+        workspace: "original".into(),
+        generation: 1,
+    };
+    standby::activate(&db, &scope, 1000, None)?;
+    standby::interrupt(&db, &scope.workspace, &scope.profile_id, Some(&scope.owner))?;
+    check_managed_actions(&db)?;
+    let changes = standby::batch(&db, &scope)?;
+    let kinds: Vec<_> = changes
+        .iter()
+        .map(|m| {
+            assert_eq!(m.row.key.table, "usrself_friend_log_history");
+            let value: Value = serde_json::from_str(m.row.row.as_deref().unwrap()).unwrap();
+            value["type"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "Friend",
+            "DisplayName",
+            "Unfriend",
+            "Friend",
+            "Unfriend",
+            "DisplayName",
+            "TrustLevel"
+        ]
+    );
+    Ok(())
+}
+
+fn check_managed_actions(db: &DatabaseService) -> crate::Result<()> {
     let replaced = friend_log_replace_current(
-        &db,
+        db,
         "usr_self".into(),
         vec![current_entry("usr_alice", "Alice", None, 1)],
         FriendLogReplaceOptionsInput {
@@ -88,7 +131,7 @@ fn managed_history_keeps_manual_requests_and_current_roster_only() -> crate::Res
     )?;
     assert_eq!(replaced.history_count, 0);
     let renamed = friend_log_upsert_current(
-        &db,
+        db,
         "usr_self".into(),
         current_entry("usr_alice", "New name", None, 1),
         FriendLogUpsertOptionsInput {
@@ -98,11 +141,11 @@ fn managed_history_keeps_manual_requests_and_current_roster_only() -> crate::Res
     )?;
     assert_eq!(renamed.history_count, 0);
     assert_eq!(
-        friend_log_current_list(&db, "usr_self".into())?[0].display_name,
+        friend_log_current_list(db, "usr_self".into())?[0].display_name,
         "New name"
     );
     let deleted = friend_log_delete_current_array(
-        &db,
+        db,
         "usr_self".into(),
         vec!["usr_alice".into()],
         FriendLogDeleteOptionsInput {
@@ -111,7 +154,7 @@ fn managed_history_keeps_manual_requests_and_current_roster_only() -> crate::Res
     )?;
     assert_eq!((deleted.count, deleted.history_count), (1, 0));
     let written = friend_log_history_add(
-        &db,
+        db,
         "usr_self".into(),
         [
             "Friend",
@@ -125,7 +168,7 @@ fn managed_history_keeps_manual_requests_and_current_roster_only() -> crate::Res
         .into(),
     )?;
     assert_eq!(written, 2);
-    assert_eq!(all_history(&db).len(), 2);
+    assert_eq!(all_history(db).len(), 2);
     Ok(())
 }
 

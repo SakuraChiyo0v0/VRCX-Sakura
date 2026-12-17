@@ -1,6 +1,8 @@
 #[cfg(all(windows, feature = "voice-chatbox"))]
 mod audio;
 #[cfg(all(windows, feature = "voice-chatbox"))]
+mod captions;
+#[cfg(all(windows, feature = "voice-chatbox"))]
 mod kikitan;
 #[cfg(all(windows, feature = "voice-chatbox"))]
 mod translation;
@@ -21,8 +23,6 @@ use vrcx_0_application_core::{RuntimeAuthScopeObserver, RuntimeAuthScopeSnapshot
 use vrcx_0_application_game::chatbox::ChatboxPauseReason;
 use vrcx_0_application_game::chatbox::ChatboxSendOutcome;
 use vrcx_0_host_desktop::tts::{SystemTtsEngine, TtsEngine};
-#[cfg(all(windows, feature = "voice-chatbox"))]
-use vrcx_0_osc::fit_chatbox_text;
 use vrcx_0_outbound_adapters::{open_device_secret, seal_device_secret};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -50,6 +50,7 @@ impl VoiceLanguage {
 const TARGET_LANGUAGES: &[&str] = &[
     "cs", "de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh-CN", "zh-TW",
 ];
+const MAX_TARGETS: usize = 4;
 const INPUT_THRESHOLD_DB: std::ops::RangeInclusive<i8> = -70..=-10;
 // Cover the 250 ms UI poll interval so a short sound is visible between snapshots.
 const INPUT_METER_FRAMES: usize = 13;
@@ -59,6 +60,7 @@ const INPUT_METER_FRAMES: usize = 13;
 pub enum VoiceTranslationProvider {
     #[default]
     Google,
+    Microsoft,
     Baidu,
 }
 
@@ -95,6 +97,8 @@ pub struct VoiceSettings {
     pub input_threshold_db: i8,
     pub source_language: VoiceLanguage,
     pub target_language: String,
+    pub additional_target_languages: Vec<String>,
+    pub include_original: bool,
     pub translation_provider: VoiceTranslationProvider,
 }
 
@@ -106,8 +110,27 @@ impl Default for VoiceSettings {
             input_threshold_db: -40,
             source_language: VoiceLanguage::system_default(),
             target_language: "en".into(),
+            additional_target_languages: Vec::new(),
+            include_original: false,
             translation_provider: VoiceTranslationProvider::Google,
         }
+    }
+}
+
+impl VoiceSettings {
+    fn normalized_targets(&self) -> Vec<String> {
+        let mut targets = Vec::with_capacity(MAX_TARGETS);
+        for target in
+            std::iter::once(&self.target_language).chain(&self.additional_target_languages)
+        {
+            if TARGET_LANGUAGES.contains(&target.as_str()) && !targets.contains(target) {
+                targets.push(target.clone());
+                if targets.len() == MAX_TARGETS {
+                    break;
+                }
+            }
+        }
+        targets
     }
 }
 
@@ -190,12 +213,23 @@ pub struct VoiceDevice {
 }
 
 #[derive(Clone, Serialize, Type)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum VoiceTranslation {
+    Translated { language: String, text: String },
+    Failed { language: String, issue: VoiceIssue },
+}
+
+#[derive(Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VoicePreview {
     pub id: u32,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    #[serde(skip)]
+    revision: u32,
     pub transcript: String,
-    pub translation: Option<String>,
+    pub translations: Vec<VoiceTranslation>,
     pub send_text: Option<String>,
+    pub truncated: bool,
     pub sent: bool,
 }
 
@@ -208,10 +242,22 @@ pub struct VoiceSnapshot {
     pub phase: VoicePhase,
     pub settings: VoiceSettings,
     pub input_level_db: Option<i8>,
+    pub skipped_captions: u32,
+    pub dropped_audio_frames: u32,
     pub baidu_configured: bool,
     pub issue: Option<VoiceIssue>,
     pub preview: Option<VoicePreview>,
     pub partial: Option<String>,
+}
+
+// Background windows need to know if the listener stopped, never what was said.
+#[derive(Serialize, Type)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum VoiceListenerStatus {
+    Idle,
+    Listening,
+    Reconnecting,
+    Stopped { issue: VoiceIssue },
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -249,10 +295,16 @@ struct State {
     closed: bool,
     issue: Option<VoiceIssue>,
     phase: VoicePhase,
+    skipped_captions: u32,
+    dropped_audio_frames: u32,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    retry_count: u32,
     id: u32,
     listening: bool,
     #[cfg(all(windows, feature = "voice-chatbox"))]
     preview_id: u32,
+    #[cfg(all(windows, feature = "voice-chatbox"))]
+    caption_revision: u32,
     mode: Option<VoiceListeningMode>,
     stop_recording: Option<mpsc::Sender<()>>,
     job: Option<tokio::task::AbortHandle>,
@@ -317,9 +369,9 @@ impl VoiceChatbox {
         if settings.source_language == VoiceLanguage::Auto {
             settings.source_language = VoiceLanguage::system_default();
         }
-        if !TARGET_LANGUAGES.contains(&settings.target_language.as_str()) {
-            settings.target_language = "en".into();
-        }
+        let mut targets = settings.normalized_targets().into_iter();
+        settings.target_language = targets.next().unwrap_or_else(|| "en".into());
+        settings.additional_target_languages = targets.collect();
         settings.input_threshold_db = settings
             .input_threshold_db
             .clamp(*INPUT_THRESHOLD_DB.start(), *INPUT_THRESHOLD_DB.end());
@@ -346,6 +398,20 @@ impl VoiceChatbox {
         cfg!(all(windows, feature = "voice-chatbox"))
     }
 
+    pub fn listener_status(&self) -> VoiceListenerStatus {
+        let state = self.lock();
+        if state.listening {
+            if state.phase == VoicePhase::Reconnecting {
+                return VoiceListenerStatus::Reconnecting;
+            }
+            return VoiceListenerStatus::Listening;
+        }
+        if let (Some(_), Some(issue)) = (state.mode, state.issue) {
+            return VoiceListenerStatus::Stopped { issue };
+        }
+        VoiceListenerStatus::Idle
+    }
+
     pub fn snapshot(&self) -> VoiceSnapshot {
         let state = self.lock();
         VoiceSnapshot {
@@ -355,6 +421,8 @@ impl VoiceChatbox {
             phase: state.phase,
             settings: state.settings.clone(),
             input_level_db: state.input_levels.iter().flatten().copied().max(),
+            skipped_captions: state.skipped_captions,
+            dropped_audio_frames: state.dropped_audio_frames,
             baidu_configured: state
                 .baidu_credentials
                 .as_deref()
@@ -383,7 +451,8 @@ impl VoiceChatbox {
             .is_some_and(|id| id.is_empty() || id.len() > 2048 || id.contains('\0'))
             || !INPUT_THRESHOLD_DB.contains(&settings.input_threshold_db)
             || settings.source_language == VoiceLanguage::Auto
-            || !TARGET_LANGUAGES.contains(&settings.target_language.as_str())
+            || settings.additional_target_languages.len() >= MAX_TARGETS
+            || settings.normalized_targets().len() != 1 + settings.additional_target_languages.len()
         {
             return Err(VoiceIssue::InvalidSettings);
         }
@@ -412,13 +481,27 @@ impl VoiceChatbox {
             && (settings.device_id != state.settings.device_id
                 || settings.source_language != state.settings.source_language
                 || (state.mode == Some(VoiceListeningMode::Translation) && changed_provider));
+        #[cfg(all(windows, feature = "voice-chatbox"))]
+        if state.mode == Some(VoiceListeningMode::Translation)
+            && (settings.target_language != state.settings.target_language
+                || settings.additional_target_languages
+                    != state.settings.additional_target_languages
+                || settings.include_original != state.settings.include_original)
+        {
+            // Invalidate even if the user toggles back before a queued message is sent.
+            state.caption_revision = state.caption_revision.wrapping_add(1);
+            state.preview = None;
+            if state.phase == VoicePhase::Translating {
+                state.phase = VoicePhase::Listening;
+            }
+        }
         state.settings = settings;
         state.baidu_credentials = baidu_credentials;
         state.issue = None;
         #[cfg(all(windows, feature = "voice-chatbox"))]
         if restart {
             if let Some(mode) = state.mode {
-                self.run_session(&mut state, mode, changed_provider);
+                self.run_session(&mut state, mode, changed_provider, None);
             }
         }
         Ok(())
@@ -461,6 +544,8 @@ impl VoiceChatbox {
         state.cancel();
         state.preview = None;
         state.mode = None;
+        state.skipped_captions = 0;
+        state.dropped_audio_frames = 0;
         state.issue = self.load_failed.then_some(VoiceIssue::Storage);
         if let Some(tts) = self.tts.get() {
             let _ = tts.speak("", None, 0);
@@ -520,7 +605,9 @@ impl VoiceChatbox {
             return Err(VoiceIssue::Storage);
         }
 
-        self.run_session(&mut state, mode, true);
+        state.skipped_captions = 0;
+        state.dropped_audio_frames = 0;
+        self.run_session(&mut state, mode, true, None);
         Ok(())
     }
 
@@ -529,6 +616,7 @@ impl VoiceChatbox {
         state: &mut State,
         mode: VoiceListeningMode,
         clear_preview: bool,
+        retry_after: Option<Duration>,
     ) {
         let settings = state.settings.clone();
         let context = (self.context)();
@@ -548,39 +636,53 @@ impl VoiceChatbox {
             state.preview = None;
         }
         state.listening = true;
-        state.phase = VoicePhase::Connecting;
+        state.phase = if retry_after.is_some() {
+            VoicePhase::Reconnecting
+        } else {
+            state.retry_count = 0;
+            VoicePhase::Connecting
+        };
         let id = state.id;
         let (stop, end) = mpsc::channel();
         state.stop_recording = Some(stop);
         let runtime = self.clone();
         state.job = Some(
             tokio::spawn(async move {
-                if let Err(issue) =
-                    kikitan::listen(&runtime, id, settings, mode, end, context).await
-                {
-                    let mut state = runtime.lock();
-                    if state.id == id {
-                        if issue == VoiceIssue::ContextChanged {
-                            // Drop the socket, audio buffers, translations and pending OSC messages together.
-                            runtime.run_session(&mut state, mode, true);
-                            if state.listening {
-                                state.phase = VoicePhase::Reconnecting;
-                            }
-                        } else {
-                            tracing::error!(?issue, "Kikitan streaming session stopped");
-                            state.cancel();
-                        }
-                        state.issue = Some(issue);
-                    }
+                if let Some(delay) = retry_after {
+                    tokio::time::sleep(delay).await;
                 }
+                let result = kikitan::listen(&runtime, id, settings, mode, end, context).await;
+                runtime.session_ended(
+                    id,
+                    mode,
+                    result.err().unwrap_or(VoiceIssue::ServiceUnavailable),
+                );
             })
             .abort_handle(),
         );
     }
 
+    fn session_ended(self: &Arc<Self>, id: u32, mode: VoiceListeningMode, issue: VoiceIssue) {
+        let mut state = self.lock();
+        if state.id != id || !state.listening || state.closed {
+            return;
+        }
+        if let Some(delay) = retry_delay(issue, state.retry_count) {
+            state.retry_count = state.retry_count.saturating_add(1);
+            // Drop old audio, translations and queued OSC messages together. The sleep
+            // belongs to the new session, so pause, logout and device changes cancel it.
+            self.run_session(&mut state, mode, true, Some(delay));
+        } else {
+            tracing::error!(?issue, "Kikitan streaming session stopped");
+            state.cancel();
+        }
+        state.issue = Some(issue);
+    }
+
     fn translation_client(&self) -> Result<reqwest::Client, VoiceIssue> {
         let mut client = reqwest::Client::builder()
             .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10));
         if let Some(proxy) = (self.network_proxy)() {
@@ -609,6 +711,10 @@ impl VoiceChatbox {
         if phase == VoicePhase::Reconnecting {
             state.input_levels.fill(None);
         }
+        if phase == VoicePhase::Listening && state.retry_count != 0 {
+            state.retry_count = 0;
+            state.issue = None;
+        }
         state.phase = phase;
         true
     }
@@ -635,61 +741,49 @@ impl VoiceChatbox {
         true
     }
 
-    fn begin_preview(&self, id: u32, transcript: String) -> Option<VoicePreview> {
+    fn begin_preview(&self, id: u32, revision: u32, transcript: String) -> Option<VoicePreview> {
         let mut state = self.lock();
-        if state.id != id {
+        if state.id != id || state.caption_revision != revision {
             return None;
         }
         let preview = VoicePreview {
             id: state.preview_id,
+            revision,
             transcript,
-            translation: None,
+            translations: Vec::new(),
             send_text: None,
+            truncated: false,
             sent: false,
         };
         state.preview_id = state.preview_id.wrapping_add(1);
         state.preview = Some(preview.clone());
+        if state.mode == Some(VoiceListeningMode::Translation)
+            && state.phase == VoicePhase::Listening
+        {
+            state.phase = VoicePhase::Translating;
+        }
         state.issue = None;
         Some(preview)
     }
 
-    fn target_language(&self, id: u32) -> Option<String> {
+    fn caption_targets(&self, id: u32) -> Option<(u32, Vec<String>)> {
         let state = self.lock();
-        (state.id == id).then(|| state.settings.target_language.clone())
+        (state.id == id).then(|| (state.caption_revision, state.settings.normalized_targets()))
     }
 
     fn finish_preview(
         &self,
         id: u32,
         mut preview: VoicePreview,
-        translation: Result<Option<String>, VoiceIssue>,
+        translations: Vec<VoiceTranslation>,
     ) -> Option<VoicePreview> {
         let mut state = self.lock();
-        if state.id != id {
+        if state.id != id || state.caption_revision != preview.revision {
             return None;
         }
-        state.issue = match translation {
-            Ok(translation) => {
-                preview.translation = translation;
-                let text = fit_chatbox_text(
-                    preview
-                        .translation
-                        .as_deref()
-                        .unwrap_or(&preview.transcript),
-                );
-                preview.send_text = (!text.is_empty()).then_some(text);
-                None
-            }
-            Err(issue) => {
-                tracing::warn!(?issue, "voice translation failed");
-                Some(match issue {
-                    VoiceIssue::BaiduCredentialsRequired | VoiceIssue::InvalidBaiduCredentials => {
-                        issue
-                    }
-                    _ => VoiceIssue::TranslationFailed,
-                })
-            }
-        };
+        preview.translations = translations;
+        state.issue =
+            captions::prepare(&mut preview, state.mode?, state.settings.include_original).err();
         if state.phase == VoicePhase::Translating {
             state.phase = VoicePhase::Listening;
         }
@@ -697,21 +791,21 @@ impl VoiceChatbox {
         Some(preview)
     }
 
-    fn note_caption_skipped(&self, id: u32, preview_id: u32) {
+    fn note_skipped(&self, id: u32, captions: u64, audio_frames: u64) {
         let mut state = self.lock();
-        if state.id == id
-            && state
-                .preview
-                .as_ref()
-                .is_some_and(|preview| preview.id == preview_id)
-        {
-            state.issue = Some(VoiceIssue::ProcessingOverload);
+        if state.id == id && state.listening {
+            state.skipped_captions = state
+                .skipped_captions
+                .saturating_add(captions.try_into().unwrap_or(u32::MAX));
+            state.dropped_audio_frames = state
+                .dropped_audio_frames
+                .saturating_add(audio_frames.try_into().unwrap_or(u32::MAX));
         }
     }
 
     fn send_queued(&self, id: u32, mut preview: VoicePreview, context: &VoiceContext) -> usize {
         let mut state = self.lock();
-        if state.id != id {
+        if state.id != id || state.caption_revision != preview.revision {
             return 0;
         }
         let issue = if (self.context)() == *context {
@@ -738,6 +832,24 @@ impl VoiceChatbox {
             0
         }
     }
+}
+
+#[cfg(all(windows, feature = "voice-chatbox"))]
+fn retry_delay(issue: VoiceIssue, failures: u32) -> Option<Duration> {
+    let seconds = match issue {
+        VoiceIssue::ContextChanged => 0,
+        VoiceIssue::RateLimited => 30 << failures.min(2),
+        VoiceIssue::NetworkUnavailable
+        | VoiceIssue::Timeout
+        | VoiceIssue::InvalidResponse
+        | VoiceIssue::ServiceUnavailable
+        | VoiceIssue::DeviceUnavailable
+        | VoiceIssue::MicBusy
+        | VoiceIssue::MicOpenFailed
+        | VoiceIssue::ProcessingOverload => (1 << failures.min(5)).min(30),
+        _ => return None,
+    };
+    Some(Duration::from_secs(seconds))
 }
 
 #[cfg(all(test, windows, feature = "voice-chatbox"))]

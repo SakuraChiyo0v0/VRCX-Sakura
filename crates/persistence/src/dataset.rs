@@ -12,6 +12,7 @@ mod policy;
 mod profile;
 mod schema;
 mod scope;
+pub mod standby;
 
 pub use scope::{lookup_conflicts, DatasetAccountPreview, DatasetUploads};
 

@@ -65,10 +65,8 @@ pub fn write_realtime_batch(
                 record_history,
             )?);
         }
-        if record_history {
-            for entry in &batch.feed_entries {
-                counts.add_realtime_rows(insert_feed_entry(tx, &user_prefix, entry)?);
-            }
+        for entry in &batch.feed_entries {
+            counts.add_realtime_rows(insert_feed_entry(tx, &user_prefix, entry, record_history)?);
         }
         for entry in &batch.notification_v1_upserts {
             counts.add_realtime_rows(upsert_notification_v1(tx, &user_prefix, entry)?);

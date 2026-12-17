@@ -25,6 +25,16 @@ pub struct CollectorStatus {
     pub ready: bool,
     pub online: bool,
     pub pending: u32,
+    #[serde(default)]
+    pub local_standby: bool,
+    #[serde(default)]
+    pub local_buffered: u32,
+    #[serde(default)]
+    pub local_pending: u32,
+    #[serde(default)]
+    pub local_recovered: u32,
+    #[serde(default)]
+    pub local_isolated: u32,
     pub profile_history: bool,
     pub last_heartbeat_at: Option<String>,
     pub last_upload_at: Option<String>,
@@ -49,9 +59,14 @@ impl CollectorStatus {
             generation: control.map_or(0, |v| v.generation).to_string(),
             managed: control.is_some_and(|v| v.managed),
             releasing: control.is_some_and(|v| v.releasing),
-            ready: control.is_some_and(|v| v.online && v.ready),
+            ready: control.is_some_and(Control::collecting),
             online: control.is_some_and(|v| v.online),
             pending: control.map_or(0, |v| v.pending),
+            local_standby: false,
+            local_buffered: 0,
+            local_pending: 0,
+            local_recovered: 0,
+            local_isolated: 0,
             profile_history: control.is_some_and(|v| v.profiles),
             last_heartbeat_at: control.map(|v| v.heartbeat.clone()),
             last_upload_at: control.and_then(|v| v.last_upload.clone()),
@@ -182,7 +197,16 @@ impl DatasetSyncRuntime {
         binding: &Binding,
         remote: &dyn DatasetBackend,
     ) -> Result<Roles> {
-        let controls = remote.controls(&binding.workspace).await?;
+        let controls = match remote.controls(&binding.workspace).await {
+            Ok(controls) => controls,
+            Err(error) => {
+                if journal.cached_controls()?.iter().any(|c| c.managed) {
+                    self.db
+                        .interrupt_standby(&binding.workspace, &binding.profile_id, None)?;
+                }
+                return Err(error);
+            }
+        };
         self.apply_collection_roles(journal, binding, controls)
     }
 
@@ -224,7 +248,11 @@ impl DatasetSyncRuntime {
             }
             if c.managed || c.generation > generation {
                 reserved.insert(c.owner.clone());
-                self.set_collection_mode(&c.owner, true)?;
+                if c.managed {
+                    self.arm_standby(binding, c)?;
+                } else {
+                    self.set_collection_mode(&c.owner, true)?;
+                }
             }
             let mut view = CollectorStatus::view(&c.owner, &binding.workspace, Some(c));
             if reserved.contains(&c.owner) && !c.managed {
@@ -276,10 +304,21 @@ impl DatasetSyncRuntime {
         if prefix(owner).is_none() {
             return Err(DatasetError::Context("请先登录正确的账号".into()));
         }
-        let mut status = match self
-            .collection_roles(&mut journal, &binding, remote.backend.as_ref())
-            .await
-        {
+        // The background exchange retries a failed connection. Keep local
+        // counters available without waiting for another network timeout.
+        let unavailable = binding.paused
+            || self
+                .last_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some();
+        let roles = if unavailable {
+            Err(DatasetError::Context("暂时无法核对采集状态".into()))
+        } else {
+            self.collection_roles(&mut journal, &binding, remote.backend.as_ref())
+                .await
+        };
+        let mut status = match roles {
             Ok(roles) => {
                 let mut v = CollectorStatus::view(
                     owner,
@@ -316,16 +355,10 @@ impl DatasetSyncRuntime {
             [owner],
             |r| r.get(0),
         )?;
-        if held > 0 {
-            status.gap = Some(
-                format!(
-                    "{} 交接前有 {held} 条本机记录已隔离，未上传。",
-                    status.gap.as_deref().unwrap_or_default()
-                )
-                .trim()
-                .to_owned(),
-            );
-        }
+        self.standby_status(&binding, &mut status)?;
+        status.local_isolated = status
+            .local_isolated
+            .saturating_add(u32::try_from(held).unwrap_or(u32::MAX));
         Ok(status)
     }
 
@@ -351,7 +384,7 @@ impl DatasetSyncRuntime {
                 && c.online
                 && !c.releasing
                 && c.managed != request.enabled
-                && (!request.enabled || (c.ready && c.pending == 0))
+                && (!request.enabled || (c.collecting() && c.pending == 0))
         }) {
             return Err(stale());
         }

@@ -7,7 +7,8 @@ use vrcx_0_sync_postgres::dataset::{
     DatasetStore, DedupPair, DedupSnapshot, DATASET_BACKUP_CHUNK_BYTES,
 };
 use vrcx_0_sync_protocol::dataset::{
-    DatasetBackupSummary, DatasetKey, DatasetMutation, DatasetPushResult, DatasetRecord,
+    collection::StandbyScope, DatasetBackupSummary, DatasetKey, DatasetMutation, DatasetPushResult,
+    DatasetRecord,
 };
 
 use super::connection::{dataset_connection_options, DatabaseConnectionInput, DatabaseEngine};
@@ -48,6 +49,11 @@ pub(super) trait DatasetBackend: Send + Sync {
         ticket: &str,
     ) -> Result<Option<Vec<CacheCleanupStatus>>>;
     async fn controls(&self, workspace: &str) -> Result<Vec<Control>>;
+    async fn recover_history(
+        &self,
+        scope: &StandbyScope,
+        mutations: &[DatasetMutation],
+    ) -> Result<Vec<DatasetPushResult>>;
     async fn request_collection(
         &self,
         workspace: &str,
@@ -165,6 +171,15 @@ impl DatasetBackend for DatasetStore {
     }
     async fn controls(&self, workspace: &str) -> Result<Vec<Control>> {
         Ok(self.collection_controls(workspace).await?)
+    }
+    async fn recover_history(
+        &self,
+        scope: &StandbyScope,
+        mutations: &[DatasetMutation],
+    ) -> Result<Vec<DatasetPushResult>> {
+        Ok(self
+            .push_as(&scope.workspace, mutations, Writer::Recovery(scope))
+            .await?)
     }
     async fn request_collection(
         &self,

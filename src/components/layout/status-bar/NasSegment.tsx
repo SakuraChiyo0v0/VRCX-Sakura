@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
+import { CollectorRecoveryInfo } from '@/components/feed/CollectorRecoveryInfo';
 import { datasetSyncService } from '@/services/datasetSyncService';
 import {
     collectorMessage,
@@ -8,6 +9,7 @@ import {
     datasetStatusKey,
     useCollectorStatus
 } from '@/services/useCollectorStatus';
+import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { StatusSegment } from './StatusBarParts';
@@ -21,6 +23,12 @@ export function NasSegment() {
 
 function AccountNasStatus({ owner }: { owner: string }) {
     const { t, i18n } = useTranslation();
+    const connected = useRuntimeStore(
+        (state) => state.transport.websocketConnected
+    );
+    const disabled = usePreferencesStore(
+        (state) => state.feedPersistenceDisabled
+    );
     const status = useQuery({
         queryKey: datasetStatusKey,
         queryFn: datasetSyncService.status,
@@ -32,7 +40,7 @@ function AccountNasStatus({ owner }: { owner: string }) {
     const { query, info } = useCollectorStatus(
         target ?? null,
         owner,
-        syncReady
+        syncReady || status.data?.phase === 'error'
     );
     if (!target || !info || (!info.device && !info.managed)) return null;
 
@@ -48,17 +56,29 @@ function AccountNasStatus({ owner }: { owner: string }) {
           ? 'managed'
           : 'standalone';
     const offline = info.managed && message === 'offline';
+    const needsBackup =
+        info.managed && (unavailable || !info.online || !info.ready);
+    const atRisk =
+        needsBackup &&
+        (query.isError ||
+            info.localStandby === false ||
+            (info.localStandby && (!connected || disabled)));
+    const buffering =
+        (info.localStandby && needsBackup) || (info.localPending ?? 0) > 0;
     const warn =
         message === 'unavailable' ||
         info.releasing ||
+        buffering ||
+        (info.localIsolated ?? 0) > 0 ||
+        (info.managed && info.localStandby === false) ||
         (info.managed && (message !== 'active' || info.pending > 0));
     const description = t(`${scope}.${message}`);
     return (
         <StatusSegment
-            active={info.managed || info.releasing || unavailable}
+            active={info.managed || info.releasing || unavailable || buffering}
             dimWhenInactive
             dotClassName={
-                offline
+                offline || atRisk
                     ? 'bg-[var(--status-busy)]'
                     : warn
                       ? 'bg-[var(--status-active)]'
@@ -66,15 +86,26 @@ function AccountNasStatus({ owner }: { owner: string }) {
             }
             label={
                 <>
-                    {t(`${scope}.managed`)}
+                    {t(
+                        `${scope}.${atRisk ? 'at_risk' : buffering ? 'local' : 'managed'}`
+                    )}
                     <span className="sr-only">{description}</span>
                 </>
             }
+            value={
+                buffering && !atRisk
+                    ? String(info.localBuffered ?? 0)
+                    : undefined
+            }
             tooltip={
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 leading-relaxed">
                     <strong>{t(`${scope}.${mode}`)}</strong>
                     <span>{description}</span>
-                    <span>
+                    <CollectorRecoveryInfo
+                        info={info}
+                        unavailable={unavailable}
+                    />
+                    <span className="opacity-80">
                         {t(`${scope}.times`, {
                             heartbeat: collectorTime(
                                 info.lastHeartbeatAt,
@@ -90,9 +121,6 @@ function AccountNasStatus({ owner }: { owner: string }) {
                         <span>
                             {t(`${scope}.pending`, { count: info.pending })}
                         </span>
-                    )}
-                    {info.gap && (
-                        <span>{t(`${scope}.gap`, { gap: info.gap })}</span>
                     )}
                 </div>
             }

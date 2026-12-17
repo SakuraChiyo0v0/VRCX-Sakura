@@ -128,6 +128,8 @@ fn rejects_empty_or_injection_user_table_prefix() {
     }
 }
 
+mod standby;
+
 #[test]
 fn managed_history_survives_reopen_and_filters_only_automatic_friend_writes() -> crate::Result<()> {
     let dir = TestDir::new("managed-history");

@@ -225,7 +225,8 @@ impl DatasetStore {
         // Holding this lock until commit ensures another writer cannot publish a later revision
         // before the entire batch has been committed.
         let mut revision = verify_workspace(&mut tx, workspace, WorkspaceLock::Write).await?;
-        collection::authorize(&mut tx, &writer, mutations).await?;
+        collection::authorize(&mut tx, workspace, &writer, mutations).await?;
+        let recovery = matches!(writer, collection::Writer::Recovery(_));
         events::ensure_schema(&mut tx).await?;
         let ids: Vec<_> = prepared
             .iter()
@@ -261,14 +262,16 @@ impl DatasetStore {
             }
             let matched = events.known_alias(change).or_else(|| {
                 if prior.is_none() {
-                    events.candidate(change, &latest, &prepared)
+                    events.candidate(change, &latest, &prepared, recovery)
                 } else {
                     None
                 }
             });
             let outcome = if let Some(key) = matched {
                 let record = latest.get_mut(&key).ok_or(StoreError::DatasetIntegrity)?;
-                if let Some(merged) = longer_duration(&record.row, &change.mutation.row) {
+                if let Some(merged) =
+                    longer_duration(&record.row, &change.mutation.row).filter(|_| !recovery)
+                {
                     revision = revision
                         .checked_add(1)
                         .ok_or(StoreError::DatasetIntegrity)?;
