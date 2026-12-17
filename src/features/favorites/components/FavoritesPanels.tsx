@@ -375,6 +375,10 @@ export function FavoritesContentPanel({
             viewportHeight={virtualGrid.viewportHeight}
         />
     );
+    const [cleaning, setCleaning] = useState(false);
+    const unknownItems = viewData.isSearchActive
+        ? []
+        : viewData.contentItems.filter((item) => item.isUnknownAvatar);
     const showCopyIdsButton = selection.selectedContentItems.length > 0;
     const title = viewData.isSearchActive
         ? viewData.pageConfig.searchPlaceholder
@@ -599,6 +603,27 @@ export function FavoritesContentPanel({
                         </small>
                     ) : null}
                 </div>
+                {unknownItems.length > 0 && (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={cleaning}
+                        onClick={async () => {
+                            setCleaning(true);
+                            try {
+                                await favoriteCommands.cleanUnknown(
+                                    unknownItems
+                                );
+                            } finally {
+                                setCleaning(false);
+                            }
+                        }}
+                    >
+                        {t('sakura_avatar.cleanup', {
+                            count: unknownItems.length
+                        })}
+                    </Button>
+                )}
                 {kind === 'world' &&
                 viewData.selectedGroup &&
                 onShareCollectionGroup ? (

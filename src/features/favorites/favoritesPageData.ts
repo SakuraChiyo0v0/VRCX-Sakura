@@ -516,6 +516,13 @@ export function buildFavoriteRemoteItemsByGroup({
             description: textValue(displayDetail?.description),
             seedData: favoriteSeedData(displayDetail),
             ...imagePair,
+            isUnknownAvatar:
+                kind === 'avatar' &&
+                remoteEntityDetailsStatus === 'ready' &&
+                textValue(detail?.name) === '???' &&
+                textValue(detail?.authorName).toLowerCase() ===
+                    'unknown author' &&
+                textValue(detail?.releaseStatus) !== 'public',
             isPrivate,
             isDeleted,
             isUnavailable,

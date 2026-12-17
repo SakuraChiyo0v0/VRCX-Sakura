@@ -248,6 +248,27 @@ describe('favorites page data helpers', () => {
         ]);
     });
 
+    it('only offers cleanup for remote Unknown placeholders after loading', () => {
+        const placeholder = {
+            name: '???',
+            authorName: 'Unknown Author',
+            releaseStatus: 'hidden'
+        };
+        expect(
+            buildAvatarItems({ remoteAvatarDetail: placeholder })[0]
+                .isUnknownAvatar
+        ).toBe(true);
+        for (const input of [
+            {},
+            { avatarDetailFallback: placeholder },
+            { remoteAvatarDetail: { ...placeholder, name: 'Private' } },
+            { remoteAvatarDetail: { ...placeholder, releaseStatus: 'public' } },
+            { remoteAvatarDetail: { ...placeholder, authorName: 'Author' } }
+        ]) {
+            expect(buildAvatarItems(input)[0].isUnknownAvatar).toBe(false);
+        }
+    });
+
     it('locks hidden remote avatars while still showing their details', () => {
         const items = buildAvatarItems({
             remoteAvatarDetail: {

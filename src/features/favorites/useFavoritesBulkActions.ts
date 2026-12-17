@@ -98,29 +98,38 @@ export function useFavoritesBulkActions({
         ]
     );
 
-    async function bulkRemoveSelection() {
-        if (!currentUserId || !selectedContentItems.length) {
+    async function removeItems(items: FavoriteItem[], cleanup = false) {
+        if (!currentUserId || !items.length) {
             return;
         }
         const batchOwnerUserId = currentUserId;
         const batchEndpoint = currentEndpoint;
         const result = await confirm({
             title: t('view.favorites.modal.delete_value_favorites', {
-                value: selectedContentItems.length
+                value: items.length
             }),
-            description: t('view.favorites.modal.this_action_cannot_be_undone'),
+            description: cleanup
+                ? t('sakura_avatar.cleanup_warning', {
+                      group: items[0]?.groupLabel
+                  })
+                : t('view.favorites.modal.this_action_cannot_be_undone'),
             destructive: true,
             confirmText: t('common.actions.delete'),
             cancelText: t('common.actions.cancel')
         });
-        if (!result.ok) {
+        const confirmedAuth = useRuntimeStore.getState().auth;
+        if (
+            !result.ok ||
+            confirmedAuth.currentUserId !== batchOwnerUserId ||
+            confirmedAuth.currentUserEndpoint !== batchEndpoint
+        ) {
             return;
         }
         try {
             const batchResult: FavoriteBulkRemoveResult =
                 await commands.appFavoritesRemoveSelection(
                     buildFavoriteBulkRemoveInput({
-                        items: selectedContentItems,
+                        items,
                         kind
                     })
                 );
@@ -168,7 +177,7 @@ export function useFavoritesBulkActions({
                               'view.favorites.dynamic.removed_value_value_failed',
                               {
                                   value: 0,
-                                  value2: selectedContentItems.length
+                                  value2: items.length
                               }
                           )
             });
@@ -329,7 +338,8 @@ export function useFavoritesBulkActions({
     return {
         bulkCopySelection,
         bulkMoveSelection,
-        bulkRemoveSelection,
+        bulkRemoveSelection: () => removeItems(selectedContentItems),
+        cleanUnknown: (items: FavoriteItem[]) => removeItems(items, true),
         copyTargets,
         moveTargets
     };

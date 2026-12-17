@@ -67,6 +67,10 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 
 ## Using the added features
 
+### Avatar favorites and friend activity (development version)
+
+- **Avatar favorites** — In a VRChat group, choose Clear unknown avatars and verify the group and count before confirming. This removes only non-public `??? / Unknown Author` placeholders in that group. Refresh first in case they are temporarily unavailable. Search results, local favorites and history are excluded.
+
 ### NAS friend history collector
 
 The NAS records friend presence, visible location, status, avatar and relationship changes. Periodic profile checks and additional profile history uploads are off by default. Live alerts, friend actions, game logs, screenshots and notes stay on the desktop.

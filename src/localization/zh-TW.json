@@ -1,4 +1,8 @@
 {
+    "sakura_avatar": {
+        "cleanup": "清理失效模型（{count}）",
+        "cleanup_warning": "將從 VRChat 收藏「{group}」中移除顯示為 ??? / Unknown Author 的模型。它們可能只是暫時無法使用。此操作無法復原。"
+    },
     "voice_tool": {
         "input_threshold": "輸入音量閾值",
         "input_level": "目前輸入",

@@ -1,4 +1,8 @@
 {
+    "sakura_avatar": {
+        "cleanup": "Clear unknown avatars ({count})",
+        "cleanup_warning": "Remove ??? / Unknown Author entries from your VRChat favorites in “{group}”? They may be temporarily unavailable. This cannot be undone."
+    },
     "voice_tool": {
         "input_threshold": "Input threshold",
         "input_level": "Input level",

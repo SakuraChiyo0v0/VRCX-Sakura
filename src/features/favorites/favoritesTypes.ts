@@ -31,6 +31,7 @@ export type FavoriteItem = {
     imageSmallUrl?: string;
     imageUrl?: string;
     seedData?: FavoriteSeedData | null;
+    isUnknownAvatar?: boolean;
     isUnavailable?: boolean;
     isPrivate?: boolean;
     isDeleted?: boolean;
