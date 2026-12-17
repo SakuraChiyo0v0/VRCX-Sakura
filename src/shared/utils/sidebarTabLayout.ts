@@ -24,6 +24,7 @@ export interface SidebarFavoriteCollectionTabLayoutItem {
     icon: string;
     visible: boolean;
     sourceGroupKeys: string[];
+    sectionOrder?: string[];
 }
 
 export interface SidebarWorldRoomsTabLayoutItem {
@@ -118,6 +119,20 @@ function normalizeSystemTab(
     };
 }
 
+export const collectionSectionIds = [
+    'sameInstance',
+    'online',
+    'active',
+    'offline'
+];
+
+export function orderedSectionKeys(keys: string[], saved: string[] = []) {
+    const available = new Set(keys);
+    return [
+        ...new Set([...saved.filter((key) => available.has(key)), ...keys])
+    ];
+}
+
 function normalizeFavoriteCollectionTab(
     item: Record<string, unknown>,
     seenIds: Set<string>
@@ -128,13 +143,17 @@ function normalizeFavoriteCollectionTab(
     }
     seenIds.add(id);
     const name = normalizeText(item.name) || 'Favorite Collection';
+    const sectionOrder = uniqueStrings(item.sectionOrder).filter((id) =>
+        collectionSectionIds.includes(id)
+    );
     return {
         id,
         type: 'favoriteCollection',
         name,
         icon: normalizeNavIconKey(item.icon, 'lucide:UserStar'),
         visible: item.visible !== false,
-        sourceGroupKeys: uniqueStrings(item.sourceGroupKeys)
+        sourceGroupKeys: uniqueStrings(item.sourceGroupKeys),
+        ...(sectionOrder.length ? { sectionOrder } : {})
     };
 }
 

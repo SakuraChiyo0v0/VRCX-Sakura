@@ -5,6 +5,7 @@ import { buildFavoriteCollectionFriendIdSet } from '@/components/sidebar/friends
 import { resolveSelectedFavoriteGroupKeys } from '@/domain/favorites/favoriteGroupSelection';
 import {
     getVisibleSidebarTabs,
+    orderedSectionKeys,
     type FavoriteGroupItem
 } from '@/shared/utils/sidebarTabLayout';
 import { useFavoriteStore } from '@/state/favoriteStore';
@@ -204,24 +205,13 @@ export function useSidePanelTabData({
     }, [favoriteGroupItems, resolvedSidebarFavoriteGroups]);
     const orderedFavoriteGroupItems = useMemo(() => {
         const selected = new Set(resolvedSidebarFavoriteGroups);
-        const itemMap = new Map<string, FavoriteGroupItem>(
-            favoriteGroupItems.map((group) => [group.key, group])
+        const order = orderedSectionKeys(
+            favoriteGroupItems.map((item) => item.key),
+            prefs.sidebarFavoriteGroupOrder
         );
-        const ordered: FavoriteGroupItem[] = [];
-        for (const key of prefs.sidebarFavoriteGroupOrder || []) {
-            const item = itemMap.get(key);
-            if (selected.has(key) && item) {
-                ordered.push(item);
-                selected.delete(key);
-            }
-        }
-        for (const key of resolvedSidebarFavoriteGroups) {
-            const item = itemMap.get(key);
-            if (selected.has(key) && item) {
-                ordered.push(item);
-            }
-        }
-        return ordered;
+        return favoriteGroupItems
+            .filter((item) => selected.has(item.key))
+            .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     }, [
         favoriteGroupItems,
         prefs.sidebarFavoriteGroupOrder,

@@ -1,6 +1,10 @@
 import { type SidebarFriendRecord } from '@/components/friends/friendStatusModel';
 import type { SameInstanceLastLocation } from '@/domain/friends/sameInstanceFriends';
 import type { FriendSortContext } from '@/shared/utils/friend';
+import {
+    collectionSectionIds,
+    orderedSectionKeys
+} from '@/shared/utils/sidebarTabLayout';
 import { normalizeString as normalizeId } from '@/shared/utils/string';
 import type { FriendLocationTimeEntry } from '@/state/friendLocationTimeStore';
 
@@ -134,6 +138,7 @@ export function buildFavoriteCollectionSidebarVirtualRows({
     onlineRows,
     openGroups,
     rowsLength,
+    sectionOrder,
     sameInstanceGroups,
     t
 }: {
@@ -145,6 +150,7 @@ export function buildFavoriteCollectionSidebarVirtualRows({
     onlineRows: readonly SidebarFriendRecord[];
     openGroups: Record<string, boolean>;
     rowsLength: number;
+    sectionOrder?: string[];
     sameInstanceGroups: SameInstanceGroup[];
     t: (key: string) => string;
 }): SidebarVirtualRow[] {
@@ -156,15 +162,19 @@ export function buildFavoriteCollectionSidebarVirtualRows({
         return nextRows;
     }
 
+    const instanceRows: SidebarVirtualRow[] = [];
+    const onlineSection: SidebarVirtualRow[] = [];
+    const activeSection: SidebarVirtualRow[] = [];
+    const offlineSection: SidebarVirtualRow[] = [];
     if (sameInstanceGroups.length) {
-        pushSection(nextRows, {
+        pushSection(instanceRows, {
             id: 'sameInstance',
             title: t('side_panel.same_instance'),
             open: openGroups.sameInstance
         });
         if (openGroups.sameInstance) {
             sameInstanceGroups.forEach((group, index) => {
-                nextRows.push({
+                instanceRows.push({
                     type: 'instance-header',
                     key: `instance:${group.location}:${index}`,
                     location: group.location,
@@ -172,7 +182,7 @@ export function buildFavoriteCollectionSidebarVirtualRows({
                     isCurrentInstance: group.isCurrentInstance
                 });
                 pushFriendRows(
-                    nextRows,
+                    instanceRows,
                     `favoriteCollection:sameInstance:${group.location}:${index}`,
                     group.rows,
                     {
@@ -185,42 +195,56 @@ export function buildFavoriteCollectionSidebarVirtualRows({
         }
     }
 
-    pushSection(nextRows, {
+    pushSection(onlineSection, {
         id: 'online',
         title: t('side_panel.online'),
         count: onlineRows.length,
         open: openGroups.online
     });
     if (openGroups.online) {
-        pushFriendRows(nextRows, 'favoriteCollection:online', onlineRows, {
+        pushFriendRows(onlineSection, 'favoriteCollection:online', onlineRows, {
             currentUserId
         });
     }
 
-    pushSection(nextRows, {
+    pushSection(activeSection, {
         id: 'active',
         title: t('side_panel.active'),
         count: activeRows.length,
         open: openGroups.active
     });
     if (openGroups.active) {
-        pushFriendRows(nextRows, 'favoriteCollection:active', activeRows, {
+        pushFriendRows(activeSection, 'favoriteCollection:active', activeRows, {
             currentUserId
         });
     }
 
-    pushSection(nextRows, {
+    pushSection(offlineSection, {
         id: 'offline',
         title: t('side_panel.offline'),
         count: offlineRows.length,
         open: openGroups.offline
     });
     if (openGroups.offline) {
-        pushFriendRows(nextRows, 'favoriteCollection:offline', offlineRows, {
-            currentUserId
-        });
+        pushFriendRows(
+            offlineSection,
+            'favoriteCollection:offline',
+            offlineRows,
+            {
+                currentUserId
+            }
+        );
     }
 
+    const sections: Record<string, SidebarVirtualRow[]> = {
+        sameInstance: instanceRows,
+        online: onlineSection,
+        active: activeSection,
+        offline: offlineSection
+    };
+    for (const key of orderedSectionKeys(collectionSectionIds, sectionOrder)) {
+        nextRows.push(...sections[key]);
+    }
     if (!rowsLength && loadStatus !== 'running') {
         nextRows.push({
             type: 'message',

@@ -155,6 +155,8 @@ export function useSidePanelSettingsState({
         isAdvancedOpen,
         moveFavoriteGroupOrder,
         resetFavoriteGroupOrder,
+        saveSectionOrder: (order: string[]) =>
+            updateArrayPreference('sidebarFavoriteGroupOrder', order),
         confirmFavoriteGroupOrder,
         settingsPopoverOpen,
         setFavoriteGroupOrderDialogOpen,

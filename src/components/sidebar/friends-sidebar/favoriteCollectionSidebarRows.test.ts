@@ -92,3 +92,24 @@ describe('favoriteCollectionSidebarRows', () => {
         ).toContain('message:empty-favorite-collection');
     });
 });
+
+it('moves members with their section while preserving collapse state', () => {
+    const rows = buildFavoriteCollectionSidebarVirtualRows({
+        sectionOrder: ['offline', 'online'],
+        activeRows: [],
+        emptyText: '',
+        onlineRows: [{ id: 'online' }],
+        offlineRows: [{ id: 'offline' }],
+        openGroups: { offline: true, online: false },
+        rowsLength: 2,
+        sameInstanceGroups: [],
+        t
+    });
+    expect(rows.map((row) => row.key)).toEqual([
+        'section:offline',
+        'friend:favoriteCollection:offline:offline',
+        'section:online',
+        'section:active',
+        'footer'
+    ]);
+});

@@ -37,6 +37,10 @@ import {
     evaluateLocalInstanceActionGates,
     type LocalInstanceActionGateTarget
 } from '@/shared/utils/invite';
+import {
+    collectionSectionIds,
+    orderedSectionKeys
+} from '@/shared/utils/sidebarTabLayout';
 import { normalizeString as normalizeId } from '@/shared/utils/string';
 import { useFriendLocationTimeStore } from '@/state/friendLocationTimeStore';
 import { useModalStore } from '@/state/modalStore';
@@ -69,6 +73,7 @@ import {
     useFriendsSidebarPreferences,
     type FriendsSidebarGroupKey
 } from './friends-sidebar/useFriendsSidebarPreferences';
+import { useSectionDrag } from './friends-sidebar/useSectionDrag';
 import { useFriendsSidebarDisplayPreferences } from './useFriendsSidebarDisplayPreferences';
 import { useFriendsSidebarFavoriteState } from './useFriendsSidebarFavoriteState';
 import { useFriendsSidebarRosterState } from './useFriendsSidebarRosterState';
@@ -83,12 +88,14 @@ function hasFavoriteGroupKey(
 type FavoriteCollectionTab = {
     id?: string;
     sourceGroupKeys?: string[];
+    sectionOrder?: string[];
 };
 
 type FriendsSidebarProps = {
     prefs: SidebarPreferences;
     favoriteCollectionTab?: FavoriteCollectionTab | null;
     filterQuery?: string;
+    onSectionOrderChange?: (keys: string[]) => void;
 };
 
 type FavoriteGroupSection = {
@@ -137,6 +144,7 @@ function buildInstanceActionGateTarget(
 export function FriendsSidebar({
     prefs,
     favoriteCollectionTab = null,
+    onSectionOrderChange,
     filterQuery = ''
 }: FriendsSidebarProps) {
     const { t } = useTranslation();
@@ -586,6 +594,23 @@ export function FriendsSidebar({
         sameInstanceIds,
         sortContext
     ]);
+    const sectionOrder = useMemo(
+        () =>
+            favoriteCollectionTab
+                ? orderedSectionKeys(
+                      collectionSectionIds,
+                      favoriteCollectionTab.sectionOrder
+                  )
+                : orderedSectionKeys(
+                      allFavoriteGroupKeys,
+                      prefs.sidebarFavoriteGroupOrder
+                  ),
+        [
+            favoriteCollectionTab,
+            allFavoriteGroupKeys,
+            prefs.sidebarFavoriteGroupOrder
+        ]
+    );
     const favoriteGroupSections = useMemo(() => {
         if (!prefs.isSidebarDivideByFriendGroup) {
             return [];
@@ -596,45 +621,10 @@ export function FriendsSidebar({
         const seen = new Set<string>();
         const sections: FavoriteGroupSection[] = [];
 
-        const orderedRemoteGroups = [...(favoriteFriendGroups || [])]
-            .filter(hasFavoriteGroupKey)
-            .sort((left, right) => {
-                const order = Array.isArray(prefs.sidebarFavoriteGroupOrder)
-                    ? prefs.sidebarFavoriteGroupOrder
-                    : [];
-                const leftIndex = order.indexOf(left.key);
-                const rightIndex = order.indexOf(right.key);
-                if (leftIndex >= 0 && rightIndex >= 0) {
-                    return leftIndex - rightIndex;
-                }
-                if (leftIndex >= 0) {
-                    return -1;
-                }
-                if (rightIndex >= 0) {
-                    return 1;
-                }
-                return 0;
-            });
-        const orderedLocalGroups = [...(localFriendFavoriteGroups || [])].sort(
-            (left, right) => {
-                const order = Array.isArray(prefs.sidebarFavoriteGroupOrder)
-                    ? prefs.sidebarFavoriteGroupOrder
-                    : [];
-                const leftIndex = order.indexOf(`local:${left.id}`);
-                const rightIndex = order.indexOf(`local:${right.id}`);
-                if (leftIndex >= 0 && rightIndex >= 0) {
-                    return leftIndex - rightIndex;
-                }
-                if (leftIndex >= 0) {
-                    return -1;
-                }
-                if (rightIndex >= 0) {
-                    return 1;
-                }
-                return 0;
-            }
+        const orderedRemoteGroups = (favoriteFriendGroups || []).filter(
+            hasFavoriteGroupKey
         );
-
+        const orderedLocalGroups = localFriendFavoriteGroups || [];
         for (const group of orderedRemoteGroups) {
             if (!selectedFavoriteGroupKeys.has(group.key)) {
                 continue;
@@ -678,6 +668,9 @@ export function FriendsSidebar({
             }
         }
 
+        sections.sort(
+            (a, b) => sectionOrder.indexOf(a.key) - sectionOrder.indexOf(b.key)
+        );
         const ungrouped = favoriteRows.filter(
             (friend) => !seen.has(normalizeId(friend.id))
         );
@@ -691,6 +684,7 @@ export function FriendsSidebar({
 
         return sections;
     }, [
+        sectionOrder,
         favoriteFriendGroups,
         favoriteRows,
         groupedFavoriteFriendIdsByGroupKey,
@@ -718,6 +712,7 @@ export function FriendsSidebar({
         }
         if (favoriteCollectionTab) {
             return buildFavoriteCollectionSidebarVirtualRows({
+                sectionOrder: favoriteCollectionTab.sectionOrder,
                 activeRows: favoriteCollectionActiveRows,
                 currentUserId: currentUserId || '',
                 emptyText: t(
@@ -776,8 +771,16 @@ export function FriendsSidebar({
             estimateFriendSidebarRowSize(row, index, sidebarCompactRows),
         [sidebarCompactRows]
     );
+    const drag = useSectionDrag(
+        virtualRows,
+        sectionOrder,
+        Boolean(favoriteCollectionTab),
+        onSectionOrderChange
+    );
     const { getRowRef, viewportRef, virtualItems, totalSize } =
-        useVirtualSidebarRows(virtualRows, estimateRowSize);
+        useVirtualSidebarRows(virtualRows, estimateRowSize, {
+            keepMountedKey: drag.keepMountedKey
+        });
     const visibleLocationMetadataEntries = useMemo(
         () =>
             virtualItems
@@ -885,6 +888,7 @@ export function FriendsSidebar({
         <>
             <div
                 ref={viewportRef}
+                data-section-viewport=""
                 role="presentation"
                 className="relative h-full overflow-auto overflow-x-hidden"
                 onKeyDown={handleSidebarRowArrowNavigation}
@@ -899,11 +903,13 @@ export function FriendsSidebar({
                                 key={String(item.key)}
                                 ref={getRowRef(item.key)}
                                 data-sidebar-row=""
-                                className="absolute top-0 left-0 w-full"
+                                data-section-key={drag.keys[item.index]}
+                                className={drag.rowClass(item.index)}
                                 style={{
                                     transform: `translateY(${item.start}px)`
                                 }}
                             >
+                                {drag.handle(item.index)}
                                 <FriendsSidebarVirtualRow
                                     row={item.row}
                                     isFirstRow={item.index === 0}

@@ -290,6 +290,7 @@ export const SidePanel = forwardRef<HTMLElement, SidePanelProps>(
             moveFavoriteGroupOrder,
             resetFavoriteGroupOrder,
             confirmFavoriteGroupOrder,
+            saveSectionOrder,
             settingsPopoverOpen,
             setFavoriteGroupOrderDialogOpen,
             setIsAdvancedOpen,
@@ -447,6 +448,7 @@ export const SidePanel = forwardRef<HTMLElement, SidePanelProps>(
                             className="min-h-0 flex-1 overflow-hidden data-hidden:hidden"
                         >
                             <FriendsSidebar
+                                onSectionOrderChange={saveSectionOrder}
                                 prefs={prefs}
                                 filterQuery={filterQuery}
                             />
@@ -475,6 +477,20 @@ export const SidePanel = forwardRef<HTMLElement, SidePanelProps>(
                                     <FriendsSidebar
                                         prefs={prefs}
                                         favoriteCollectionTab={item}
+                                        onSectionOrderChange={(sectionOrder) =>
+                                            saveCustomTabs(
+                                                tabLayout.map((tab) =>
+                                                    tab.id === item.id &&
+                                                    tab.type ===
+                                                        'favoriteCollection'
+                                                        ? {
+                                                              ...tab,
+                                                              sectionOrder
+                                                          }
+                                                        : tab
+                                                )
+                                            )
+                                        }
                                         filterQuery={filterQuery}
                                     />
                                 </TabsContent>

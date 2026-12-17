@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     normalizeSidebarTabLayout,
+    orderedSectionKeys,
     serializeSidebarTabLayout,
     type SidebarTabLayout
 } from '@/shared/utils/sidebarTabLayout';
@@ -78,4 +79,35 @@ describe('saved sidebar layout with world tabs', () => {
             ])
         ).toEqual(['a']);
     });
+});
+
+it('keeps folder order until customized and appends new groups in their original order', () => {
+    const keys = ['z', 'a', 'local:4', 'local:2'];
+    expect(orderedSectionKeys(keys)).toEqual(keys);
+    expect(
+        orderedSectionKeys(keys, ['local:4', 'gone', 'local:4', 'a'])
+    ).toEqual(['local:4', 'a', 'z', 'local:2']);
+});
+it('restores status section order independently per favorite tab', () => {
+    const layout = normalizeSidebarTabLayout(
+        JSON.stringify(
+            ['offline', 'active'].map((id) => ({
+                id,
+                type: 'favoriteCollection',
+                sourceGroupKeys: ['z'],
+                sectionOrder: [id, id, 'unknown', 'online']
+            }))
+        )
+    );
+    const restored = normalizeSidebarTabLayout(
+        serializeSidebarTabLayout(layout)
+    );
+    expect(
+        restored
+            .filter((tab) => tab.type === 'favoriteCollection')
+            .map((tab) => tab.sectionOrder)
+    ).toEqual([
+        ['offline', 'online'],
+        ['active', 'online']
+    ]);
 });
