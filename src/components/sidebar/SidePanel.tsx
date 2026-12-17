@@ -66,7 +66,7 @@ const defaultPrefs: SidePanelPreferences = {
     sidebarGroupByInstance: true,
     isHideFriendsInSameInstance: true,
     isSameInstanceAboveFavorites: false,
-    isSidebarDivideByFriendGroup: false,
+    isSidebarDivideByFriendGroup: true,
     sidebarCompactRows: false,
     sidebarSortMethod1: 'Sort Private to Bottom',
     sidebarSortMethod2: 'Sort by Status',

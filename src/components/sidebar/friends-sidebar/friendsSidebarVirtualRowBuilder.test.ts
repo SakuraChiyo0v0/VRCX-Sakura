@@ -45,6 +45,11 @@ describe('friendsSidebarVirtualRowBuilder', () => {
             currentUserId: 'usr_me',
             favoriteGroupSections: [
                 {
+                    key: 'local:22',
+                    label: '游戏搭子',
+                    rows: [{ id: 'usr_hidden' }]
+                },
+                {
                     key: 'remote:favorites',
                     label: 'Favorites',
                     rows: [{ id: 'usr_favorite' }]
@@ -56,6 +61,7 @@ describe('friendsSidebarVirtualRowBuilder', () => {
             onlineRows: [{ id: 'usr_online' }],
             openGroups: {
                 sameInstance: true,
+                'favorite:local:22': false,
                 favorites: true,
                 online: false,
                 active: true,
@@ -81,8 +87,8 @@ describe('friendsSidebarVirtualRowBuilder', () => {
             'instance:wrld_live:1:0',
             'friend:sameInstance:wrld_live:1:0:currentUser:usr_me',
             'friend:sameInstance:wrld_live:1:0:usr_same',
-            'section:favorites',
-            'favorite-group:remote:favorites',
+            'section:favorite:local:22',
+            'section:favorite:remote:favorites',
             'friend:favorites:remote:favorites:usr_favorite',
             'section:online',
             'section:active',
@@ -98,6 +104,16 @@ describe('friendsSidebarVirtualRowBuilder', () => {
             type: 'instance-header',
             count: 2,
             isCurrentInstance: true
+        });
+        expect(rows[4]).toMatchObject({
+            title: '游戏搭子',
+            count: 1,
+            open: false
+        });
+        expect(rows[5]).toMatchObject({
+            title: 'Favorites',
+            count: 1,
+            open: true
         });
         expect(rows[2]).toMatchObject({
             isCurrentUser: true,

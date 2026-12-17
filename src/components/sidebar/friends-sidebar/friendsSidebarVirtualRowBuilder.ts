@@ -14,7 +14,6 @@ export interface SidebarVirtualRow {
         | 'friend'
         | 'skeleton'
         | 'footer'
-        | 'favorite-group-header'
         | 'instance-header'
         | 'message';
     key?: string;
@@ -114,38 +113,6 @@ function pushSkeletonRows(
             key: `skeleton:${key}:${index}`
         });
     }
-}
-
-function buildFavoriteRows({
-    currentUserId,
-    favoriteGroupSections,
-    favoriteRows,
-    prefs
-}: {
-    currentUserId?: string | null;
-    favoriteGroupSections: FavoriteGroupSection[];
-    favoriteRows: readonly SidebarFriendRecord[];
-    prefs: SidebarPreferences;
-}) {
-    const nextRows: SidebarVirtualRow[] = [];
-
-    if (!prefs.isSidebarDivideByFriendGroup) {
-        pushFriendRows(nextRows, 'favorites', favoriteRows, { currentUserId });
-        return nextRows;
-    }
-    for (const section of favoriteGroupSections) {
-        nextRows.push({
-            type: 'favorite-group-header',
-            key: `favorite-group:${section.key}`,
-            label: section.label,
-            count: section.rows.length
-        });
-        pushFriendRows(nextRows, `favorites:${section.key}`, section.rows, {
-            currentUserId
-        });
-    }
-
-    return nextRows;
 }
 
 function buildCurrentUserRows({
@@ -269,22 +236,39 @@ export function buildFriendsSidebarVirtualRows({
         if (!favoriteRows.length) {
             return;
         }
+        if (
+            prefs.isSidebarDivideByFriendGroup &&
+            favoriteGroupSections.length
+        ) {
+            for (const section of favoriteGroupSections) {
+                const id = `favorite:${section.key}` as const;
+                const open = openGroups[id] ?? true;
+                pushSection(nextRows, {
+                    id,
+                    title: section.label,
+                    count: section.rows.length,
+                    open
+                });
+                if (open)
+                    pushFriendRows(
+                        nextRows,
+                        `favorites:${section.key}`,
+                        section.rows,
+                        { currentUserId }
+                    );
+            }
+            return;
+        }
         pushSection(nextRows, {
             id: 'favorites',
             title: t('side_panel.favorite'),
             count: favoriteRows.length,
             open: openGroups.favorites
         });
-        if (openGroups.favorites) {
-            nextRows.push(
-                ...buildFavoriteRows({
-                    currentUserId,
-                    favoriteGroupSections,
-                    favoriteRows,
-                    prefs
-                })
-            );
-        }
+        if (openGroups.favorites)
+            pushFriendRows(nextRows, 'favorites', favoriteRows, {
+                currentUserId
+            });
     };
 
     if (prefs.isSameInstanceAboveFavorites) {

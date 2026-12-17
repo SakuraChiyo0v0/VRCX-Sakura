@@ -67,20 +67,6 @@ type StatusCommandsView = {
     onApplyStatusPreset?: (preset: StatusPreset) => void;
 };
 
-function FavoriteGroupHeaderRow({
-    label,
-    count
-}: {
-    label?: string;
-    count?: number;
-}) {
-    return (
-        <div className="text-muted-foreground flex w-full items-center px-1.5 py-1 text-left text-xs">
-            {label || ''} - {count || 0}
-        </div>
-    );
-}
-
 function SidebarMessageRow({
     className = '',
     text
@@ -230,10 +216,6 @@ function FriendsSidebarVirtualRow({
                         }
                     }}
                 />
-            );
-        case 'favorite-group-header':
-            return (
-                <FavoriteGroupHeaderRow label={row.label} count={row.count} />
             );
         case 'instance-header':
             return (

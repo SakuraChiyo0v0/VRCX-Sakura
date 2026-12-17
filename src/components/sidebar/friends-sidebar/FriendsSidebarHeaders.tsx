@@ -11,7 +11,6 @@ import { sidebarFriendRowHeight } from './SidebarUserRowContent';
 const SECTION_HEADER_ROW_SIZE = 38;
 const SECTION_HEADER_TOP_GAP = 16;
 const INSTANCE_HEADER_ROW_SIZE = 26;
-const FAVORITE_GROUP_HEADER_ROW_SIZE = 26;
 const SIDEBAR_MESSAGE_ROW_SIZE = 64;
 const SIDEBAR_FOOTER_ROW_SIZE = 16;
 
@@ -27,8 +26,6 @@ export function estimateFriendSidebarRowSize(
                 : SECTION_HEADER_ROW_SIZE + SECTION_HEADER_TOP_GAP;
         case 'instance-header':
             return INSTANCE_HEADER_ROW_SIZE;
-        case 'favorite-group-header':
-            return FAVORITE_GROUP_HEADER_ROW_SIZE;
         case 'message':
         case 'skeleton':
             return SIDEBAR_MESSAGE_ROW_SIZE;

@@ -5,16 +5,18 @@ import configRepository from '@/repositories/configRepository';
 
 import type { StatusPreset } from './FriendsSidebarActionItems';
 
-export type FriendsSidebarGroupKey =
+type StaticGroupKey =
     | 'favorites'
     | 'online'
     | 'active'
     | 'offline'
     | 'sameInstance';
 
-export type FriendsSidebarOpenGroups = Record<FriendsSidebarGroupKey, boolean>;
+export type FriendsSidebarGroupKey = StaticGroupKey | `favorite:${string}`;
+export type FriendsSidebarOpenGroups = Record<StaticGroupKey, boolean> &
+    Record<`favorite:${string}`, boolean>;
 
-const groupToggleKeys: Record<FriendsSidebarGroupKey, string> = {
+const groupToggleKeys: Record<StaticGroupKey, string> = {
     favorites: 'isFriendsGroupFavorites',
     online: 'isFriendsGroupOnline',
     active: 'isFriendsGroupActive',
@@ -25,7 +27,10 @@ const groupToggleKeys: Record<FriendsSidebarGroupKey, string> = {
 export function isFriendsSidebarGroupKey(
     value: string
 ): value is FriendsSidebarGroupKey {
-    return Object.prototype.hasOwnProperty.call(groupToggleKeys, value);
+    return (
+        value.startsWith('favorite:') ||
+        Object.prototype.hasOwnProperty.call(groupToggleKeys, value)
+    );
 }
 
 const defaultGroupState: FriendsSidebarOpenGroups = {
@@ -98,11 +103,13 @@ export function useFriendsSidebarPreferences() {
 
     function toggleSection(id: FriendsSidebarGroupKey) {
         setOpenGroups((current) => {
-            const next = {
+            const next: FriendsSidebarOpenGroups = {
                 ...current,
-                [id]: !current[id]
+                [id]: !(current[id] ?? true)
             };
-            const configKey = groupToggleKeys[id];
+            const configKey = id.startsWith('favorite:')
+                ? undefined
+                : groupToggleKeys[id as StaticGroupKey];
             if (configKey) {
                 configRepository.setBool(
                     configKey,
