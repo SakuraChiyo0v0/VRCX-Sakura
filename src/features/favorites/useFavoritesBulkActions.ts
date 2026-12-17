@@ -109,9 +109,14 @@ export function useFavoritesBulkActions({
                 value: items.length
             }),
             description: cleanup
-                ? t('sakura_avatar.cleanup_warning', {
-                      group: items[0]?.groupLabel
-                  })
+                ? t(
+                      kind === 'world'
+                          ? 'sakura_world.cleanup_warning'
+                          : 'sakura_avatar.cleanup_warning',
+                      {
+                          group: items[0]?.groupLabel
+                      }
+                  )
                 : t('view.favorites.modal.this_action_cannot_be_undone'),
             destructive: true,
             confirmText: t('common.actions.delete'),
@@ -339,7 +344,8 @@ export function useFavoritesBulkActions({
         bulkCopySelection,
         bulkMoveSelection,
         bulkRemoveSelection: () => removeItems(selectedContentItems),
-        cleanUnknown: (items: FavoriteItem[]) => removeItems(items, true),
+        cleanInvalidFavorites: (items: FavoriteItem[]) =>
+            removeItems(items, true),
         copyTargets,
         moveTargets
     };

@@ -1,4 +1,8 @@
 {
+    "sakura_world": {
+        "cleanup": "Clear deleted worlds ({count})",
+        "cleanup_warning": "Remove worlds marked as deleted from your VRChat favorites in “{group}”? This cannot be undone."
+    },
     "sakura_avatar": {
         "cleanup": "Clear unknown avatars ({count})",
         "cleanup_warning": "Remove ??? / Unknown Author entries from your VRChat favorites in “{group}”? They may be temporarily unavailable. This cannot be undone."

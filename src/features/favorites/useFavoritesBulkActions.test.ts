@@ -30,11 +30,11 @@ const unknown: FavoriteItem = {
     groupLabel: 'Recent',
     isUnknownAvatar: true
 };
-function setup() {
+function setup(candidate: FavoriteItem = unknown) {
     const setSelectedKeys = vi.fn();
     const { result } = renderHook(() =>
         useFavoritesBulkActions({
-            kind: 'avatar',
+            kind: candidate.kind,
             currentEndpoint: 'test',
             remoteGroups: [],
             localGroups: [],
@@ -53,7 +53,7 @@ function setup() {
         })
     );
     return {
-        run: () => result.current.cleanUnknown([unknown]),
+        run: () => result.current.cleanInvalidFavorites([candidate]),
         setSelectedKeys
     };
 }
@@ -61,6 +61,42 @@ afterEach(() => {
     cleanup();
     vi.clearAllMocks();
     mocks.auth.currentUserId = 'usr_a';
+});
+it('confirms before removing deleted worlds through the remote batch command', async () => {
+    const world: FavoriteItem = {
+        id: 'wrld_1',
+        key: 'remote:g:wrld_1',
+        kind: 'world',
+        source: 'remote',
+        groupKey: 'g',
+        groupLabel: 'Group',
+        isDeleted: true
+    };
+    const { run } = setup(world);
+    mocks.confirm.mockResolvedValueOnce({ ok: true });
+    mocks.remove.mockResolvedValueOnce({
+        ownerUserId: 'usr_a',
+        failed: 0,
+        items: [{ key: world.key, state: 'removed' }]
+    });
+    await run();
+    expect(mocks.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+            destructive: true,
+            description: 'sakura_world.cleanup_warning'
+        })
+    );
+    expect(mocks.remove).toHaveBeenCalledWith({
+        kind: 'world',
+        items: [
+            {
+                key: world.key,
+                source: 'remote',
+                entityId: world.id,
+                groupId: null
+            }
+        ]
+    });
 });
 it('does not remove on cancellation or an account switch', async () => {
     const { run } = setup();

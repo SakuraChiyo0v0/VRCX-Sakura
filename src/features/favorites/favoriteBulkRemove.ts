@@ -4,7 +4,31 @@ import type {
     FavoriteBulkRemoveResult
 } from '@/platform/tauri/bindings';
 
-import type { FavoriteItem } from './favoritesTypes';
+import type { FavoriteGroupView, FavoriteItem } from './favoritesTypes';
+
+export function favoriteCleanupCandidates(
+    kind: FavoriteKind,
+    {
+        selectedGroup,
+        isSearchActive,
+        contentItems
+    }: {
+        selectedGroup: FavoriteGroupView | null;
+        isSearchActive: boolean;
+        contentItems: FavoriteItem[];
+    }
+) {
+    if (isSearchActive || selectedGroup?.source !== 'remote') return [];
+    return contentItems.filter(
+        (item) =>
+            item.kind === kind &&
+            item.source === 'remote' &&
+            item.groupKey === selectedGroup.key &&
+            !item.isLoadingDetail &&
+            ((kind === 'avatar' && item.isUnknownAvatar) ||
+                (kind === 'world' && item.isDeleted && !item.isPrivate))
+    );
+}
 
 export function buildFavoriteBulkRemoveInput({
     items,

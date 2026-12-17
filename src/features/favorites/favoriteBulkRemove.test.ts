@@ -2,10 +2,65 @@ import { describe, expect, it } from 'vitest';
 
 import {
     buildFavoriteBulkRemoveInput,
+    favoriteCleanupCandidates,
     favoriteBulkRemoveSuccessfulKeys
 } from './favoriteBulkRemove';
 
 describe('favoriteBulkRemove', () => {
+    it('limits cleanup to confirmed deleted worlds in the active remote group', () => {
+        const selectedGroup = {
+            key: 'g',
+            label: 'Group',
+            source: 'remote'
+        } as const;
+        const deleted = {
+            kind: 'world',
+            source: 'remote',
+            key: 'remote:g:w',
+            id: 'w',
+            groupKey: 'g',
+            isDeleted: true
+        } as const;
+        const uncached = {
+            ...deleted,
+            key: 'remote:g:w2',
+            id: 'w2',
+            isUnavailable: true
+        };
+        const view = {
+            selectedGroup,
+            isSearchActive: false,
+            contentItems: [
+                deleted,
+                uncached,
+                { ...deleted, isDeleted: false, isUnavailable: true },
+                { ...deleted, isLoadingDetail: true },
+                { ...deleted, isPrivate: true },
+                { ...deleted, groupKey: 'other' },
+                { ...deleted, source: 'local' as const },
+                { ...deleted, kind: 'avatar' as const }
+            ]
+        };
+        expect(favoriteCleanupCandidates('world', view)).toEqual([
+            deleted,
+            uncached
+        ]);
+        expect(
+            favoriteCleanupCandidates('world', {
+                ...view,
+                isSearchActive: true
+            })
+        ).toEqual([]);
+        expect(
+            favoriteCleanupCandidates('world', { ...view, selectedGroup: null })
+        ).toEqual([]);
+        expect(
+            favoriteCleanupCandidates('world', {
+                ...view,
+                selectedGroup: { ...selectedGroup, source: 'local' }
+            })
+        ).toEqual([]);
+    });
     it('builds one mixed local and remote batch', () => {
         expect(
             buildFavoriteBulkRemoveInput({

@@ -1,4 +1,8 @@
 {
+    "sakura_world": {
+        "cleanup": "清理已删除的世界（{count}）",
+        "cleanup_warning": "将从 VRChat 收藏「{group}」中移除已标记为删除的世界。此操作无法撤销。"
+    },
     "sakura_avatar": {
         "cleanup": "清理失效模型（{count}）",
         "cleanup_warning": "将从 VRChat 收藏「{group}」中移除显示为 ??? / Unknown Author 的模型。它们可能只是暂时不可用。此操作无法撤销。"

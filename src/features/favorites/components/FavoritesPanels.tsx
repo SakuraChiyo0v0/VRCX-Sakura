@@ -45,6 +45,7 @@ import {
     PopoverTrigger
 } from '@/ui/shadcn/popover';
 
+import { favoriteCleanupCandidates } from '../favoriteBulkRemove';
 import { getFavoritesDensityConfig } from '../favoritesDensity';
 import type { FavoriteGroupView, FavoriteItem } from '../favoritesTypes';
 import type { useFavoritesPageController } from '../useFavoritesPageController';
@@ -376,9 +377,7 @@ export function FavoritesContentPanel({
         />
     );
     const [cleaning, setCleaning] = useState(false);
-    const unknownItems = viewData.isSearchActive
-        ? []
-        : viewData.contentItems.filter((item) => item.isUnknownAvatar);
+    const cleanupItems = favoriteCleanupCandidates(kind, viewData);
     const showCopyIdsButton = selection.selectedContentItems.length > 0;
     const title = viewData.isSearchActive
         ? viewData.pageConfig.searchPlaceholder
@@ -603,37 +602,44 @@ export function FavoritesContentPanel({
                         </small>
                     ) : null}
                 </div>
-                {unknownItems.length > 0 && (
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={cleaning}
-                        onClick={async () => {
-                            setCleaning(true);
-                            try {
-                                await favoriteCommands.cleanUnknown(
-                                    unknownItems
-                                );
-                            } finally {
-                                setCleaning(false);
-                            }
-                        }}
-                    >
-                        {t('sakura_avatar.cleanup', {
-                            count: unknownItems.length
-                        })}
-                    </Button>
-                )}
-                {kind === 'world' &&
-                viewData.selectedGroup &&
-                onShareCollectionGroup ? (
-                    <ShareCollectionButton
-                        group={viewData.selectedGroup}
-                        coachmarkOpen={Boolean(shareCoachmarkOpen)}
-                        onShare={onShareCollectionGroup}
-                        onDismissCoachmark={onDismissShareCoachmark}
-                    />
-                ) : null}
+                <div className="flex shrink-0 items-center gap-2">
+                    {cleanupItems.length > 0 && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={cleaning}
+                            onClick={async () => {
+                                setCleaning(true);
+                                try {
+                                    await favoriteCommands.cleanInvalidFavorites(
+                                        cleanupItems
+                                    );
+                                } finally {
+                                    setCleaning(false);
+                                }
+                            }}
+                        >
+                            {t(
+                                kind === 'world'
+                                    ? 'sakura_world.cleanup'
+                                    : 'sakura_avatar.cleanup',
+                                {
+                                    count: cleanupItems.length
+                                }
+                            )}
+                        </Button>
+                    )}
+                    {kind === 'world' &&
+                    viewData.selectedGroup &&
+                    onShareCollectionGroup ? (
+                        <ShareCollectionButton
+                            group={viewData.selectedGroup}
+                            coachmarkOpen={Boolean(shareCoachmarkOpen)}
+                            onShare={onShareCollectionGroup}
+                            onDismissCoachmark={onDismissShareCoachmark}
+                        />
+                    ) : null}
+                </div>
             </div>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                 <div
