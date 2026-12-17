@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedRow } from '@/components/feed/feedTypes';
 
 const mocks = vi.hoisted(() => ({
+    confirm: vi.fn(),
+    findAvatar: vi.fn(),
     appFileMetadataGet: vi.fn(),
     openImagePreview: vi.fn(),
     worldSummaries: vi.fn(() => new Map())
@@ -34,12 +36,24 @@ vi.mock('@/services/dialogService', () => ({
     openUserDialog: vi.fn()
 }));
 
+vi.mock('@/repositories/avatarProfileRepository', () => ({
+    default: {
+        findAvatarByImageUrl: mocks.findAvatar,
+        normalize: (value: unknown) => value
+    }
+}));
+vi.mock('@/repositories/avatarSearchProviderRepository', () => ({
+    default: { getConfig: async () => ({ enabled: false }) }
+}));
 vi.mock('@/state/modalStore', () => ({
-    useModalStore: <T,>(
-        selector: (state: {
-            openImagePreview: typeof mocks.openImagePreview;
-        }) => T
-    ): T => selector({ openImagePreview: mocks.openImagePreview })
+    useModalStore: Object.assign(
+        <T,>(
+            selector: (state: {
+                openImagePreview: typeof mocks.openImagePreview;
+            }) => T
+        ): T => selector({ openImagePreview: mocks.openImagePreview }),
+        { getState: () => ({ confirm: mocks.confirm }) }
+    )
 }));
 
 vi.mock('@/state/runtimeStore', () => ({
@@ -79,7 +93,9 @@ vi.mock('@/components/feed/FeedLocationLink', () => ({
 }));
 
 import { FeedDetailCell } from '@/components/feed/FeedDetailCell';
+import { filterAvatarRows } from '@/components/feed/feedRows';
 import { FeedExpandedRow } from '@/features/feed/components/FeedExpandedRow';
+import { openUserDialog, openAvatarDialog } from '@/services/dialogService';
 
 const avatarRow: FeedRow = {
     avatarName: '',
@@ -94,6 +110,7 @@ describe('Feed avatar info loading', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.findAvatar.mockResolvedValue(null);
         mocks.appFileMetadataGet.mockResolvedValue({
             id: 'file_avatar',
             name: 'Avatar - Resolved Avatar - Image - 1',
@@ -102,6 +119,45 @@ describe('Feed avatar info loading', () => {
         });
     });
 
+    it('keeps unknown owners out of both inferred filters', () => {
+        const locked = { ...avatarRow, ownerId: avatarRow.userId };
+        const other = { ...avatarRow, ownerId: 'usr_other' };
+        const rows = [avatarRow, locked, other];
+        expect(filterAvatarRows(rows, 'all')).toBe(rows);
+        expect(filterAvatarRows(rows, 'public')).toEqual([other]);
+        expect(filterAvatarRows(rows, 'private')).toEqual([locked]);
+    });
+    it.each([true, false])(
+        'opens a file owner only after explicit confirmation (%s)',
+        async (ok) => {
+            mocks.confirm.mockResolvedValue({ ok });
+            render(<FeedDetailCell row={avatarRow} />);
+            fireEvent.click(await screen.findByText('Resolved Avatar'));
+            await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+            expect(openUserDialog).toHaveBeenCalledTimes(ok ? 1 : 0);
+            if (ok)
+                expect(openUserDialog).toHaveBeenCalledWith({
+                    userId: 'usr_owner'
+                });
+            expect(openAvatarDialog).not.toHaveBeenCalled();
+        }
+    );
+    it('opens a short-named cached avatar directly', async () => {
+        mocks.findAvatar.mockResolvedValue({ id: 'avtr_example', name: '猫' });
+        render(
+            <FeedDetailCell
+                row={{ ...avatarRow, avatarName: '猫', ownerId: 'usr_other' }}
+            />
+        );
+        fireEvent.click(screen.getByText('猫'));
+        await waitFor(() =>
+            expect(openAvatarDialog).toHaveBeenCalledWith(
+                expect.objectContaining({ avatarId: 'avtr_example' })
+            )
+        );
+        expect(mocks.confirm).not.toHaveBeenCalled();
+        expect(openUserDialog).not.toHaveBeenCalled();
+    });
     it('resolves avatar file metadata for the collapsed row', async () => {
         render(<FeedDetailCell row={avatarRow} />);
 

@@ -9,10 +9,14 @@ import avatarSearchProviderRepository from '@/repositories/avatarSearchProviderR
 import { openAvatarDialog, openUserDialog } from '@/services/dialogService';
 import { toast } from '@/services/toastService';
 import { extractFileId } from '@/shared/utils/fileUtils';
+import { useModalStore } from '@/state/modalStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { Button } from '@/ui/shadcn/button';
 
-import { normalizeFeedId as normalizeId } from './feedRows';
+import {
+    inferAvatarVisibility,
+    normalizeFeedId as normalizeId
+} from './feedRows';
 import { useAvatarImageInfo } from './useAvatarImageInfo';
 
 type ResolvedAvatarRecord = Record<string, unknown> & {
@@ -56,7 +60,7 @@ async function findAvatarByImageUrl({
 }): Promise<ResolvedAvatarRecord | null> {
     const fileId = extractFileId(imageUrl);
     const query = normalizeId(avatarName) || fileId;
-    if (!fileId || query.length < 3) {
+    if (!fileId) {
         return null;
     }
 
@@ -67,6 +71,7 @@ async function findAvatarByImageUrl({
         return avatarProfileRepository.normalize(cachedMatch);
     }
 
+    if (query.length < 3) return null;
     const config = await avatarSearchProviderRepository.getConfig();
     if (!config.enabled || !config.selectedProvider) {
         return null;
@@ -127,18 +132,16 @@ export const AvatarInfoLine = memo(function AvatarInfoLine({
 
     const normalizedOwnerId = normalizeId(info.ownerId);
     const normalizedUserId = normalizeId(userId);
-    const avatarType =
-        normalizedOwnerId && normalizedUserId
-            ? normalizedOwnerId === normalizedUserId
-                ? 'own'
-                : 'public'
-            : '';
+    const avatarType = inferAvatarVisibility(
+        normalizedOwnerId,
+        normalizedUserId
+    );
     const label =
         info.status === 'running'
             ? 'Resolving avatar info'
             : info.avatarName || t('dialog.user.info.unknown_avatar');
 
-    async function openAvatarAuthorTarget(): Promise<void> {
+    async function openAvatarTarget(): Promise<void> {
         const resolvedImageUrl = imageUrl?.trim() ?? '';
         if (!resolvedImageUrl) {
             return;
@@ -147,7 +150,8 @@ export const AvatarInfoLine = memo(function AvatarInfoLine({
         if (
             normalizedUserId &&
             normalizeId(currentUserSnapshot?.id) === normalizedUserId &&
-            currentUserSnapshot?.currentAvatar
+            currentUserSnapshot?.currentAvatar &&
+            currentUserSnapshot.currentAvatarImageUrl === resolvedImageUrl
         ) {
             openAvatarDialog({
                 avatarId: currentUserSnapshot.currentAvatar,
@@ -168,17 +172,8 @@ export const AvatarInfoLine = memo(function AvatarInfoLine({
                     await commands.appFileMetadataGet(resolvedImageUrl);
                 nextOwnerId = normalizeId(file?.ownerId);
                 nextAvatarName = file?.avatarName || nextAvatarName;
-            } catch (error) {
-                toast.add({
-                    type: 'error',
-                    title:
-                        error instanceof Error
-                            ? error.message
-                            : t(
-                                  'view.feed.toast.failed_to_resolve_avatar_author'
-                              )
-                });
-                return;
+            } catch {
+                // Cached avatar matches do not require owner metadata.
             }
         }
 
@@ -196,29 +191,24 @@ export const AvatarInfoLine = memo(function AvatarInfoLine({
                 return;
             }
         } catch {
-            // Fall back to the old author/private distinction when the remote avatar index is unavailable.
+            // Offer the file owner separately if the avatar index is unavailable.
         }
 
-        if (!nextOwnerId) {
+        if (!nextOwnerId || nextOwnerId === normalizedUserId) {
             toast.add({
                 type: 'warning',
-                title: t('view.feed.error.avatar_author_unavailable')
+                title: t('view.feed.error.avatar_missing')
             });
             return;
         }
 
-        if (nextOwnerId === normalizedUserId) {
-            toast.add({
-                type: 'warning',
-                title: t('view.feed.error.avatar_is_private_or_not_found')
-            });
-            return;
-        }
-
-        openUserDialog({
-            userId: nextOwnerId,
-            title: nextAvatarName || undefined
+        const result = await useModalStore.getState().confirm({
+            title: t('view.feed.error.avatar_missing'),
+            description: t('view.feed.error.owner_hint'),
+            confirmText: t('view.feed.error.show_owner'),
+            cancelText: t('common.actions.cancel')
         });
+        if (result.ok) openUserDialog({ userId: nextOwnerId });
     }
 
     return (
@@ -232,11 +222,11 @@ export const AvatarInfoLine = memo(function AvatarInfoLine({
                 )}
                 disabled={!imageUrl}
                 onClick={() => {
-                    openAvatarAuthorTarget();
+                    openAvatarTarget();
                 }}
             >
                 {label}
-                {avatarType === 'own' ? (
+                {avatarType === 'private' ? (
                     <LockIcon
                         data-icon="inline-end"
                         className={compact ? 'size-3' : undefined}

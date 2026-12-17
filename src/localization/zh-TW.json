@@ -1826,6 +1826,9 @@
             },
             "error": {
                 "avatar_author_unavailable": "無法取得角色作者",
+                "avatar_missing": "找不到角色詳情",
+                "owner_hint": "無法配對角色。封面檔案擁有者不一定是角色原作者。",
+                "show_owner": "查看檔案擁有者",
                 "avatar_is_private_or_not_found": "角色為私人或找不到",
                 "unable_to_open_this_instance_in_vrchat": "無法在 VRChat 中開啟這個房間",
                 "cannot_invite_no_current_vrchat_location_is_available": "無法邀請：你目前不在任何房間中",

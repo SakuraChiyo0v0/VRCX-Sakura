@@ -1829,6 +1829,9 @@
             },
             "error": {
                 "avatar_author_unavailable": "Avatar author unavailable",
+                "avatar_missing": "Avatar details unavailable",
+                "owner_hint": "The avatar could not be matched. The cover file owner may not be the original creator.",
+                "show_owner": "View file owner",
                 "avatar_is_private_or_not_found": "Avatar is private or not found",
                 "unable_to_open_this_instance_in_vrchat": "Unable to open this instance in VRChat",
                 "cannot_invite_no_current_vrchat_location_is_available": "Cannot invite: you're not in an instance right now",

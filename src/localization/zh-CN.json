@@ -1826,6 +1826,9 @@
             },
             "error": {
                 "avatar_author_unavailable": "无法获取模型作者",
+                "avatar_missing": "未找到模型详情",
+                "owner_hint": "无法匹配到模型。封面文件所有者不一定是模型原作者。",
+                "show_owner": "查看文件所有者",
                 "avatar_is_private_or_not_found": "模型为私有或未找到",
                 "unable_to_open_this_instance_in_vrchat": "无法在 VRChat 中打开这个房间",
                 "cannot_invite_no_current_vrchat_location_is_available": "无法邀请：你当前不在房间中",
