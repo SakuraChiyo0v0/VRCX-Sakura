@@ -4,13 +4,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { startVoiceListener } from '@/features/voice-transcription/voiceListener';
 import { useChatboxStore } from '@/state/chatboxStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { useCommunicationToggles } from './useCommunicationToggles';
 
 const bridge = vi.hoisted(() => ({
     appChatboxEditorStateGet: vi.fn(),
-    appChatboxEnabledSet: vi.fn()
+    appChatboxEnabledSet: vi.fn(),
+    appVoiceChatboxListenerStatus: vi.fn(),
+    appVoiceChatboxStart: vi.fn(),
+    appVoiceChatboxStop: vi.fn(),
+    appVoiceChatboxSnapshot: vi.fn()
 }));
 const add = vi.hoisted(() => vi.fn());
 vi.mock('@/platform/tauri/bindings', () => ({ commands: bridge }));
@@ -21,14 +27,19 @@ vi.mock('react-i18next', () => ({
 
 beforeEach(() => {
     vi.resetAllMocks();
+    useRuntimeStore.setState(({ auth }) => ({
+        auth: { ...auth, currentUserId: 'owner' }
+    }));
     bridge.appChatboxEditorStateGet.mockResolvedValue({
         config: { enabled: false }
     });
+    bridge.appVoiceChatboxListenerStatus.mockResolvedValue({ status: 'idle' });
 });
 
 afterEach(() => {
     cleanup();
     useChatboxStore.setState({ savedConfig: null });
+    useRuntimeStore.setState(useRuntimeStore.getInitialState());
 });
 
 function setup() {
@@ -61,4 +72,53 @@ it('shares the saved Chatbox config and keeps it when saving fails', async () =>
     });
     await waitFor(() => expect(add).toHaveBeenCalled());
     expect(toggle('chatbox')?.enabled).toBe(true);
+});
+
+it('can stop reconnecting and resume the last mode without querying transcript data', async () => {
+    await startVoiceListener('owner', 'transcription');
+    bridge.appVoiceChatboxListenerStatus.mockResolvedValueOnce({
+        status: 'reconnecting'
+    });
+    const toggle = setup();
+    const voice = () => toggle('voice-transcription');
+    await waitFor(() => expect(voice()?.enabled).toBe(true));
+    act(() => {
+        void voice()?.setEnabled(false);
+    });
+    await waitFor(() => expect(voice()?.enabled).toBe(false));
+    expect(bridge.appVoiceChatboxStop).toHaveBeenCalledOnce();
+    bridge.appVoiceChatboxListenerStatus.mockResolvedValue({
+        status: 'listening'
+    });
+    act(() => {
+        void voice()?.setEnabled(true);
+    });
+    await waitFor(() => expect(voice()?.enabled).toBe(true));
+    expect(bridge.appVoiceChatboxStart).toHaveBeenNthCalledWith(
+        2,
+        'transcription'
+    );
+    expect(bridge.appVoiceChatboxSnapshot).not.toHaveBeenCalled();
+});
+
+it('defaults another account to translation and reports a denied microphone', async () => {
+    useRuntimeStore.setState(({ auth }) => ({
+        auth: { ...auth, currentUserId: 'other' }
+    }));
+    bridge.appVoiceChatboxStart.mockRejectedValueOnce('mic_permission');
+    const toggle = setup();
+    await waitFor(() =>
+        expect(toggle('voice-transcription')?.enabled).toBe(false)
+    );
+    act(() => {
+        void toggle('voice-transcription')?.setEnabled(true);
+    });
+    await waitFor(() =>
+        expect(add).toHaveBeenCalledWith({
+            type: 'error',
+            title: 'voice_tool.mic_permission'
+        })
+    );
+    expect(bridge.appVoiceChatboxStart).toHaveBeenCalledWith('translation');
+    expect(toggle('voice-transcription')?.enabled).toBe(false);
 });

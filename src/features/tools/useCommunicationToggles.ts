@@ -1,10 +1,16 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { voiceErrorLabel } from '@/features/voice-transcription/voiceErrorLabel';
+import {
+    startVoiceListener,
+    useVoiceListenerStatus
+} from '@/features/voice-transcription/voiceListener';
 import { commands } from '@/platform/tauri/bindings';
 import { toast } from '@/services/toastService';
 import { useChatboxStore } from '@/state/chatboxStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 import type { ToolStatusSummary } from './useToolStatusSummaries';
 
@@ -13,7 +19,11 @@ export function useCommunicationToggles(
     chatboxAvailable: boolean
 ) {
     const { t } = useTranslation();
+    const owner = useRuntimeStore((state) => state.auth.currentUserId);
     const enabled = useChatboxStore((state) => state.savedConfig?.enabled);
+    const client = useQueryClient();
+    const listener = useVoiceListenerStatus(owner);
+
     useEffect(() => {
         if (!chatboxAvailable || enabled !== undefined) return;
         void commands.appChatboxEditorStateGet().then(
@@ -38,6 +48,26 @@ export function useCommunicationToggles(
             });
         }
     });
+    const voice = useMutation({
+        networkMode: 'always',
+        mutationFn: async (next: boolean) => {
+            if (next) await startVoiceListener(owner);
+            else await commands.appVoiceChatboxStop();
+        },
+        onError: (error) => {
+            toast.add({ type: 'error', title: t(voiceErrorLabel(error)) });
+        },
+        onSettled: async () => {
+            await Promise.all(
+                ['listener-status', 'snapshot'].map((key) =>
+                    client.invalidateQueries({
+                        queryKey: ['voice-chatbox', key, owner]
+                    })
+                )
+            );
+        }
+    });
+
     const result = new Map(summaries);
     if (chatboxAvailable && enabled !== undefined) {
         result.set('chatbox', {
@@ -47,6 +77,20 @@ export function useCommunicationToggles(
                 enabled,
                 pending: chatbox.isPending,
                 setEnabled: chatbox.mutate
+            }
+        });
+    }
+    if (listener.data) {
+        const listening =
+            listener.data.status === 'listening' ||
+            listener.data.status === 'reconnecting';
+        result.set('voice-transcription', {
+            label: '',
+            tone: listening ? 'active' : 'neutral',
+            toggle: {
+                enabled: listening,
+                pending: voice.isPending,
+                setEnabled: voice.mutate
             }
         });
     }

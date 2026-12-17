@@ -1,9 +1,4 @@
-import {
-    onlineManager,
-    useMutation,
-    useQuery,
-    useQueryClient
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircleIcon, MicIcon, PauseIcon } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 import { VoiceDeviceField } from './VoiceDeviceField';
 import { voiceErrorLabel } from './voiceErrorLabel';
 import { VoiceInputThreshold } from './VoiceInputThreshold';
+import { startVoiceListener } from './voiceListener';
 import { VoiceResults } from './VoiceResults';
 import { VoiceSelect } from './VoiceSelect';
 import { VoiceTargetLanguages } from './VoiceTargetLanguages';
@@ -84,10 +80,8 @@ export function VoiceTranscriptionPage() {
                 stopRequested.current = true;
                 await commands.appVoiceChatboxStop();
             } else {
-                if (!onlineManager.isOnline() || !navigator.onLine)
-                    throw new Error('offline');
                 stopRequested.current = false;
-                await commands.appVoiceChatboxStart(listeningMode(next));
+                await startVoiceListener(owner, listeningMode(next));
                 if (useRuntimeStore.getState().auth.currentUserId !== owner)
                     return;
                 // A stop can reach the desktop before a pending start completes.

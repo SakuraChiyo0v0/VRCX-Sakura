@@ -1,15 +1,14 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
 import { isTauri } from '@/platform/tauri/assets';
-import { commands } from '@/platform/tauri/bindings';
 import { toast } from '@/services/toastService';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
 
 import { voiceErrorLabel } from './voiceErrorLabel';
+import { useVoiceListenerStatus } from './voiceListener';
 
 const voicePage = '/tools/voice-transcription';
 
@@ -24,21 +23,7 @@ export function VoiceListenerStatusHost() {
 function ListenerNotice({ owner }: { owner: string }) {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    // No microphone levels, transcript, translation or credentials outside the tool.
-    const { data } = useQuery({
-        queryKey: ['voice-chatbox', 'listener-status', owner],
-        queryFn: commands.appVoiceChatboxListenerStatus,
-        gcTime: 0,
-        networkMode: 'always',
-        retry: false,
-        refetchInterval: ({ state }) =>
-            state.status === 'error' ||
-            state.data?.status === 'listening' ||
-            state.data?.status === 'reconnecting'
-                ? 2000
-                : false,
-        refetchIntervalInBackground: true
-    });
+    const { data } = useVoiceListenerStatus(owner);
     const stopped = data?.status === 'stopped' ? data.issue : null;
     const reconnecting = data?.status === 'reconnecting';
     const notify = useEffectEvent(() =>
