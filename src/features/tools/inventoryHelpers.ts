@@ -346,7 +346,9 @@ export async function readDroppedUploadImage(
         return null;
     }
     try {
-        const result = await readDroppedImageFile(path);
+        const result = await readDroppedImageFile(path, {
+            maxSize: 100 * 1024 * 1024
+        });
         if (result.ok) {
             return result.file;
         }

@@ -6,6 +6,10 @@ import { commands, type AvatarUpdateRequest } from '@/platform/tauri/bindings';
 import myAvatarRepository from '@/repositories/myAvatarRepository';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
 import { selectAvatar as selectCurrentAvatar } from '@/services/avatarSelectionService';
+import {
+    compressUploadImage,
+    needsImageCompression
+} from '@/services/imageCompressionService';
 import { toast } from '@/services/toastService';
 import {
     readFileAsBase64,
@@ -409,9 +413,9 @@ export function useMyAvatarsActions({
     async function onAvatarImageFileChange(
         event: ChangeEvent<HTMLInputElement>
     ) {
-        const file = event.target.files?.[0] || null;
+        const source = event.target.files?.[0] || null;
         event.target.value = '';
-        if (!file) {
+        if (!source) {
             return;
         }
         const avatar = imageUploadAvatarRef.current;
@@ -425,6 +429,15 @@ export function useMyAvatarsActions({
         ) {
             return;
         }
+        const file = needsImageCompression(source)
+            ? await compressUploadImage(source)
+            : source;
+        if (
+            !file ||
+            !isRuntimeAuthTarget(authTarget) ||
+            avatar !== imageUploadAvatarRef.current
+        )
+            return;
         const validation = validateImageUploadFile(file);
         if (!validation.ok) {
             showImageValidationError(validation);

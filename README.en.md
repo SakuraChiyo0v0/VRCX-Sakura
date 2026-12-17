@@ -71,6 +71,7 @@ Sakura uses `upstream-version-sakura.revision`. For example, `2.37.0-sakura.1` i
 
 - **Avatar favorites** — In a VRChat group, choose Clear unknown avatars and verify the group and count before confirming. This removes only non-public `??? / Unknown Author` placeholders in that group. Refresh first in case they are temporarily unavailable. Search results, local favorites and history are excluded.
 - **Feed** — In table view, select Avatar as the only event type. The icon beside search cycles through all, likely public and likely private. A lock means the wearer owns the cover file. Actual visibility may differ. Unknown ownership appears only under All. Clicking an avatar opens its details when available. If lookup fails, you can choose to view the file owner’s profile when the owner differs from the wearer.
+- **Large images** — At 20 MB for avatar and world covers, avatar gallery images, invite attachments and inventory uploads, or above 10 MB for screenshot gallery uploads, you can approve local conversion to a static PNG before continuing the usual crop or upload. The copy is under 10 MB and at most 2000 px per side. Animation and metadata may be lost. Originals stay intact. Inventory drops of 100 MiB or more are rejected before reading.
 
 ### NAS friend history collector
 

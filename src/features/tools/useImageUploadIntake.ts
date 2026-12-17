@@ -3,6 +3,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useFileDropTarget } from '@/components/file-drop/useFileDropTarget';
 import { useImagePasteShortcut } from '@/components/keyboard/useImagePasteShortcut';
+import {
+    compressUploadImage,
+    needsImageCompression
+} from '@/services/imageCompressionService';
 import { toast } from '@/services/toastService';
 
 import {
@@ -43,13 +47,17 @@ export function useImageUploadIntake<TTarget extends string, TAuthTarget>({
         return false;
     }
 
-    function requestUpload(
-        file: File,
+    async function requestUpload(
+        source: File,
         target: TTarget,
         authTarget: TAuthTarget
     ) {
+        if (!ensureCanUpload(target)) return;
+        const file = needsImageCompression(source)
+            ? await compressUploadImage(source)
+            : source;
         if (
-            ensureCanUpload(target) &&
+            file &&
             validateImageFile(file, t) &&
             isCurrentAuthTarget(authTarget)
         ) {
@@ -71,7 +79,7 @@ export function useImageUploadIntake<TTarget extends string, TAuthTarget>({
         const selection = pendingSelectionRef.current;
         pendingSelectionRef.current = null;
         if (file && selection) {
-            requestUpload(file, selection.target, selection.authTarget);
+            void requestUpload(file, selection.target, selection.authTarget);
         }
     }
 
@@ -85,7 +93,7 @@ export function useImageUploadIntake<TTarget extends string, TAuthTarget>({
         try {
             const file = await readClipboardUploadImage(t);
             if (file) {
-                requestUpload(file, target, authTarget);
+                await requestUpload(file, target, authTarget);
             }
         } finally {
             clipboardPastingRef.current = false;
@@ -103,7 +111,7 @@ export function useImageUploadIntake<TTarget extends string, TAuthTarget>({
             const authTarget = getAuthTarget();
             const file = await readDroppedUploadImage(paths, t);
             if (file) {
-                requestUpload(file, activeTarget, authTarget);
+                await requestUpload(file, activeTarget, authTarget);
             }
         }
     });

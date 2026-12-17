@@ -8766,5 +8766,11 @@
             "clear": "Clear",
             "cleared": "Saved password cleared"
         }
+    },
+    "image_compression": {
+        "title": "Compress this image?",
+        "description": "The upload limit is {limit} MB. Create a smaller static PNG on this device and continue? This may reduce resolution and remove animation and metadata. The original file stays unchanged.",
+        "confirm": "Compress and continue",
+        "failed": "Could not compress the image. Try a smaller image."
     }
 }

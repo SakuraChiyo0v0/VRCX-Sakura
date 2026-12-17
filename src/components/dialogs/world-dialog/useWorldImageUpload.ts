@@ -13,6 +13,10 @@ import type { WorldProfileRecord } from '@/domain/entities/world';
 import { commands } from '@/platform/tauri/bindings';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
 import worldProfileRepository from '@/repositories/worldProfileRepository';
+import {
+    compressUploadImage,
+    needsImageCompression
+} from '@/services/imageCompressionService';
 import { toast } from '@/services/toastService';
 import {
     readFileAsBase64,
@@ -68,12 +72,24 @@ export function useWorldImageUpload({
         imageUploadInputRef.current?.click();
     }
 
-    function onFileChangeWorldImage(event: ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0] || null;
+    async function onFileChangeWorldImage(
+        event: ChangeEvent<HTMLInputElement>
+    ) {
+        const source = event.target.files?.[0] || null;
         event.target.value = '';
-        if (!file) {
+        if (!source) {
             return;
         }
+        const file = needsImageCompression(source)
+            ? await compressUploadImage(source)
+            : source;
+        if (
+            !file ||
+            activeWorldTargetRef.current.worldId !== world?.id ||
+            activeWorldTargetRef.current.endpoint !== currentEndpoint ||
+            actionStatusRef.current !== 'idle'
+        )
+            return;
         const validation = validateImageUploadFile(file);
         if (!validation.ok) {
             const message =

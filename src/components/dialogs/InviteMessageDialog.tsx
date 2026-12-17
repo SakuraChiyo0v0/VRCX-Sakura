@@ -3,6 +3,10 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { InviteMessageType } from '@/platform/tauri/bindings';
+import {
+    compressUploadImage,
+    needsImageCompression
+} from '@/services/imageCompressionService';
 import { IMAGE_UPLOAD_ACCEPT } from '@/shared/constants/imageUpload';
 import {
     readFileAsBase64,
@@ -109,11 +113,15 @@ function InviteMessagePickContent({
         messageType === 'response' || messageType === 'requestResponse';
 
     async function handleImageChange(event: ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0] || null;
+        const source = event.target.files?.[0] || null;
         event.target.value = '';
-        if (!file) {
+        if (!source) {
             return;
         }
+        const file = needsImageCompression(source)
+            ? await compressUploadImage(source)
+            : source;
+        if (!file) return;
         const validation = validateImageUploadFile(file);
         if (!validation.ok) {
             setError(

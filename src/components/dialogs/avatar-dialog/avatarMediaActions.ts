@@ -4,6 +4,10 @@ import { commands } from '@/platform/tauri/bindings';
 import avatarProfileRepository from '@/repositories/avatarProfileRepository';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
 import { unwrapVrchatResponse } from '@/repositories/vrchatRequest';
+import {
+    compressUploadImage,
+    needsImageCompression
+} from '@/services/imageCompressionService';
 import { openFolderAndSelectItem } from '@/services/shellIntegrationService';
 import { toast } from '@/services/toastService';
 import {
@@ -51,13 +55,25 @@ export function createAvatarImageUploadActions({
         imageUploadInputRef.current?.click();
     }
 
-    function onFileChangeAvatarImage(event: ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0] || null;
+    async function onFileChangeAvatarImage(
+        event: ChangeEvent<HTMLInputElement>
+    ) {
+        const source = event.target.files?.[0] || null;
         event.target.value = '';
-        if (!file) {
+        if (!source) {
             return;
         }
 
+        const file = needsImageCompression(source)
+            ? await compressUploadImage(source)
+            : source;
+        if (
+            !file ||
+            activeAvatarTargetRef.current.avatarId !== avatar?.id ||
+            activeAvatarTargetRef.current.endpoint !== currentEndpoint ||
+            actionStatusRef.current !== 'idle'
+        )
+            return;
         const validation = validateImageUploadFile(file);
         if (!validation.ok) {
             const message =
@@ -293,13 +309,23 @@ export function createAvatarGalleryActions({
     async function onFileChangeAvatarGallery(
         event: ChangeEvent<HTMLInputElement>
     ) {
-        const file = event.target.files?.[0];
+        const source = event.target.files?.[0];
         event.target.value = '';
         const targetAvatarId = normalizeEntityId(avatar?.id);
         const requestEndpoint = currentEndpoint;
-        if (!file || !targetAvatarId || actionStatusRef.current !== 'idle') {
+        if (!source || !targetAvatarId || actionStatusRef.current !== 'idle') {
             return;
         }
+        const file = needsImageCompression(source)
+            ? await compressUploadImage(source)
+            : source;
+        if (
+            !file ||
+            activeAvatarTargetRef.current.avatarId !== targetAvatarId ||
+            activeAvatarTargetRef.current.endpoint !== currentEndpoint ||
+            actionStatusRef.current !== 'idle'
+        )
+            return;
         const validation = validateImageUploadFile(file);
         if (!validation.ok) {
             toast.add({

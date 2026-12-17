@@ -37,6 +37,10 @@ import {
 } from '@/platform/tauri/bindings';
 import mediaFileRepository from '@/repositories/mediaFileRepository';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
+import {
+    COMPRESSED_IMAGE_LIMIT,
+    confirmImageCompression
+} from '@/services/imageCompressionService';
 import { openFolderAndSelectItem } from '@/services/shellIntegrationService';
 import { toast } from '@/services/toastService';
 import { withUploadTimeout } from '@/shared/utils/imageUpload';
@@ -763,10 +767,14 @@ export function ScreenshotMetadataPage() {
             toast.add({ type: 'error', title: t('message.vrcplus.required') });
             return;
         }
-        if (metadata.fileSizeBytes > 10_000_000) {
-            toast.add({ type: 'error', title: t('message.file.too_large') });
+        const compress = metadata.fileSizeBytes > COMPRESSED_IMAGE_LIMIT;
+        const { currentUserId, currentUserEndpoint } =
+            useRuntimeStore.getState().auth;
+        if (
+            compress &&
+            !(await confirmImageCompression(COMPRESSED_IMAGE_LIMIT))
+        )
             return;
-        }
 
         if (
             !(await confirmOriginalFiles(
@@ -780,8 +788,17 @@ export function ScreenshotMetadataPage() {
             const base64Body = await commands.appGetFileBase64(
                 metadata.filePath
             );
+            const image = compress
+                ? await commands.appResizeImageToFitLimits(base64Body)
+                : base64Body;
+            const auth = useRuntimeStore.getState().auth;
+            if (
+                currentUserId !== auth.currentUserId ||
+                currentUserEndpoint !== auth.currentUserEndpoint
+            )
+                return;
             await withUploadTimeout(
-                vrchatMediaRepository.uploadGalleryImage(base64Body)
+                vrchatMediaRepository.uploadGalleryImage(image)
             );
             toast.add({
                 type: 'success',
