@@ -118,6 +118,13 @@ function handleRuntimeVrchatAuthFailureEvent(
 }
 
 function handleRuntimeEvent(event: RuntimeEvent): void {
+    if (event.name === 'managedFeedChanged') {
+        const owner = useRuntimeStore.getState().auth.currentUserId;
+        if (owner && event.payload.ownerUserId === owner) {
+            useOfflineRecordStore.getState().markFeedChanged();
+        }
+        return;
+    }
     if (event.name === 'dataset-sync-local-changed') {
         if (event.payload) {
             void import('./preferences/syncedPreferences')
@@ -576,6 +583,7 @@ export async function bindRuntimeEvents(): Promise<() => void> {
         'gameLogSideEffect',
         'runtimeGroupInstancesProjection',
         'printsAutoCleanup',
+        'managedFeedChanged',
         'dataset-sync-local-changed',
         'profileBackupStatus',
         'profileRestoreProgress',

@@ -495,6 +495,30 @@ describe('runtimeEventBridgeService', () => {
         mocks.feedLoggerStatus.mockResolvedValue({ state: 'notConfigured' });
     });
 
+    it('invalidates only the active managed feed without global backfill or alerts', async () => {
+        const { handlers, cleanup } = await bindCapturedRuntimeEvents();
+        setBackendRealtimeOwner();
+        const before = useOfflineRecordStore.getState();
+        const notify = vi.spyOn(toast, 'add');
+        try {
+            handlers.get('managedFeedChanged')?.({ ownerUserId: 'usr_else' });
+            expect(useOfflineRecordStore.getState().feedRevision).toBe(
+                before.feedRevision
+            );
+            handlers.get('managedFeedChanged')?.({ ownerUserId: 'usr_owner' });
+            expect(useOfflineRecordStore.getState().feedRevision).toBe(
+                before.feedRevision + 1
+            );
+            expect(useOfflineRecordStore.getState().backfillRevision).toBe(
+                before.backfillRevision
+            );
+            expect(notify).not.toHaveBeenCalled();
+        } finally {
+            notify.mockRestore();
+            cleanup();
+        }
+    });
+
     it('refreshes local history and active profile queries without replaying notifications', async () => {
         const { handlers, cleanup } = await bindCapturedRuntimeEvents();
         setBackendRealtimeOwner();

@@ -10,6 +10,8 @@ use crate::Error;
 
 use super::types::*;
 
+mod standby;
+
 fn query_feed_rows(
     db: &DatabaseService,
     query: &FeedRowsQueryInput,
@@ -113,7 +115,13 @@ fn query_feed_rows(
             && (search.starts_with("wrld_") || search.starts_with("grp_")));
     let recent_order_sql = format!("{created_at_expression} DESC, id DESC");
     let flags = feed_filter_flags(&query.filters, !instance_mode);
-    let mut selects = Vec::new();
+    let mut selects = FeedSelects {
+        branches: Vec::new(),
+        include_standby: standby::has_source(db, &user_prefix, &user_id)?,
+    };
+    if selects.include_standby {
+        params.insert("@standby_owner".into(), Value::String(user_id));
+    }
 
     if instance_mode {
         params.insert(
@@ -355,6 +363,7 @@ fn query_feed_rows(
         }
     }
 
+    let selects = selects.branches;
     if selects.is_empty() {
         return Ok(Vec::new());
     }
@@ -533,11 +542,11 @@ const FEED_STATUS_SOURCE_RANK: i64 = 40;
 const FEED_AVATAR_SOURCE_RANK: i64 = 30;
 const FEED_BIO_SOURCE_RANK: i64 = 20;
 
-const FEED_GPS_PROJECTION: &str = "id, 60 AS source_rank, created_at, user_id, display_name, 'GPS' AS type, location, world_name, previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
-const FEED_STATUS_PROJECTION: &str = "id, 40 AS source_rank, created_at, user_id, display_name, 'Status' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, status, status_description, previous_status, previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
-const FEED_BIO_PROJECTION: &str = "id, 20 AS source_rank, created_at, user_id, display_name, 'Bio' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, bio, previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
-const FEED_AVATAR_PROJECTION: &str = "id, 30 AS source_rank, created_at, user_id, display_name, 'Avatar' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, owner_id, avatar_name, current_avatar_image_url, current_avatar_thumbnail_image_url, previous_current_avatar_image_url, previous_current_avatar_thumbnail_image_url";
-const FEED_ONLINE_OFFLINE_PROJECTION: &str = "id, 50 AS source_rank, created_at, user_id, display_name, type, location, world_name, NULL AS previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
+const FEED_GPS_PROJECTION: &str = "created_at, user_id, display_name, 'GPS' AS type, location, world_name, previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
+const FEED_STATUS_PROJECTION: &str = "created_at, user_id, display_name, 'Status' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, status, status_description, previous_status, previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
+const FEED_BIO_PROJECTION: &str = "created_at, user_id, display_name, 'Bio' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, bio, previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
+const FEED_AVATAR_PROJECTION: &str = "created_at, user_id, display_name, 'Avatar' AS type, NULL AS location, NULL AS world_name, NULL AS previous_location, NULL AS time, NULL AS group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, owner_id, avatar_name, current_avatar_image_url, current_avatar_thumbnail_image_url, previous_current_avatar_image_url, previous_current_avatar_thumbnail_image_url";
+const FEED_ONLINE_OFFLINE_PROJECTION: &str = "created_at, user_id, display_name, type, location, world_name, NULL AS previous_location, time, group_name, NULL AS status, NULL AS status_description, NULL AS previous_status, NULL AS previous_status_description, NULL AS bio, NULL AS previous_bio, NULL AS owner_id, NULL AS avatar_name, NULL AS current_avatar_image_url, NULL AS current_avatar_thumbnail_image_url, NULL AS previous_current_avatar_image_url, NULL AS previous_current_avatar_thumbnail_image_url";
 
 struct FeedSelectOptions<'a> {
     source_rank: i64,
@@ -548,25 +557,41 @@ struct FeedSelectOptions<'a> {
     cursor_created_at_expression: &'a str,
 }
 
+struct FeedSelects {
+    branches: Vec<String>,
+    include_standby: bool,
+}
+
 fn push_feed_select(
-    selects: &mut Vec<String>,
+    selects: &mut FeedSelects,
     user_prefix: &str,
     table_suffix: &str,
     projection: &str,
     options: FeedSelectOptions<'_>,
 ) {
-    let cursor_sql = feed_cursor_condition(
-        options.source_rank,
-        options.cursor_source_rank,
-        options.created_at_expression,
-        options.cursor_created_at_expression,
-    );
-    let where_sql = options.where_sql;
-    let order_sql = options.order_sql;
-    let created_at_expression = options.created_at_expression;
-    selects.push(format!(
-        "SELECT * FROM (SELECT {projection}, {created_at_expression} AS created_at_sort FROM {user_prefix}_{table_suffix} WHERE {where_sql} {cursor_sql} ORDER BY {order_sql} LIMIT @per_table)"
-    ));
+    let table = format!("{user_prefix}_{table_suffix}");
+    let mut push = |from: &str, rank: i64| {
+        let cursor_sql = feed_cursor_condition(
+            rank,
+            options.cursor_source_rank,
+            options.created_at_expression,
+            options.cursor_created_at_expression,
+        );
+        let where_sql = options.where_sql;
+        let order_sql = options.order_sql;
+        let created_at_expression = options.created_at_expression;
+        selects.branches.push(format!(
+            "SELECT * FROM (SELECT id, {rank} AS source_rank, {projection}, {created_at_expression} AS created_at_sort FROM {from} WHERE {where_sql} {cursor_sql} ORDER BY {order_sql} LIMIT @per_table)"
+        ));
+    };
+    push(&table, options.source_rank);
+    if selects.include_standby {
+        // A positive queue sequence is a separate cursor space from history ids.
+        push(
+            &standby::rows(&table, table_suffix),
+            options.source_rank - 1,
+        );
+    }
 }
 
 fn feed_cursor_condition(
@@ -706,7 +731,7 @@ fn literal_like_pattern(value: &str) -> String {
 fn feed_row_key(row: &FeedRowOutput) -> String {
     let entry_type = row.r#type.as_deref().unwrap_or_default();
     if let Some(row_id) = row.row_id {
-        return format!("row:{entry_type}:{row_id}");
+        return format!("row:{entry_type}:{:?}:{row_id}", row.source_rank);
     }
 
     feed_row_content_key(row)

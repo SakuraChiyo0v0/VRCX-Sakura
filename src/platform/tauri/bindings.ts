@@ -3992,6 +3992,7 @@ export type BackendRuntimeEventPayloadMap = {
     noteExportStatus: NoteExportStatus;
     friendProfileLoadStatus: FriendProfileLoadStatusPayload;
     realtimeFriendProjection: FriendProjection;
+    managedFeedChanged: ManagedFeedChanged;
     realtimeFeedProjection: RealtimeFeedProjection;
     realtimeUserProjection: RealtimeUserProjection;
     realtimeEntryCorrection: RealtimeEntryCorrection;
@@ -7011,6 +7012,14 @@ export type MaintenanceTableSizesOutput = {
     event: number;
     external: number;
     resourceLoad: number;
+};
+
+/**
+ *  Invalidate only the owner's persisted feed. Never replay the observation
+ *  through realtime projections or activity notifications.
+ */
+export type ManagedFeedChanged = {
+    ownerUserId: OwnerId;
 };
 
 export type McpInstallClient =

@@ -1,5 +1,5 @@
 import { ArrowUpRightIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -49,9 +49,8 @@ export function UserDialogFeedPanel({
     const { t } = useTranslation();
     const [rows, setRows] = useState<FeedRow[]>([]);
     const [loadStatus, setLoadStatus] = useState<FeedLoadStatus>('idle');
-    const backfillRevision = useOfflineRecordStore(
-        (state) => state.backfillRevision
-    );
+    const loadedKeyRef = useRef<string | null>(null);
+    const feedRevision = useOfflineRecordStore((state) => state.feedRevision);
 
     useEffect(() => {
         if (!active || !currentUserId || !targetUserId) {
@@ -59,8 +58,13 @@ export function UserDialogFeedPanel({
         }
 
         let requestActive = true;
-        setRows([]);
-        setLoadStatus('running');
+        const key = JSON.stringify([currentUserId, targetUserId]);
+        const refresh = loadedKeyRef.current === key;
+        if (!refresh) {
+            loadedKeyRef.current = null;
+            setRows([]);
+            setLoadStatus('running');
+        }
 
         feedRepository
             .queryFeedLatest({
@@ -71,6 +75,7 @@ export function UserDialogFeedPanel({
             .then(async (result) => {
                 if (!requestActive) return;
                 if (result.managed) {
+                    loadedKeyRef.current = key;
                     setRows(result.rows);
                     setLoadStatus('ready');
                     return;
@@ -109,14 +114,16 @@ export function UserDialogFeedPanel({
                     return;
                 }
                 console.error(error);
-                setRows([]);
-                setLoadStatus('error');
+                if (!refresh) {
+                    setRows([]);
+                    setLoadStatus('error');
+                }
             });
 
         return () => {
             requestActive = false;
         };
-    }, [active, currentUserId, targetUserId, backfillRevision]);
+    }, [active, currentUserId, targetUserId, feedRevision]);
 
     const openFeedLabel = t('nav_tooltip.feed');
 

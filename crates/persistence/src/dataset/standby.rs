@@ -236,6 +236,16 @@ pub fn checkpoint(
 }
 
 pub fn batch(db: &DatabaseService, scope: &StandbyScope) -> Result<Vec<DatasetMutation>> {
+    batch_after(db, scope, None)
+}
+
+/// Page without retiring the previous batch. A failed pull must leave the
+/// original operation ids and every visible observation available for retry.
+pub fn batch_after(
+    db: &DatabaseService,
+    scope: &StandbyScope,
+    after: Option<&str>,
+) -> Result<Vec<DatasetMutation>> {
     db.write_transaction(|tx| {
         let conn = tx.sqlite();
         let Some(id) = source_id(conn, scope)? else {
@@ -244,10 +254,12 @@ pub fn batch(db: &DatabaseService, scope: &StandbyScope) -> Result<Vec<DatasetMu
         let mut query = conn
             .prepare(
                 "SELECT op,table_name,payload FROM dataset_sync_standby_queue
-             WHERE source=?1 AND pending=1 ORDER BY seq LIMIT 128",
+             WHERE source=?1 AND pending=1 AND seq > CASE WHEN ?2 IS NULL THEN 0
+                 ELSE (SELECT seq FROM dataset_sync_standby_queue WHERE source=?1 AND op=?2) END
+             ORDER BY seq LIMIT 128",
             )
             .map_err(Error::sqlite)?;
-        let mut rows = query.query([id]).map_err(Error::sqlite)?;
+        let mut rows = query.query(params![id, after]).map_err(Error::sqlite)?;
         let mut changes = Vec::new();
         let mut bytes = 0;
         while let Some(item) = rows.next().map_err(Error::sqlite)? {

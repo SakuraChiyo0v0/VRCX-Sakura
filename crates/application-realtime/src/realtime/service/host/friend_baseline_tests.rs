@@ -2121,6 +2121,13 @@ fn managed_history_keeps_realtime_status_and_alerts_without_a_duplicate_feed_pro
     assert!(!events
         .iter()
         .any(|event| event.name == "realtimeFeedProjection"));
+    let signals: Vec<_> = events
+        .iter()
+        .filter(|e| e.name == "managedFeedChanged")
+        .collect();
+    assert_eq!(signals.len(), 1);
+    assert!(signals[0].payload["ownerUserId"].is_string());
+    assert_eq!(signals[0].payload.as_object().unwrap().len(), 1);
     assert_eq!(runtime.activity_sink_for_test().take_friend_updates(), 1);
     assert_eq!(runtime.activity_sink_for_test().take_events().len(), 1);
     Ok(())

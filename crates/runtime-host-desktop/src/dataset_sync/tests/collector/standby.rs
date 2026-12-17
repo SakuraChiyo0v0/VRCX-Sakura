@@ -5,6 +5,15 @@ use vrcx_0_persistence::realtime::{write_realtime_batch, RealtimePersistenceBatc
 use vrcx_0_sync_postgres::dataset::collection::{Heartbeat, Writer};
 use vrcx_0_sync_protocol::dataset::{collection::StandbyScope, DatasetPushResult};
 
+fn visible(db: &DatabaseService) -> usize {
+    let request =
+        serde_json::from_value(serde_json::json!({"userId": OWNER, "maxRows": 2000})).unwrap();
+    vrcx_0_persistence::feed::feed_latest_query(db, request, vec![], 0, true)
+        .unwrap()
+        .rows
+        .len()
+}
+
 fn observe(db: &DatabaseService, time: &str, from: &str, to: &str) {
     write_realtime_batch(
         db,
@@ -160,9 +169,12 @@ async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
     );
     assert_eq!(count(&open(a.path()), TEST_FEED), 0);
     assert_eq!(count(&open(b.path()), TEST_FEED), 0);
+    assert_eq!(visible(&left_db), 3);
+    assert_eq!(visible(&right_db), 3);
     drop(left);
     drop(left_db);
-    let (_left_db, left) = new_profile(a.path());
+    let (left_db, left) = new_profile(a.path());
+    assert_eq!(visible(&left_db), 3);
     *right.remote.write().unwrap() = None;
 
     let control = store
@@ -236,7 +248,21 @@ async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
     assert!(matches!(&receipt[0], DatasetPushResult::Applied(_)));
     assert_eq!(receipt, commit(&scope).await.unwrap());
 
-    let _ = tokio::join!(settle(&left), settle(&right));
+    // Exercise a real server commit followed by an interrupted local pull.
+    // Acknowledging during upload would now leave the user with an empty feed.
+    let local = open(a.path());
+    local
+        .execute_batch(
+            "CREATE TRIGGER fail_pull BEFORE INSERT ON usrSyncfixture_feed_gps
+        BEGIN SELECT RAISE(ABORT,'injected pull failure'); END;",
+        )
+        .unwrap();
+    let (interrupted, _) = tokio::join!(left.sync_now(), settle(&right));
+    assert!(interrupted.unwrap().last_error.is_some());
+    assert_eq!(left.db.standby_batch(&scope).unwrap(), submissions);
+    assert_eq!(visible(&left_db), 3);
+    local.execute_batch("DROP TRIGGER fail_pull").unwrap();
+    drop(local);
     settle(&left).await;
     settle(&right).await;
     let mut added = 0;
@@ -255,6 +281,8 @@ async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
         assert_eq!(count(&open(path), TEST_FEED), 4);
     }
     assert_eq!(added, 3);
+    assert_eq!(visible(&left_db), 4);
+    assert_eq!(visible(&right_db), 4);
     let remote = store.pull(&workspace, head, 128).await.unwrap();
     let events: Vec<_> = remote
         .iter()
@@ -379,13 +407,16 @@ async fn standby_drains_large_queue_without_reviving_deletions_or_folding_return
     pulse(Some("2026-12-01T01:02:00Z / 2026-12-01T11:00:00Z"))
         .await
         .unwrap();
+    assert_eq!(visible(&db), 1029);
     let first = desktop.sync_now().await.unwrap();
     assert!(first.last_error.is_none(), "{:?}", first.last_error);
     let status = desktop.collector_status(OWNER, false).await.unwrap();
     assert_eq!((status.local_pending, status.local_recovered), (5, 1023));
+    assert_eq!(visible(&db), 1028);
     drop(desktop);
     drop(db);
-    let (_db, desktop) = new_profile(dir.path());
+    let (db, desktop) = new_profile(dir.path());
+    assert_eq!(visible(&db), 1028);
     settle(&desktop).await;
     let status = desktop.collector_status(OWNER, false).await.unwrap();
     assert_eq!(
@@ -399,6 +430,7 @@ async fn standby_drains_large_queue_without_reviving_deletions_or_folding_return
     assert_eq!(store.head(&workspace).await.unwrap(), before + 1028);
     let sql = open(dir.path());
     assert_eq!(count(&sql, TEST_FEED), 1028);
+    assert_eq!(visible(&db), 1028);
     let states: Vec<String> = sql
         .prepare("SELECT location FROM usrSyncfixture_feed_gps ORDER BY created_at LIMIT 3")
         .unwrap()

@@ -25,7 +25,6 @@ import {
 } from '@/services/feedLiveMergeService';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
 import { useFriendLogStore } from '@/state/friendLogStore';
-import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -37,6 +36,7 @@ import {
     retainFeedRowWindow,
     resolveLastFeedCursor
 } from './feedPaging';
+import { useFeedRevision } from './useFeedRevision';
 
 type UseFeedRowsOptions = {
     activeFilters: FeedFilterType[];
@@ -70,9 +70,7 @@ export function useFeedRows({
         (state) => state.feedPersistenceDisabled
     );
     const friendLogRevision = useFriendLogStore((state) => state.revision);
-    const backfillRevision = useOfflineRecordStore(
-        (state) => state.backfillRevision
-    );
+    const loadedKeyRef = useRef<string | null>(null);
     const [rows, setRows] = useState<FeedRow[]>([]);
     const [friendLogSeedNamesById, setFriendLogSeedNamesById] = useState<
         Record<string, string>
@@ -86,6 +84,7 @@ export function useFeedRows({
     const [newSinceLeftCount, setNewSinceLeftCount] = useState(0);
     const [latestReloadToken, setLatestReloadToken] = useState(0);
     const [loadingOlder, setLoadingOlder] = useState(false);
+    const feedRevision = useFeedRevision(loadingOlder);
     const cursorRef = useRef<FeedCursor | null>(null);
     const requestIdRef = useRef(0);
     const lastLiveFeedSequenceRef = useRef(0);
@@ -103,7 +102,6 @@ export function useFeedRows({
         () =>
             JSON.stringify({
                 activeFilters,
-                backfillRevision,
                 currentUserId,
                 favoriteUserIds,
                 feedPersistenceDisabled,
@@ -113,7 +111,6 @@ export function useFeedRows({
             }),
         [
             activeFilters,
-            backfillRevision,
             currentUserId,
             favoriteUserIds,
             feedPersistenceDisabled,
@@ -122,6 +119,13 @@ export function useFeedRows({
             latestReloadToken
         ]
     );
+    const requestKey = JSON.stringify([
+        normalQueryKey,
+        dateFrom,
+        dateTo,
+        deferredSearchQuery,
+        scopedUserIds
+    ]);
     const friendLogNamesById = useMemo(
         () => ({ ...friendLogSeedNamesById, ...resolvedGameLogNamesById }),
         [friendLogSeedNamesById, resolvedGameLogNamesById]
@@ -374,6 +378,7 @@ export function useFeedRows({
             return;
         }
         if (!currentUserId) {
+            loadedKeyRef.current = null;
             requestIdRef.current += 1;
             viewingLatestRef.current = true;
             updateHasUnloadedLatest(false);
@@ -382,6 +387,7 @@ export function useFeedRows({
             return;
         }
         if (favoritesOnly && !isFavoritesLoaded) {
+            loadedKeyRef.current = null;
             requestIdRef.current += 1;
             viewingLatestRef.current = true;
             updateHasUnloadedLatest(false);
@@ -389,19 +395,26 @@ export function useFeedRows({
             setRows([]);
             return;
         }
+        // Refresh the loaded window in place. A view deep in history has
+        // discarded its first pages and must not jump to the top on a write.
+        const refresh = loadedKeyRef.current === requestKey;
+        if (refresh && !searchMode && hasUnloadedLatestRef.current) return;
         const requestId = requestIdRef.current + 1;
         requestIdRef.current = requestId;
         liveMergeRequestIdRef.current += 1;
-        cursorRef.current = null;
-        setHasMore(false);
+        if (!refresh) {
+            loadedKeyRef.current = null;
+            cursorRef.current = null;
+            setHasMore(false);
+        }
         setLoadingOlder(false);
-        if (!searchMode) {
+        if (!searchMode && !refresh) {
             viewingLatestRef.current = true;
             updateHasUnloadedLatest(false);
         }
         const liveFeedSequenceAtRequestStart =
             useFeedLiveStore.getState().version;
-        setLoadStatus('running');
+        if (!refresh) setLoadStatus('running');
         if (searchMode) {
             feedRepository
                 .queryFeed({
@@ -420,6 +433,7 @@ export function useFeedRows({
                     if (requestIdRef.current !== requestId) {
                         return;
                     }
+                    loadedKeyRef.current = requestKey;
                     rowsRef.current = searchRows;
                     setRows(searchRows);
                     setLoadStatus('ready');
@@ -428,8 +442,10 @@ export function useFeedRows({
                     if (requestIdRef.current !== requestId) {
                         return;
                     }
-                    setRows([]);
-                    setLoadStatus('error');
+                    if (!refresh) {
+                        setRows([]);
+                        setLoadStatus('error');
+                    }
                     console.error(error);
                 });
             return;
@@ -443,7 +459,9 @@ export function useFeedRows({
                 favoriteUserIds,
                 scopedUserIds,
                 favoritesOnly,
-                maxRows: FEED_PAGE_SIZE
+                maxRows: refresh
+                    ? Math.max(FEED_PAGE_SIZE, rowsRef.current.length)
+                    : FEED_PAGE_SIZE
             })
             .then(async (result) => {
                 if (requestIdRef.current !== requestId) {
@@ -463,6 +481,7 @@ export function useFeedRows({
                 );
                 if (managedRef.current) {
                     liveMergeRequestIdRef.current += 1;
+                    loadedKeyRef.current = requestKey;
                     commitRowsToWindow(result.rows, 'latest');
                     setLoadStatus('ready');
                     return;
@@ -499,13 +518,15 @@ export function useFeedRows({
                 if (requestIdRef.current !== requestId) {
                     return;
                 }
-                setRows([]);
-                setLoadStatus('error');
+                if (!refresh) {
+                    setRows([]);
+                    setLoadStatus('error');
+                }
                 console.error(error);
             });
     }, [
         activeFilters,
-        backfillRevision,
+        feedRevision,
         commitRowsToWindow,
         createMergeOptionsBuilder,
         currentUserId,
@@ -520,6 +541,7 @@ export function useFeedRows({
         isFavoritesLoaded,
         latestReloadToken,
         preferencesReady,
+        requestKey,
         searchMode,
         scopedUserIds,
         updateHasUnloadedLatest

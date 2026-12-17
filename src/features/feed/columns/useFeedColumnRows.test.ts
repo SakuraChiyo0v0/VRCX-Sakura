@@ -104,6 +104,27 @@ describe('feed column rows', () => {
         ).toBe(0);
     });
 
+    it('keeps a managed column visible while refreshing local observations', async () => {
+        const first = { userId: 'usr_one' };
+        const second = { userId: 'usr_two' };
+        mocks.queryFeedLatest.mockResolvedValue({
+            managed: true,
+            rows: [first]
+        });
+        const column = createColumn('managed');
+        const { result } = renderHook(() => useFeedColumnRows(column));
+        await flush();
+        mocks.queryFeedLatest.mockResolvedValue({
+            managed: true,
+            rows: [second, first]
+        });
+        act(() => useOfflineRecordStore.getState().markFeedChanged());
+        expect(result.current.rows).toEqual([first]);
+        expect(result.current.loadStatus).toBe('ready');
+        await flush();
+        expect(result.current.rows).toEqual([second, first]);
+    });
+
     it('bounds the latest snapshot to one column page', async () => {
         const column = createColumn('first');
         renderHook(() => useFeedColumnRows(column));

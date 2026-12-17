@@ -550,6 +550,99 @@ describe('useFeedRows', () => {
         expect(mocks.queryFeedPage).not.toHaveBeenCalled();
     });
 
+    it('finishes paging before applying a burst of managed feed changes', async () => {
+        const rows = Array.from({ length: 80 }, (_, n) => ({
+            userId: 'usr_test',
+            rowId: n + 1,
+            sourceRank: 60,
+            type: 'GPS'
+        }));
+        const next = {
+            userId: 'usr_more',
+            rowId: 81,
+            sourceRank: 60,
+            type: 'GPS'
+        };
+        const page = createDeferred<unknown>();
+        mocks.queryFeedPage.mockReturnValueOnce(page.promise);
+        mocks.queryFeedLatest
+            .mockResolvedValueOnce({
+                rows,
+                managed: true,
+                persistedHasMore: true,
+                persistedCursor: {
+                    createdAt: '2026-12-10T02:00:00Z',
+                    rowId: 80,
+                    sourceRank: 60
+                }
+            })
+            .mockResolvedValueOnce({ rows: [...rows, next], managed: true });
+        const { result } = renderFeedRows();
+        await flush();
+        act(() => result.current.loadOlder());
+        act(() => useOfflineRecordStore.getState().markFeedChanged());
+        act(() => useOfflineRecordStore.getState().markFeedChanged());
+        await flush();
+        expect(mocks.queryFeedLatest).toHaveBeenCalledTimes(1);
+        page.resolve([next]);
+        await flush();
+        expect(mocks.queryFeedLatest).toHaveBeenCalledTimes(2);
+        expect(mocks.queryFeedLatest).toHaveBeenLastCalledWith(
+            expect.objectContaining({ maxRows: 81 })
+        );
+        expect(result.current.rows.at(-1)).toEqual(next);
+    });
+
+    it('refreshes committed observations in place and replaces them on recovery', async () => {
+        const base = { userId: 'usr_other', rowId: 1, sourceRank: 60 };
+        const pending = { userId: 'usr_friend', rowId: 1, sourceRank: 59 };
+        const canonical = { ...pending, rowId: 2, sourceRank: 60 };
+        mocks.queryFeedLatest.mockResolvedValue({
+            managed: true,
+            rows: [base]
+        });
+        const { result } = renderFeedRows();
+        await flush();
+        const originalKey = result.current.normalQueryKey;
+        const deferred = createDeferred<unknown>();
+        mocks.queryFeedLatest.mockReturnValueOnce(deferred.promise);
+        act(() => useOfflineRecordStore.getState().markFeedChanged());
+        expect(result.current.rows).toEqual([base]);
+        expect(result.current.loadStatus).toBe('ready');
+        deferred.resolve({ managed: true, rows: [pending, base] });
+        await flush();
+        expect(result.current.rows).toEqual([pending, base]);
+        mocks.queryFeedLatest.mockResolvedValue({
+            managed: true,
+            rows: [canonical, base]
+        });
+        act(() => useOfflineRecordStore.getState().markBackfilled());
+        await flush();
+        expect(result.current.rows).toEqual([canonical, base]);
+        expect(result.current.normalQueryKey).toBe(originalKey);
+    });
+
+    it('retains the search and scope while the active feed is refreshed', async () => {
+        const { result, rerender } = renderFeedRows();
+        await flush();
+        rerender({
+            ...BASE_PROPS,
+            deferredSearchQuery: 'House',
+            scopedUserIds: ['usr_a']
+        });
+        await flush();
+        mocks.queryFeed.mockResolvedValue([{ userId: 'usr_a' }]);
+        act(() => useOfflineRecordStore.getState().markFeedChanged());
+        await flush();
+        expect(mocks.queryFeed).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                search: 'House',
+                scopedUserIds: ['usr_a']
+            })
+        );
+        expect(result.current.rows).toEqual([{ userId: 'usr_a' }]);
+    });
+
     it('keeps NAS history pageable and does not merge duplicate live observations', async () => {
         mocks.preferences.feedPersistenceDisabled = true;
         const cursor = {

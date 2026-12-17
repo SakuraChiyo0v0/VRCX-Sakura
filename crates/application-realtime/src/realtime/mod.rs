@@ -29,8 +29,8 @@ pub use output::{
 pub use payloads::RealtimeEconomyBalancePayload;
 pub use print_content_refresh::is_print_created_content_refresh;
 pub use projection::{
-    FriendProjectionObserver, FriendProjectionSink, RealtimeFeedPatch, RealtimeFeedProjection,
-    RealtimeFeedUpsert,
+    FriendProjectionObserver, FriendProjectionSink, ManagedFeedChanged, RealtimeFeedPatch,
+    RealtimeFeedProjection, RealtimeFeedUpsert,
 };
 pub use projection_types::{
     FriendProjection, FriendProjectionPatch, RealtimeCurrentUserProjection,

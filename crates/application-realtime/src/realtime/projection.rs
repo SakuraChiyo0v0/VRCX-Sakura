@@ -38,6 +38,18 @@ impl RuntimeEventPayload for RealtimeFeedProjection {
     const EVENT_NAME: &'static str = "realtimeFeedProjection";
 }
 
+/// Invalidate only the owner's persisted feed. Never replay the observation
+/// through realtime projections or activity notifications.
+#[derive(Clone, Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedFeedChanged {
+    pub owner_user_id: OwnerId,
+}
+
+impl RuntimeEventPayload for ManagedFeedChanged {
+    const EVENT_NAME: &'static str = "managedFeedChanged";
+}
+
 pub trait FriendProjectionObserver: Send + Sync {
     fn on_friend_projection(&self, projection: &FriendProjection);
 }

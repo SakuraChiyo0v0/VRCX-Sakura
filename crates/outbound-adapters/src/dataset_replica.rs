@@ -69,6 +69,14 @@ impl LocalDatasetReplica {
         dataset::standby::batch(&self.0, scope)
     }
 
+    pub fn standby_batch_after(
+        &self,
+        scope: &StandbyScope,
+        after: Option<&str>,
+    ) -> DatasetReplicaResult<Vec<DatasetMutation>> {
+        dataset::standby::batch_after(&self.0, scope, after)
+    }
+
     pub fn acknowledge_standby(
         &self,
         scope: &StandbyScope,

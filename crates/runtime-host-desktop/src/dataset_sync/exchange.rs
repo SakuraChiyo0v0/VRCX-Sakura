@@ -78,7 +78,8 @@ impl DatasetSyncRuntime {
                 "远程数据库历史已回退，请检查备份及连接地址".into(),
             ));
         }
-        if self.recover_history(binding, &roles.remote, remote).await? {
+        let recoveries = self.recover_history(binding, &roles.remote, remote).await?;
+        if !recoveries.is_empty() {
             // Pull the canonical rows, including other clients' observations,
             // in this cycle. The normal merge is the sole local history writer.
             head = remote.head(&binding.workspace).await?;
@@ -128,6 +129,20 @@ impl DatasetSyncRuntime {
                     applied,
                 )
                 .await?;
+        }
+
+        // Until the canonical revision is on this desktop the queue is the
+        // user's only readable copy. A failed pull simply replays the same ids.
+        for recovery in recoveries {
+            if cursor < recovery.revision {
+                return Err(DatasetError::Context(
+                    "尚未拉取到本机暂存对应的历史版本".into(),
+                ));
+            }
+            self.db
+                .acknowledge_standby(&recovery.scope, &recovery.receipts)?;
+            self.collection_changed
+                .store(true, std::sync::atomic::Ordering::Release);
         }
 
         let (merged, adopted) = self

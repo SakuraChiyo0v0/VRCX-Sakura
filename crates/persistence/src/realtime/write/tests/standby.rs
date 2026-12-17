@@ -57,6 +57,16 @@ fn same_feed_payloads_as_normal_desktop_without_duplicate_history() -> crate::Re
         .collect::<Vec<_>>();
     assert_eq!(expected.len(), 6);
     assert_eq!(standby::report(&desktop, &scope)?.buffered, 6);
+    let visible = |db| -> crate::Result<_> {
+        let input = serde_json::from_value(json!({"userId":"usr_self","maxRows":10}))?;
+        let mut rows = crate::feed::feed_latest_query(db, input, vec![], 0, true)?.rows;
+        for row in &mut rows {
+            row.row_id = None;
+            row.source_rank = None;
+        }
+        Ok(serde_json::to_value(rows)?)
+    };
+    assert_eq!(visible(&desktop)?, visible(&primary)?);
     standby::interrupt(&desktop, &scope.workspace, &scope.profile_id, None)?;
     assert!(!standby::checkpoint(&desktop, &scope, 1001, None, false)?);
     assert!(!standby::checkpoint(&desktop, &scope, 1001, None, false)?);

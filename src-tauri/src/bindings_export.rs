@@ -24,9 +24,10 @@ use vrcx_0_application_game::{
     RuntimeGameLogEventPayload, RuntimeWorkerErrorPayload,
 };
 use vrcx_0_application_realtime::{
-    FriendProjection, RealtimeCurrentUserProjection, RealtimeEconomyBalancePayload,
-    RealtimeEntryCorrection, RealtimeFeedProjection, RealtimeInstanceClosedProjection,
-    RealtimeInstanceQueueProjection, RealtimeNotificationProjection, RealtimeUserProjection,
+    FriendProjection, ManagedFeedChanged, RealtimeCurrentUserProjection,
+    RealtimeEconomyBalancePayload, RealtimeEntryCorrection, RealtimeFeedProjection,
+    RealtimeInstanceClosedProjection, RealtimeInstanceQueueProjection,
+    RealtimeNotificationProjection, RealtimeUserProjection,
 };
 use vrcx_0_assistant::{
     AssistantApprovalRequestEvent, AssistantChoiceRequestEvent, AssistantDeltaEvent,
@@ -82,6 +83,7 @@ struct BackendRuntimeEventPayloadMap {
     note_export_status: NoteExportStatus,
     friend_profile_load_status: FriendProfileLoadStatusPayload,
     realtime_friend_projection: FriendProjection,
+    managed_feed_changed: ManagedFeedChanged,
     realtime_feed_projection: RealtimeFeedProjection,
     realtime_user_projection: RealtimeUserProjection,
     realtime_entry_correction: RealtimeEntryCorrection,
@@ -131,6 +133,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .typ::<ProfileRestoreProgress>()
         .typ::<RealtimeCurrentUserProjection>()
         .typ::<RealtimeEntryCorrection>()
+        .typ::<ManagedFeedChanged>()
         .typ::<RealtimeFeedProjection>()
         .typ::<RealtimeInstanceClosedProjection>()
         .typ::<RealtimeInstanceQueueProjection>()

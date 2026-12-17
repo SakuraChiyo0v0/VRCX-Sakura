@@ -29,6 +29,12 @@ fn scope(binding: &Binding, owner: &str, device: &str, generation: i64) -> Stand
     }
 }
 
+pub(super) struct VerifiedRecovery {
+    pub scope: StandbyScope,
+    pub receipts: Vec<(String, bool)>,
+    pub revision: i64,
+}
+
 impl DatasetSyncRuntime {
     /// On upgrade the last assignment can predate the standby tables. Arm it
     /// before login even if the first attempted network connection will fail.
@@ -134,8 +140,8 @@ impl DatasetSyncRuntime {
         binding: &Binding,
         controls: &[Control],
         remote: &dyn DatasetBackend,
-    ) -> Result<bool> {
-        let mut pushed = false;
+    ) -> Result<Vec<VerifiedRecovery>> {
+        let mut verified = Vec::new();
         for c in controls {
             if c.generation < 1 || c.releasing || c.pending > 0 || (c.managed && !c.collecting()) {
                 continue;
@@ -157,41 +163,52 @@ impl DatasetSyncRuntime {
                 continue;
             }
             // Bound work so other datasets still get a turn after a long outage.
+            let mut recovery = VerifiedRecovery {
+                scope: target,
+                receipts: Vec::new(),
+                revision: 0,
+            };
             for _ in 0..8 {
-                let batch = self.db.standby_batch(&target)?;
+                let after = recovery.receipts.last().map(|(op, _)| op.as_str());
+                let batch = self.db.standby_batch_after(&recovery.scope, after)?;
                 if batch.is_empty() {
                     break;
                 }
-                let receipts = remote.recover_history(&target, &batch).await?;
+                let receipts = remote.recover_history(&recovery.scope, &batch).await?;
                 let invalid =
                     || DatasetError::Context("本机暂存回执不完整，已保留记录等待重试".into());
                 if receipts.len() != batch.len() {
                     return Err(invalid());
                 }
-                let mut verified = Vec::with_capacity(batch.len());
                 for (mutation, receipt) in batch.iter().zip(receipts) {
-                    let added = match receipt {
+                    let (revision, added) = match receipt {
                         DatasetPushResult::Applied(r)
                             if r.revision > 0 && r.row == mutation.row =>
                         {
-                            true
+                            (r.revision, true)
                         }
-                        DatasetPushResult::Coalesced(r) if valid_coalescence(mutation, &r) => false,
+                        DatasetPushResult::Coalesced(r) if valid_coalescence(mutation, &r) => {
+                            (r.revision, false)
+                        }
                         // The identity includes the event time and transition.
                         // Keep the NAS's metadata (or deletion) on an exact hit.
                         DatasetPushResult::Conflict(Some(r))
                             if r.revision > 0 && r.row.key == mutation.row.key =>
                         {
-                            false
+                            (r.revision, false)
                         }
                         _ => return Err(invalid()),
                     };
-                    verified.push((mutation.operation_id.clone(), added));
+                    recovery.revision = recovery.revision.max(revision);
+                    recovery
+                        .receipts
+                        .push((mutation.operation_id.clone(), added));
                 }
-                self.db.acknowledge_standby(&target, &verified)?;
-                pushed = true;
+            }
+            if !recovery.receipts.is_empty() {
+                verified.push(recovery);
             }
         }
-        Ok(pushed)
+        Ok(verified)
     }
 }

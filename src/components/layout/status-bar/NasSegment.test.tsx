@@ -7,6 +7,8 @@ import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { NasSegment } from './NasSegment';
 
+const blink = vi.hoisted(() => vi.fn(() => ({ cancel: vi.fn() })));
+vi.mock('@/lib/dimBlink', () => ({ dimBlink: blink }));
 const api = vi.hoisted(() => ({ status: vi.fn(), collectorStatus: vi.fn() }));
 vi.mock('@/services/datasetSyncService', () => ({ datasetSyncService: api }));
 
@@ -35,6 +37,7 @@ afterEach(() => {
     cleanup();
     useRuntimeStore.getState().resetRuntimeState();
     vi.resetAllMocks();
+    blink.mockImplementation(() => ({ cancel: vi.fn() }));
 });
 describe('NAS status bar', () => {
     it('reads local counts on a cold start while the database is unavailable', async () => {
@@ -52,8 +55,10 @@ describe('NAS status bar', () => {
             localPending: 17
         });
         const client = mount();
-        await screen.findByText(key + 'local');
-        expect(screen.getByText('17')).toBeTruthy();
+        await screen.findByText(key + 'managed');
+        expect(screen.queryByText(key + 'local')).toBeNull();
+        expect(blink).not.toHaveBeenCalled();
+        expect(screen.queryByText('17')).toBeNull();
         expect(screen.getByText(key + 'unavailable')).toBeTruthy();
         act(() =>
             useRuntimeStore
@@ -61,6 +66,7 @@ describe('NAS status bar', () => {
                 .setTransportState({ websocketConnected: false })
         );
         expect(screen.getByText(key + 'at_risk')).toBeTruthy();
+        expect(blink).toHaveBeenCalledTimes(1);
         expect(screen.queryByText('17')).toBeNull();
         api.collectorStatus.mockResolvedValue({
             ...normal,

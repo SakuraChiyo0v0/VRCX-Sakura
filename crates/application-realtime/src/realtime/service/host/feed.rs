@@ -271,12 +271,18 @@ impl RealtimeHostRuntime {
                 .is_history_managed(owner_user_id)
                 .unwrap_or(true)
         {
+            let before = entries.len();
             entries.retain(|entry| {
                 matches!(
                     entry,
                     FeedLiveEntry::OnPlayerJoining { .. } | FeedLiveEntry::InstanceClosed { .. }
                 )
             });
+            if entries.len() < before && !self.feed.persistence_disabled() {
+                self.deps.event_bus.emit(crate::ManagedFeedChanged {
+                    owner_user_id: owner_user_id.clone(),
+                });
+            }
         }
         self.feed.emit_entries(
             || self.active_feed_scope(),

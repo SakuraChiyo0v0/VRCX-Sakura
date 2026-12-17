@@ -12,7 +12,6 @@ import {
 } from '@/services/feedLiveMergeService';
 import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFeedLiveStore } from '@/state/feedLiveStore';
-import { useOfflineRecordStore } from '@/state/offlineRecordStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { useSessionStore } from '@/state/sessionStore';
@@ -28,6 +27,7 @@ import {
     FEED_PAGE_SIZE,
     resolveLastFeedCursor
 } from '../feedPaging';
+import { useFeedRevision } from '../useFeedRevision';
 
 export function resolveFeedColumnInitialLiveSequence(value: number) {
     return Number.isFinite(value) && value > 0 ? value : 0;
@@ -46,15 +46,14 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
     const feedPersistenceDisabled = usePreferencesStore(
         (state) => state.feedPersistenceDisabled
     );
-    const backfillRevision = useOfflineRecordStore(
-        (state) => state.backfillRevision
-    );
+    const loadedKeyRef = useRef<string | null>(null);
     const localFriendFavorites = useFavoriteStore(
         (state) => state.localFriendFavorites
     );
     const [rows, setRows] = useState<FeedRow[]>([]);
     const [loadStatus, setLoadStatus] = useState<FeedLoadStatus>('idle');
     const [loadingOlder, setLoadingOlder] = useState(false);
+    const feedRevision = useFeedRevision(loadingOlder);
     const [hasMore, setHasMore] = useState(true);
     const cursorRef = useRef<FeedCursor | null>(null);
     const requestIdRef = useRef(0);
@@ -153,11 +152,16 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
         const requestId = requestIdRef.current + 1;
         requestIdRef.current = requestId;
         liveMergeRequestIdRef.current += 1;
-        cursorRef.current = null;
+        const refresh =
+            loadedKeyRef.current === queryKey && favoritesReady && scopeHasRows;
+        if (!refresh) {
+            loadedKeyRef.current = null;
+            cursorRef.current = null;
+            setRows([]);
+            setHasMore(true);
+        }
         liveSequenceRef.current = 0;
         setLoadingOlder(false);
-        setRows([]);
-        setHasMore(true);
 
         if (!normalizeId(currentUserId) || !favoritesReady) {
             setLoadStatus('idle');
@@ -169,7 +173,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
             return;
         }
 
-        setLoadStatus('running');
+        if (!refresh) setLoadStatus('running');
         const liveFeedSequenceAtRequestStart =
             resolveFeedColumnInitialLiveSequence(
                 useFeedLiveStore.getState().version
@@ -185,7 +189,9 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
                 favoriteUserIds,
                 locationHiddenUserIds,
                 favoritesOnly: column.friendScope.kind === 'favorites',
-                maxRows: FEED_PAGE_SIZE
+                maxRows: refresh
+                    ? Math.max(FEED_PAGE_SIZE, rowsRef.current.length)
+                    : FEED_PAGE_SIZE
             })
             .then(async (readModel) => {
                 if (!requestIsCurrent()) {
@@ -199,6 +205,7 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
                         readModel.persistedHasMore === true
                 );
                 if (managedRef.current) {
+                    loadedKeyRef.current = queryKey;
                     rowsRef.current = pageRows;
                     setRows(pageRows);
                     setLoadStatus('ready');
@@ -233,13 +240,13 @@ export function useFeedColumnRows(column: FeedColumnConfig) {
                 setLoadStatus('ready');
             })
             .catch(() => {
-                if (requestIsCurrent()) {
+                if (requestIsCurrent() && !refresh) {
                     setLoadStatus('error');
                     setHasMore(false);
                 }
             });
     }, [
-        backfillRevision,
+        feedRevision,
         buildMergeOptions,
         column.feedTypes,
         column.friendScope.kind,

@@ -71,6 +71,8 @@ fn live(sequence: i64, entry: FeedLiveEntry) -> FeedLiveEntryInput {
     FeedLiveEntryInput { sequence, entry }
 }
 
+mod standby;
+
 #[test]
 fn managed_history_ignores_live_cache_but_reads_local_pages_and_searches() -> crate::Result<()> {
     let dir = TestDir::new("managed-history-query");

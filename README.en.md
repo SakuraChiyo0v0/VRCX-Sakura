@@ -8,7 +8,7 @@
 
 [简体中文](README.md) · **English** · [Download Sakura](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) · [Release notes](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases)
 
-**Shut down one PC at night and open Sakura on another in the morning.** Once it syncs, you can browse overnight friend activity. After handoff, the NAS collects friend history. Updated desktops automatically buffer the changes they receive and let you browse synced history offline.
+**Shut down one PC at night and open Sakura on another in the morning.** Once it syncs, you can browse overnight friend activity. After handoff, the NAS collects friend history. Updated desktops automatically buffer the changes they receive and show new local activity in the feed even when the NAS is offline.
 
 - **Record around the clock.** See [NAS recording and the status light](#nas-friend-history-collector) or follow the [NAS deployment guide](guides/nas-collector.md).
 - **Sync across PCs.** Set up [sync and backup](#postgresql-sync-and-backup) without a collector. Recording stops when all recording devices are off.
@@ -67,8 +67,9 @@ The NAS records friend presence, visible location, status, avatar and relationsh
 
 **Local buffering and recovery** are available from `2.37.0-sakura.18`. Managed desktops on `2.37.0-sakura.17` or earlier lack this protection. An upgraded desktop can reuse its confirmed assignment while the NAS is offline. Keep Sakura signed in, connected to VRChat and saving feed events. Leave NAS mode enabled.
 
-- A short rolling buffer covers the time before an outage is detected. Its count includes possible duplicates. Hover over the status bar or open Friend activity recording for pending, recovered and isolated counts.
-- When the collector is ready and has cleared its backlog, the desktop submits buffered observations to the original PostgreSQL workspace for matching against the NAS and other PCs. New history appears through normal sync without replaying alerts. Pending observations survive restarts and stay out of cloud backups.
+- From `2.37.0-sakura.19`, the feed table, columns and user profile feed show locally saved changes alongside synced history, including entries already waiting for recovery. Search, filters and paging work without switching modes or reading source labels. Other devices see local-only changes after sync resumes.
+- Hover over the NAS indicator or open Friend activity recording for buffered, pending, recovered and isolated counts. The buffer includes about two minutes of potential overlap. The status bar warns of missed activity when the NAS is unavailable and the desktop cannot record.
+- When the collector is ready and has cleared its backlog, the desktop submits buffered observations to the original PostgreSQL workspace for matching against the NAS and other PCs. Once the desktop pulls the confirmed history, matching entries merge automatically using the NAS timestamps and details, without replaying alerts. Pending observations survive restarts and stay out of cloud backups.
 
 **What happens during an outage?**
 

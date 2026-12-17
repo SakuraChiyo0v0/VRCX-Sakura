@@ -60,9 +60,9 @@ function AccountNasStatus({ owner }: { owner: string }) {
         info.managed && (unavailable || !info.online || !info.ready);
     const atRisk =
         needsBackup &&
-        (query.isError ||
-            info.localStandby === false ||
+        (info.localStandby === false ||
             (info.localStandby && (!connected || disabled)));
+    const protectedLocally = info.localStandby && connected && !disabled;
     const buffering =
         (info.localStandby && needsBackup) || (info.localPending ?? 0) > 0;
     const warn =
@@ -78,24 +78,18 @@ function AccountNasStatus({ owner }: { owner: string }) {
             active={info.managed || info.releasing || unavailable || buffering}
             dimWhenInactive
             dotClassName={
-                offline || atRisk
+                atRisk || (offline && !protectedLocally)
                     ? 'bg-[var(--status-busy)]'
                     : warn
                       ? 'bg-[var(--status-active)]'
                       : undefined
             }
+            alert={atRisk ? 'danger' : null}
             label={
                 <>
-                    {t(
-                        `${scope}.${atRisk ? 'at_risk' : buffering ? 'local' : 'managed'}`
-                    )}
+                    {t(scope + (atRisk ? '.at_risk' : '.managed'))}
                     <span className="sr-only">{description}</span>
                 </>
-            }
-            value={
-                buffering && !atRisk
-                    ? String(info.localBuffered ?? 0)
-                    : undefined
             }
             tooltip={
                 <div className="flex flex-col gap-1 leading-relaxed">
