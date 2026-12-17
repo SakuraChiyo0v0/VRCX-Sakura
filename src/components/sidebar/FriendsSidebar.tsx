@@ -613,11 +613,7 @@ export function FriendsSidebar({
                 if (rightIndex >= 0) {
                     return 1;
                 }
-                return String(
-                    left.displayName || left.name || left.key || ''
-                ).localeCompare(
-                    String(right.displayName || right.name || right.key || '')
-                );
+                return 0;
             });
         const orderedLocalGroups = [...(localFriendFavoriteGroups || [])].sort(
             (left, right) => {
