@@ -49,6 +49,7 @@ import {
     toolCatalogDropId,
     toolsPageCategories
 } from './toolsPageHelpers';
+import { useCommunicationToggles } from './useCommunicationToggles';
 import { useToolStatusSummaries } from './useToolStatusSummaries';
 
 function useToolsQuickAccessState() {
@@ -197,7 +198,11 @@ export function useToolsPageState() {
             ),
         [quickAccessKeySet, recentToolCandidates]
     );
-    const statusByToolKey = useToolStatusSummaries();
+    const summaries = useToolStatusSummaries();
+    const statusByToolKey = useCommunicationToggles(
+        summaries,
+        availableToolMap.has('chatbox')
+    );
 
     const translateWithFallback = useCallback(
         (key: string) => {

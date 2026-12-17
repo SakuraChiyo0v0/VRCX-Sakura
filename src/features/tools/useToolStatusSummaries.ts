@@ -52,7 +52,8 @@ export type ToolStatusSummary = {
     tone: 'active' | 'neutral' | 'warning';
     toggle?: {
         enabled: boolean;
-        setEnabled: (enabled: boolean) => Promise<void>;
+        pending?: boolean;
+        setEnabled: (enabled: boolean) => Promise<void> | void;
     };
     items?: ToolStatusItem[];
 };

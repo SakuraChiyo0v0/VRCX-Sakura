@@ -170,7 +170,7 @@ function ToolStatusToggle({
         <Switch
             size="sm"
             checked={status.toggle.enabled}
-            disabled={disabled}
+            disabled={disabled || status.toggle.pending}
             aria-label={title}
             onCheckedChange={(checked) => {
                 void status.toggle?.setEnabled(checked);
