@@ -6546,6 +6546,7 @@
         },
         "image_crop": {
             "crop_area": "Zuschneidebereich. An einer Kante oder Ecke ziehen, um die Größe zu ändern. Zum Drehen den Griff oberhalb des Rahmens ziehen.",
+            "profile_preview": "Profilvorschau",
             "toolbar_label": "Werkzeuge zum Zuschneiden",
             "rotate_left": "Nach links drehen",
             "rotate_right": "Nach rechts drehen",

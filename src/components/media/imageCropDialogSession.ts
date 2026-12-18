@@ -50,6 +50,10 @@ export function useImageCropDialogSession() {
     const rotationInputRef = useRef<HTMLInputElement | null>(null);
     const [previewSrc, setPreviewSrc] = useState('');
     const [previewPending, setPreviewPending] = useState(false);
+    const [preparedImage, setPreparedImage] = useState<{
+        img: HTMLImageElement;
+        scale: number;
+    } | null>(null);
     const [cropperReady, setCropperReady] = useState(false);
     const [crop, setCrop] = useState<Point>({ x: 0, y: 0 });
     const [zoom, setZoom] = useState(ZOOM_DEFAULT);
@@ -148,6 +152,8 @@ export function useImageCropDialogSession() {
         previewPending,
         previewScaleRef,
         previewSrc,
+        preparedImage,
+        setPreparedImage,
         resetTransforms,
         rotation,
         rotationDragRef,

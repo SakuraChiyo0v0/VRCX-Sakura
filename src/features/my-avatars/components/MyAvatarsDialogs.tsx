@@ -63,6 +63,7 @@ export function MyAvatarsDialogs({
                 file={imageCropRequest?.file || null}
                 aspectRatio={4 / 3}
                 title={t('view.my_avatars.action.change_avatar_image')}
+                profilePreviewAvatarId={imageCropRequest?.avatar.id || ''}
                 onOpenChange={onImageCropOpenChange}
                 onConfirm={onImageCropConfirm}
             />

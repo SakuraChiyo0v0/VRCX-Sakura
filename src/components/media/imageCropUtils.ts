@@ -219,7 +219,7 @@ export function buildMediaTransform(
     ].join(' ');
 }
 
-function applyTransforms(
+export function applyTransforms(
     img: HTMLImageElement | HTMLCanvasElement,
     angleDeg: number,
     flipH: boolean,
@@ -278,6 +278,34 @@ export async function cropImage(
             'image/png'
         );
     });
+}
+
+export function renderCropPreview(
+    canvas: HTMLCanvasElement,
+    source: HTMLImageElement | HTMLCanvasElement,
+    rect: CropRect,
+    maxSize: number
+): void {
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const scale = Math.min(1, maxSize / Math.max(rect.width, rect.height));
+    const width = Math.max(1, Math.round(rect.width * scale));
+    const height = Math.max(1, Math.round(rect.height * scale));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(
+        source,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        0,
+        0,
+        width,
+        height
+    );
 }
 
 export async function prepareImage(file: File): Promise<{

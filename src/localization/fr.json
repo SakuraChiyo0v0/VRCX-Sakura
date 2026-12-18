@@ -5882,6 +5882,7 @@
         },
         "image_crop": {
             "crop_area": "Zone de recadrage. Faites glisser un bord ou un coin pour la redimensionner. Faites glisser la poignée au-dessus du cadre pour faire pivoter l’image.",
+            "profile_preview": "Aperçu du profil",
             "rotate_left": "Pivoter à gauche",
             "rotate_right": "Pivoter à droite",
             "rotation_angle": "Angle de rotation",

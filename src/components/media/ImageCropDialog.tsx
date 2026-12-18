@@ -22,6 +22,7 @@ import { Spinner } from '@/ui/shadcn/spinner';
 import { TooltipProvider } from '@/ui/shadcn/tooltip';
 
 import { useImageCropDialogSession } from './imageCropDialogSession';
+import { ImageCropProfilePreview } from './ImageCropProfilePreview';
 import { ImageCropToolbar } from './ImageCropToolbar';
 import {
     buildMediaTransform,
@@ -150,6 +151,7 @@ export interface ImageCropDialogProps {
     aspectRatio?: number;
     noteField?: ImageCropDialogNoteField;
     cropWhiteBorderField?: ImageCropDialogCropWhiteBorderField;
+    profilePreviewAvatarId?: string;
     onOpenChange?: (open: boolean) => void;
     onConfirm?: (
         blob: Blob,
@@ -165,6 +167,7 @@ export function ImageCropDialog({
     aspectRatio = 1,
     noteField,
     cropWhiteBorderField,
+    profilePreviewAvatarId,
     onOpenChange,
     onConfirm
 }: ImageCropDialogProps) {
@@ -189,6 +192,8 @@ export function ImageCropDialog({
         previewPending,
         previewScaleRef,
         previewSrc,
+        preparedImage,
+        setPreparedImage,
         resetTransforms,
         rotation,
         rotationEditing,
@@ -282,6 +287,7 @@ export function ImageCropDialog({
         if (!open || !file || !validateImageUploadFile(file).ok) {
             setPreviewSrc('');
             setPreviewPending(false);
+            setPreparedImage(null);
             originalImgRef.current = null;
             previewScaleRef.current = 1;
             return;
@@ -294,6 +300,7 @@ export function ImageCropDialog({
                 if (cancelled) return;
                 originalImgRef.current = img;
                 previewScaleRef.current = previewScale;
+                setPreparedImage({ img, scale: previewScale });
                 setPreviewSrc(src);
                 setPreviewPending(false);
             })
@@ -301,6 +308,7 @@ export function ImageCropDialog({
                 if (cancelled) return;
                 setPreviewSrc('');
                 setPreviewPending(false);
+                setPreparedImage(null);
             });
 
         return () => {
@@ -314,6 +322,7 @@ export function ImageCropDialog({
         resetTransforms,
         setCroppedAreaPixels,
         setMediaSize,
+        setPreparedImage,
         setPreviewPending,
         setPreviewSrc
     ]);
@@ -467,7 +476,10 @@ export function ImageCropDialog({
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
-                className="sm:max-w-3xl"
+                className={cn(
+                    'sm:max-w-3xl',
+                    profilePreviewAvatarId && 'sm:max-w-5xl'
+                )}
                 onPointerDownCapture={(event) => {
                     if (
                         rotationEditing &&
@@ -483,313 +495,333 @@ export function ImageCropDialog({
                 </DialogHeader>
 
                 <TooltipProvider delay={400}>
-                    <div className="flex flex-col gap-4">
-                        <div
-                            ref={cropWrapperRef}
-                            inert={isConfirming}
-                            className="bg-muted/60 ring-border/60 relative flex items-center justify-center overflow-hidden rounded-xl border p-2 shadow-inner ring-1 ring-inset"
-                        >
-                            {previewSrc && cropperReady ? (
-                                <div
-                                    ref={cropStageRef}
-                                    className="animate-in fade-in-0 zoom-in-[0.98] relative w-full overflow-hidden rounded-lg bg-neutral-950 duration-200 ease-out motion-reduce:animate-none"
-                                    style={{
-                                        height: 'clamp(18rem, 50vh, 34rem)'
-                                    }}
-                                >
-                                    <Cropper
-                                        image={previewSrc}
-                                        crop={crop}
-                                        zoom={effectiveZoom}
-                                        rotation={rotation}
-                                        aspect={aspect}
-                                        cropSize={cropSize ?? undefined}
-                                        minZoom={minZoom}
-                                        maxZoom={maxZoom}
-                                        objectFit="contain"
-                                        restrictPosition={constrainToImage}
-                                        showGrid
-                                        zoomWithScroll
-                                        onWheelRequest={onWheelRequest}
-                                        onCropChange={onCropChange}
-                                        onZoomChange={setZoom}
-                                        onRotationChange={setRotation}
-                                        setMediaSize={setMediaSize}
-                                        setCropSize={setCropSize}
-                                        onCropComplete={onCropComplete}
-                                        onCropAreaChange={onCropComplete}
-                                        transform={mediaTransform}
-                                        style={cropperStyle}
-                                        cropperProps={{
-                                            'aria-label': t(
-                                                'dialog.image_crop.crop_area'
-                                            ),
-                                            children: (
-                                                <>
-                                                    <span
-                                                        data-crop-rotation-handle
-                                                        role="slider"
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+                        <div className="flex min-w-0 flex-1 flex-col gap-4">
+                            <div
+                                ref={cropWrapperRef}
+                                inert={isConfirming}
+                                className="bg-muted/60 ring-border/60 relative flex items-center justify-center overflow-hidden rounded-xl border p-2 shadow-inner ring-1 ring-inset"
+                            >
+                                {previewSrc && cropperReady ? (
+                                    <div
+                                        ref={cropStageRef}
+                                        className="animate-in fade-in-0 zoom-in-[0.98] relative w-full overflow-hidden rounded-lg bg-neutral-950 duration-200 ease-out motion-reduce:animate-none"
+                                        style={{
+                                            height: 'clamp(18rem, 50vh, 34rem)'
+                                        }}
+                                    >
+                                        <Cropper
+                                            image={previewSrc}
+                                            crop={crop}
+                                            zoom={effectiveZoom}
+                                            rotation={rotation}
+                                            aspect={aspect}
+                                            cropSize={cropSize ?? undefined}
+                                            minZoom={minZoom}
+                                            maxZoom={maxZoom}
+                                            objectFit="contain"
+                                            restrictPosition={constrainToImage}
+                                            showGrid
+                                            zoomWithScroll
+                                            onWheelRequest={onWheelRequest}
+                                            onCropChange={onCropChange}
+                                            onZoomChange={setZoom}
+                                            onRotationChange={setRotation}
+                                            setMediaSize={setMediaSize}
+                                            setCropSize={setCropSize}
+                                            onCropComplete={onCropComplete}
+                                            onCropAreaChange={onCropComplete}
+                                            transform={mediaTransform}
+                                            style={cropperStyle}
+                                            cropperProps={{
+                                                'aria-label': t(
+                                                    'dialog.image_crop.crop_area'
+                                                ),
+                                                children: (
+                                                    <>
+                                                        <span
+                                                            data-crop-rotation-handle
+                                                            role="slider"
+                                                            aria-label={
+                                                                rotationLabel
+                                                            }
+                                                            aria-valuemin={-180}
+                                                            aria-valuemax={180}
+                                                            aria-valuenow={
+                                                                rotationDisplay
+                                                            }
+                                                            aria-valuetext={`${rotationDisplay}°`}
+                                                            title={
+                                                                rotationLabel
+                                                            }
+                                                            tabIndex={0}
+                                                            className="group absolute top-0 left-1/2 z-40 flex size-11 -translate-x-1/2 -translate-y-full cursor-grab touch-none items-center justify-center focus-visible:outline-none active:cursor-grabbing"
+                                                            onKeyDown={
+                                                                adjustRotationFromKeyboard
+                                                            }
+                                                            onPointerDown={
+                                                                startCropRotation
+                                                            }
+                                                            onPointerMove={
+                                                                moveCropRotation
+                                                            }
+                                                            onPointerUp={
+                                                                stopCropRotation
+                                                            }
+                                                            onPointerCancel={
+                                                                stopCropRotation
+                                                            }
+                                                        >
+                                                            <span className="flex size-7 items-center justify-center rounded-full bg-black/55 text-white/80 shadow-[0_1px_3px_rgb(0_0_0/0.35)] ring-1 ring-white/15 backdrop-blur-sm transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-focus-visible:ring-2 group-focus-visible:ring-white/70 group-active:scale-[0.96] pointer-fine:group-hover:bg-white/15 pointer-fine:group-hover:text-white">
+                                                                <RotateCw className="size-4 text-white opacity-80 group-focus-visible:opacity-100 pointer-fine:group-hover:opacity-100" />
+                                                            </span>
+                                                        </span>
+                                                        {CROP_CORNER_HANDLES.map(
+                                                            ({
+                                                                corner,
+                                                                direction,
+                                                                resizeClassName
+                                                            }) => (
+                                                                <span
+                                                                    key={corner}
+                                                                    data-crop-resize-handle={
+                                                                        corner
+                                                                    }
+                                                                    className={cn(
+                                                                        'group absolute z-30 flex size-7 touch-none items-center justify-center',
+                                                                        resizeClassName
+                                                                    )}
+                                                                    onPointerDown={(
+                                                                        event
+                                                                    ) =>
+                                                                        startCropResize(
+                                                                            {
+                                                                                kind: 'corner',
+                                                                                direction
+                                                                            },
+                                                                            event
+                                                                        )
+                                                                    }
+                                                                    onPointerMove={
+                                                                        moveCropResize
+                                                                    }
+                                                                    onPointerUp={
+                                                                        stopCropResize
+                                                                    }
+                                                                    onPointerCancel={
+                                                                        stopCropResize
+                                                                    }
+                                                                >
+                                                                    <span className="pointer-fine:group-hover:bg-primary size-3 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.65)] transition-colors" />
+                                                                </span>
+                                                            )
+                                                        )}
+                                                        {CROP_EDGE_HANDLES.map(
+                                                            ({
+                                                                side,
+                                                                axis,
+                                                                direction,
+                                                                className,
+                                                                gripClassName
+                                                            }) => (
+                                                                <span
+                                                                    key={side}
+                                                                    data-crop-resize-handle={
+                                                                        side
+                                                                    }
+                                                                    className={cn(
+                                                                        'group absolute z-20 flex touch-none items-center justify-center',
+                                                                        className
+                                                                    )}
+                                                                    onPointerDown={(
+                                                                        event
+                                                                    ) =>
+                                                                        startCropResize(
+                                                                            {
+                                                                                kind: 'edge',
+                                                                                axis,
+                                                                                direction
+                                                                            },
+                                                                            event
+                                                                        )
+                                                                    }
+                                                                    onPointerMove={
+                                                                        moveCropResize
+                                                                    }
+                                                                    onPointerUp={
+                                                                        stopCropResize
+                                                                    }
+                                                                    onPointerCancel={
+                                                                        stopCropResize
+                                                                    }
+                                                                >
+                                                                    <span
+                                                                        className={cn(
+                                                                            'pointer-fine:group-hover:bg-primary rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.65)] transition-colors',
+                                                                            gripClassName
+                                                                        )}
+                                                                    />
+                                                                </span>
+                                                            )
+                                                        )}
+                                                    </>
+                                                )
+                                            }}
+                                        />
+
+                                        <span className="bg-background/70 text-muted-foreground ring-border pointer-events-none absolute top-2 left-2 z-10 rounded-md px-2 py-0.5 font-mono text-[11px] leading-none ring-1 backdrop-blur-sm">
+                                            {aspectLabel}
+                                        </span>
+                                        <div className="bg-background/70 text-muted-foreground ring-border absolute top-2 right-2 z-10 flex items-center gap-1.5 rounded-md px-2 py-0.5 font-mono text-[11px] leading-none tabular-nums ring-1 backdrop-blur-sm">
+                                            {rotationEditing ? (
+                                                <span className="flex items-center">
+                                                    <Input
+                                                        ref={rotationInputRef}
+                                                        autoFocus
+                                                        inputMode="decimal"
+                                                        value={rotationInput}
+                                                        onChange={(event) =>
+                                                            setRotationInput(
+                                                                event.target
+                                                                    .value
+                                                            )
+                                                        }
+                                                        onFocus={(event) =>
+                                                            event.currentTarget.select()
+                                                        }
+                                                        onBlur={
+                                                            commitRotationInput
+                                                        }
+                                                        onKeyDown={(event) => {
+                                                            if (
+                                                                event.key ===
+                                                                'Enter'
+                                                            ) {
+                                                                event.preventDefault();
+                                                                event.stopPropagation();
+                                                                event.currentTarget.blur();
+                                                            } else if (
+                                                                event.key ===
+                                                                'Escape'
+                                                            ) {
+                                                                event.preventDefault();
+                                                                event.stopPropagation();
+                                                                setRotationEditing(
+                                                                    false
+                                                                );
+                                                            }
+                                                        }}
                                                         aria-label={
                                                             rotationLabel
                                                         }
-                                                        aria-valuemin={-180}
-                                                        aria-valuemax={180}
-                                                        aria-valuenow={
-                                                            rotationDisplay
-                                                        }
-                                                        aria-valuetext={`${rotationDisplay}°`}
-                                                        title={rotationLabel}
-                                                        tabIndex={0}
-                                                        className="group absolute top-0 left-1/2 z-40 flex size-11 -translate-x-1/2 -translate-y-full cursor-grab touch-none items-center justify-center focus-visible:outline-none active:cursor-grabbing"
-                                                        onKeyDown={
-                                                            adjustRotationFromKeyboard
-                                                        }
-                                                        onPointerDown={
-                                                            startCropRotation
-                                                        }
-                                                        onPointerMove={
-                                                            moveCropRotation
-                                                        }
-                                                        onPointerUp={
-                                                            stopCropRotation
-                                                        }
-                                                        onPointerCancel={
-                                                            stopCropRotation
-                                                        }
-                                                    >
-                                                        <span className="flex size-7 items-center justify-center rounded-full bg-black/55 text-white/80 shadow-[0_1px_3px_rgb(0_0_0/0.35)] ring-1 ring-white/15 backdrop-blur-sm transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-focus-visible:ring-2 group-focus-visible:ring-white/70 group-active:scale-[0.96] pointer-fine:group-hover:bg-white/15 pointer-fine:group-hover:text-white">
-                                                            <RotateCw className="size-4 text-white opacity-80 group-focus-visible:opacity-100 pointer-fine:group-hover:opacity-100" />
-                                                        </span>
+                                                        className="h-4 w-12 rounded-sm border-0 px-0.5 py-0 text-right font-mono text-[11px] shadow-none focus-visible:ring-1"
+                                                    />
+                                                    <span aria-hidden="true">
+                                                        °
                                                     </span>
-                                                    {CROP_CORNER_HANDLES.map(
-                                                        ({
-                                                            corner,
-                                                            direction,
-                                                            resizeClassName
-                                                        }) => (
-                                                            <span
-                                                                key={corner}
-                                                                data-crop-resize-handle={
-                                                                    corner
-                                                                }
-                                                                className={cn(
-                                                                    'group absolute z-30 flex size-7 touch-none items-center justify-center',
-                                                                    resizeClassName
-                                                                )}
-                                                                onPointerDown={(
-                                                                    event
-                                                                ) =>
-                                                                    startCropResize(
-                                                                        {
-                                                                            kind: 'corner',
-                                                                            direction
-                                                                        },
-                                                                        event
-                                                                    )
-                                                                }
-                                                                onPointerMove={
-                                                                    moveCropResize
-                                                                }
-                                                                onPointerUp={
-                                                                    stopCropResize
-                                                                }
-                                                                onPointerCancel={
-                                                                    stopCropResize
-                                                                }
-                                                            >
-                                                                <span className="pointer-fine:group-hover:bg-primary size-3 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.65)] transition-colors" />
-                                                            </span>
-                                                        )
-                                                    )}
-                                                    {CROP_EDGE_HANDLES.map(
-                                                        ({
-                                                            side,
-                                                            axis,
-                                                            direction,
-                                                            className,
-                                                            gripClassName
-                                                        }) => (
-                                                            <span
-                                                                key={side}
-                                                                data-crop-resize-handle={
-                                                                    side
-                                                                }
-                                                                className={cn(
-                                                                    'group absolute z-20 flex touch-none items-center justify-center',
-                                                                    className
-                                                                )}
-                                                                onPointerDown={(
-                                                                    event
-                                                                ) =>
-                                                                    startCropResize(
-                                                                        {
-                                                                            kind: 'edge',
-                                                                            axis,
-                                                                            direction
-                                                                        },
-                                                                        event
-                                                                    )
-                                                                }
-                                                                onPointerMove={
-                                                                    moveCropResize
-                                                                }
-                                                                onPointerUp={
-                                                                    stopCropResize
-                                                                }
-                                                                onPointerCancel={
-                                                                    stopCropResize
-                                                                }
-                                                            >
-                                                                <span
-                                                                    className={cn(
-                                                                        'pointer-fine:group-hover:bg-primary rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.65)] transition-colors',
-                                                                        gripClassName
-                                                                    )}
-                                                                />
-                                                            </span>
-                                                        )
-                                                    )}
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={startRotationInput}
+                                                    aria-label={`${rotationLabel}: ${rotationDisplay}°`}
+                                                    title={rotationLabel}
+                                                    className="hover:text-foreground cursor-text rounded-sm outline-none focus-visible:ring-1"
+                                                >
+                                                    {rotationDisplay}°
+                                                </button>
+                                            )}
+                                            {flipDisplay ? (
+                                                <>
+                                                    <span className="pointer-events-none opacity-30">
+                                                        ·
+                                                    </span>
+                                                    <span className="pointer-events-none">
+                                                        {flipDisplay}
+                                                    </span>
                                                 </>
-                                            )
-                                        }}
-                                    />
-
-                                    <span className="bg-background/70 text-muted-foreground ring-border pointer-events-none absolute top-2 left-2 z-10 rounded-md px-2 py-0.5 font-mono text-[11px] leading-none ring-1 backdrop-blur-sm">
-                                        {aspectLabel}
-                                    </span>
-                                    <div className="bg-background/70 text-muted-foreground ring-border absolute top-2 right-2 z-10 flex items-center gap-1.5 rounded-md px-2 py-0.5 font-mono text-[11px] leading-none tabular-nums ring-1 backdrop-blur-sm">
-                                        {rotationEditing ? (
-                                            <span className="flex items-center">
-                                                <Input
-                                                    ref={rotationInputRef}
-                                                    autoFocus
-                                                    inputMode="decimal"
-                                                    value={rotationInput}
-                                                    onChange={(event) =>
-                                                        setRotationInput(
-                                                            event.target.value
-                                                        )
-                                                    }
-                                                    onFocus={(event) =>
-                                                        event.currentTarget.select()
-                                                    }
-                                                    onBlur={commitRotationInput}
-                                                    onKeyDown={(event) => {
-                                                        if (
-                                                            event.key ===
-                                                            'Enter'
-                                                        ) {
-                                                            event.preventDefault();
-                                                            event.stopPropagation();
-                                                            event.currentTarget.blur();
-                                                        } else if (
-                                                            event.key ===
-                                                            'Escape'
-                                                        ) {
-                                                            event.preventDefault();
-                                                            event.stopPropagation();
-                                                            setRotationEditing(
-                                                                false
-                                                            );
-                                                        }
-                                                    }}
-                                                    aria-label={rotationLabel}
-                                                    className="h-4 w-12 rounded-sm border-0 px-0.5 py-0 text-right font-mono text-[11px] shadow-none focus-visible:ring-1"
-                                                />
-                                                <span aria-hidden="true">
-                                                    °
-                                                </span>
-                                            </span>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={startRotationInput}
-                                                aria-label={`${rotationLabel}: ${rotationDisplay}°`}
-                                                title={rotationLabel}
-                                                className="hover:text-foreground cursor-text rounded-sm outline-none focus-visible:ring-1"
-                                            >
-                                                {rotationDisplay}°
-                                            </button>
-                                        )}
-                                        {flipDisplay ? (
-                                            <>
-                                                <span className="pointer-events-none opacity-30">
-                                                    ·
-                                                </span>
-                                                <span className="pointer-events-none">
-                                                    {flipDisplay}
-                                                </span>
-                                            </>
-                                        ) : null}
+                                            ) : null}
+                                        </div>
                                     </div>
-                                </div>
-                            ) : previewPending || previewSrc ? (
-                                <div className="flex items-center justify-center">
-                                    <Spinner />
-                                </div>
+                                ) : previewPending || previewSrc ? (
+                                    <div className="flex items-center justify-center">
+                                        <Spinner />
+                                    </div>
+                                ) : null}
+                            </div>
+
+                            <ImageCropToolbar
+                                model={{
+                                    disabled: toolsDisabled,
+                                    fitLabel,
+                                    fitWhole,
+                                    flipH,
+                                    flipV,
+                                    zoomPercent,
+                                    zoomSliderValue
+                                }}
+                                actions={{
+                                    flipHorizontal: doFlipH,
+                                    flipVertical: doFlipV,
+                                    reset,
+                                    rotateLeft,
+                                    rotateRight,
+                                    toggleFit,
+                                    zoomIn,
+                                    zoomOut,
+                                    setZoom: onZoomSlider
+                                }}
+                            />
+
+                            {noteEnabled ? (
+                                <Field>
+                                    <FieldLabel htmlFor="image-crop-upload-note">
+                                        {noteField?.label}
+                                    </FieldLabel>
+                                    <Input
+                                        id="image-crop-upload-note"
+                                        maxLength={noteMaxLength}
+                                        value={note}
+                                        onChange={(e) =>
+                                            setNote(
+                                                String(
+                                                    e.target.value || ''
+                                                ).slice(0, noteMaxLength)
+                                            )
+                                        }
+                                        placeholder={noteField?.placeholder}
+                                    />
+                                </Field>
+                            ) : null}
+                            {cropWhiteBorderEnabled ? (
+                                <Field
+                                    orientation="horizontal"
+                                    className="h-9 w-auto"
+                                >
+                                    <Checkbox
+                                        id="image-crop-white-border"
+                                        checked={cropWhiteBorder}
+                                        onCheckedChange={(v) =>
+                                            setCropWhiteBorder(Boolean(v))
+                                        }
+                                    />
+                                    <FieldLabel htmlFor="image-crop-white-border">
+                                        {cropWhiteBorderField?.label}
+                                    </FieldLabel>
+                                </Field>
                             ) : null}
                         </div>
 
-                        <ImageCropToolbar
-                            model={{
-                                disabled: toolsDisabled,
-                                fitLabel,
-                                fitWhole,
-                                flipH,
-                                flipV,
-                                zoomPercent,
-                                zoomSliderValue
-                            }}
-                            actions={{
-                                flipHorizontal: doFlipH,
-                                flipVertical: doFlipV,
-                                reset,
-                                rotateLeft,
-                                rotateRight,
-                                toggleFit,
-                                zoomIn,
-                                zoomOut,
-                                setZoom: onZoomSlider
-                            }}
-                        />
-
-                        {noteEnabled ? (
-                            <Field>
-                                <FieldLabel htmlFor="image-crop-upload-note">
-                                    {noteField?.label}
-                                </FieldLabel>
-                                <Input
-                                    id="image-crop-upload-note"
-                                    maxLength={noteMaxLength}
-                                    value={note}
-                                    onChange={(e) =>
-                                        setNote(
-                                            String(e.target.value || '').slice(
-                                                0,
-                                                noteMaxLength
-                                            )
-                                        )
-                                    }
-                                    placeholder={noteField?.placeholder}
-                                />
-                            </Field>
-                        ) : null}
-                        {cropWhiteBorderEnabled ? (
-                            <Field
-                                orientation="horizontal"
-                                className="h-9 w-auto"
-                            >
-                                <Checkbox
-                                    id="image-crop-white-border"
-                                    checked={cropWhiteBorder}
-                                    onCheckedChange={(v) =>
-                                        setCropWhiteBorder(Boolean(v))
-                                    }
-                                />
-                                <FieldLabel htmlFor="image-crop-white-border">
-                                    {cropWhiteBorderField?.label}
-                                </FieldLabel>
-                            </Field>
+                        {profilePreviewAvatarId ? (
+                            <ImageCropProfilePreview
+                                avatarId={profilePreviewAvatarId}
+                                croppedAreaPixels={croppedAreaPixels}
+                                flipH={flipH}
+                                flipV={flipV}
+                                originalImg={preparedImage?.img ?? null}
+                                previewScale={preparedImage?.scale ?? 1}
+                                rotation={rotation}
+                            />
                         ) : null}
                     </div>
                 </TooltipProvider>
