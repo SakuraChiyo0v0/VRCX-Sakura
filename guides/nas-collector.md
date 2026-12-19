@@ -31,6 +31,7 @@ Grant the role access to the database, usage on `vrcx_sakura_dataset` and read a
 - Update only `current_revision` on `workspace`. Allow inserts on `changes` and `receipts`.
 - Allow inserts on `records` and `event_observations`. Limit updates to `revision` and `source_row`, respectively.
 - Allow heartbeat inserts and heartbeat and handoff updates on `collection_control`. See `heartbeat` and `finish_release` for the columns. These permissions cover the workspace. The application enforces account isolation.
+- Update both the desktop and the collector to distinguish desktop sleep from a collection outage. The collector adds nullable `coverage_start bigint` and `coverage_at timestamptz` columns when it owns the table. For a restricted role, have the table owner add these columns and grant the collector read and write access. Missing columns or write permissions retain the previous recovery behavior.
 
 Back up the key separately. Losing it prevents access to the encrypted session. Protect history with filesystem permissions and backups. The [Compose service](../crates/headless/compose.yaml) mounts only the data directory and the two secret files, with no published ports. The container user must be able to read both secrets and write to the data directory. Keep passwords, keys and session data out of shell arguments and build contexts.
 
@@ -81,3 +82,9 @@ Each PC keeps its own queue. Matching considers account, subject, transition and
 - **Identity or assignment conflict.** If `syncError` is `identity_mismatch` or `assignment_conflict`, check the original account, workspace, database revision and device. Recording pauses and the queue is preserved. Restore the original assignment and investigate before changing any files.
 - **Collector interrupted.** Check the last health update, `realtimeConnected`, `localWritable`, `gapStart` and `gapEnd`. Downtime, a lost VRChat connection or a full disk may leave permanent gaps. A quiet session can have a recent `lastSyncAt` and an older `lastUploadAt`.
 - **Return to standalone.** Restore connectivity first. Request the change from the desktop and leave the service running until queued uploads finish and the desktop syncs through the last NAS revision. Then stop the service. Buffering keeps the NAS assignment in place. Forced takeover is unavailable.
+
+## Friend numbers
+
+On the desktop, select **Friend List → More → Restore friend numbers → Local snapshot**. Check the roster before saving. Each account can save one reference in `friend-numbers-*.json` in the local data directory. Keep the file private. It contains friend IDs, numbers and timestamps for identifying re-additions. Sync and restore leave it intact.
+
+Search the preview by name or number. Confirmation applies the full preview, preserving gaps and placing new and re-added friends at the end. The NAS adopts synced desktop numbers only when both rosters have exactly the same IDs and all numbers are positive and unique. Historical events retain their original numbers.

@@ -58,8 +58,9 @@ impl LocalDatasetReplica {
         heartbeat: i64,
         gap: Option<&str>,
         released: bool,
+        continuous_since: Option<i64>,
     ) -> DatasetReplicaResult<bool> {
-        dataset::standby::checkpoint(&self.0, scope, heartbeat, gap, released)
+        dataset::standby::checkpoint(&self.0, scope, heartbeat, gap, released, continuous_since)
     }
 
     pub fn standby_batch(

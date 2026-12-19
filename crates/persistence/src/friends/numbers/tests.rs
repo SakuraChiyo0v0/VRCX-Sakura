@@ -281,3 +281,28 @@ fn changed_membership_blocks_undo_and_concurrent_initialization_is_safe() -> Res
     assert!(f.plan(&db, FriendNumberSource::Backup, None)?.is_none());
     Ok(())
 }
+
+#[test]
+fn snapshot_survives_renumbering_and_undo_and_cannot_be_overwritten() -> Result<()> {
+    let (f, db) = Fixture::create()?;
+    let source = FriendNumberSource::Snapshot;
+    let expected = numbers(&db)?;
+    assert!(f.plan(&db, source, None)?.is_none());
+    assert!(save_friend_numbers(&db, "usr_self")?);
+    db.execute_non_query(
+        "UPDATE usrself_friend_log_current SET friend_number=6-friend_number",
+        &Default::default(),
+    )?;
+    let shuffled = numbers(&db)?;
+    assert!(save_friend_numbers(&db, "usr_self").is_err());
+    assert!(f.plan(&db, FriendNumberSource::Backup, None)?.is_none());
+    let plan = f.plan(&db, source, None)?.unwrap();
+    assert_eq!(plan.rows[0].user_id, "later");
+    f.plan(&db, source, Some(&plan.token))?;
+    assert_eq!(numbers(&db)?, expected);
+    let undo = f.plan(&db, FriendNumberSource::Backup, None)?.unwrap();
+    f.plan(&db, FriendNumberSource::Backup, Some(&undo.token))?;
+    assert_eq!(numbers(&db)?, shuffled);
+    assert_eq!(f.plan(&db, source, None)?.unwrap().token, plan.token);
+    Ok(())
+}

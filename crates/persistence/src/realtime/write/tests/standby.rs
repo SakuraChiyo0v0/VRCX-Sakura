@@ -15,6 +15,75 @@ fn bind(db: &DatabaseService) -> crate::Result<StandbyScope> {
 }
 
 #[test]
+fn desktop_sleep_and_failed_polls_do_not_publish_roster_replays() -> crate::Result<()> {
+    let dir = TestDir::new("standby-continuity");
+    let db = DatabaseService::new(&dir.path.join("data.sqlite3"))?;
+    let scope = bind(&db)?;
+    let observe = |name: &str| {
+        write_realtime_batch(
+            &db,
+            &OwnerId::new(&scope.owner),
+            &RealtimePersistenceBatch {
+                friend_log_upserts: vec![FriendLogUpsert {
+                    target_user_id: "usr_friend".into(),
+                    display_name: name.into(),
+                    trust_level: "Known".into(),
+                    friend_number: 1,
+                    created_at: "2026-12-18T11:59:42Z".into(),
+                    force_history: false,
+                }],
+                ..Default::default()
+            },
+        )
+    };
+    observe("Old")?;
+    assert!(standby::checkpoint(
+        &db,
+        &scope,
+        42000,
+        None,
+        false,
+        Some(900)
+    )?);
+    assert!(standby::batch(&db, &scope)?.is_empty());
+    standby::interrupt(&db, &scope.workspace, &scope.profile_id, None)?;
+    observe("New")?;
+    assert_eq!(standby::report(&db, &scope)?.pending, 2);
+    assert!(!standby::checkpoint(
+        &db,
+        &scope,
+        43000,
+        None,
+        false,
+        Some(900)
+    )?);
+    assert!(standby::checkpoint(
+        &db,
+        &scope,
+        43001,
+        None,
+        false,
+        Some(900)
+    )?);
+    assert!(standby::batch(&db, &scope)?.is_empty());
+    // An actual restart breaks continuity. A lost acknowledgement survives
+    // subsequent healthy checkpoints.
+    assert!(standby::checkpoint(
+        &db,
+        &scope,
+        44000,
+        None,
+        false,
+        Some(43900)
+    )?);
+    let pending = standby::batch(&db, &scope)?;
+    assert_eq!(pending.len(), 2);
+    standby::checkpoint(&db, &scope, 46000, None, false, Some(43900))?;
+    assert_eq!(standby::batch(&db, &scope)?, pending);
+    Ok(())
+}
+
+#[test]
 fn same_feed_payloads_as_normal_desktop_without_duplicate_history() -> crate::Result<()> {
     let dir = TestDir::new("standby-payloads");
     let primary = DatabaseService::new(&dir.path.join("primary.sqlite3"))?;
@@ -68,9 +137,15 @@ fn same_feed_payloads_as_normal_desktop_without_duplicate_history() -> crate::Re
     };
     assert_eq!(visible(&desktop)?, visible(&primary)?);
     standby::interrupt(&desktop, &scope.workspace, &scope.profile_id, None)?;
-    assert!(!standby::checkpoint(&desktop, &scope, 1001, None, false)?);
-    assert!(!standby::checkpoint(&desktop, &scope, 1001, None, false)?);
-    assert!(standby::checkpoint(&desktop, &scope, 1002, None, false)?);
+    assert!(!standby::checkpoint(
+        &desktop, &scope, 1001, None, false, None
+    )?);
+    assert!(!standby::checkpoint(
+        &desktop, &scope, 1001, None, false, None
+    )?);
+    assert!(standby::checkpoint(
+        &desktop, &scope, 1002, None, false, None
+    )?);
     let changes = standby::batch(&desktop, &scope)?;
     assert_eq!(changes.len(), 6);
     for m in changes {
@@ -134,14 +209,14 @@ fn only_healthy_overlap_expires_and_new_assignments_cannot_claim_old_rows() -> c
         )
     };
     age()?;
-    standby::checkpoint(&db, &scope, 1002, None, false)?;
+    standby::checkpoint(&db, &scope, 1002, None, false, None)?;
     assert_eq!(standby::report(&db, &scope)?.buffered, 0);
     standby::interrupt(&db, &scope.workspace, &scope.profile_id, None)?;
     write_realtime_batch(&db, &owner, &batch)?;
     age()?;
-    standby::checkpoint(&db, &scope, 1003, None, false)?;
-    standby::checkpoint(&db, &scope, 1004, None, false)?;
-    standby::checkpoint(&db, &scope, 1005, None, false)?;
+    standby::checkpoint(&db, &scope, 1003, None, false, None)?;
+    standby::checkpoint(&db, &scope, 1004, None, false, None)?;
+    standby::checkpoint(&db, &scope, 1005, None, false, None)?;
     assert_eq!(standby::batch(&db, &scope)?.len(), 1);
     let next = StandbyScope {
         generation: 3,
@@ -150,7 +225,7 @@ fn only_healthy_overlap_expires_and_new_assignments_cannot_claim_old_rows() -> c
     standby::activate(&db, &next, 1006, None)?;
     assert_eq!(standby::report(&db, &next)?.isolated, 1);
     assert!(standby::batch(&db, &next)?.is_empty());
-    assert!(standby::checkpoint(&db, &next, 999, None, false).is_err());
+    assert!(standby::checkpoint(&db, &next, 999, None, false, None).is_err());
     crate::collection_mode::set_managed(&db, &scope.owner, false)?;
     write_realtime_batch(&db, &owner, &batch)?;
     assert_eq!(standby::report(&db, &next)?.buffered, 0);
@@ -245,7 +320,7 @@ fn standby_survives_restart_and_is_private_until_verified() -> crate::Result<()>
     drop(db);
     let db = DatabaseService::new(&path)?;
     standby::activate(&db, &scope, now + 210, None)?;
-    standby::checkpoint(&db, &scope, now + 210, None, false)?;
+    standby::checkpoint(&db, &scope, now + 210, None, false, None)?;
     let first = standby::batch(&db, &scope)?;
     assert_eq!(first.len(), 2);
     assert!(

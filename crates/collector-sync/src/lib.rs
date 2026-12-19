@@ -50,6 +50,9 @@ pub struct CollectorSync {
     queue: Queue,
     store: DatasetStore,
     last: CollectorReport,
+    continuing: bool,
+    roster_head: Option<i64>,
+    pending_numbers: Option<Vec<(String, i64)>>,
 }
 
 impl CollectorSync {
@@ -78,6 +81,9 @@ impl CollectorSync {
             queue,
             store: DatasetStore::new(collection::connection_pool(options)),
             last,
+            continuing: false,
+            roster_head: None,
+            pending_numbers: None,
         })
     }
 
@@ -89,15 +95,21 @@ impl CollectorSync {
         self.queue.report().unwrap_or_else(|_| self.last.clone())
     }
 
-    async fn heartbeat(&self, workspace: &str, ready: bool, gap: Option<&str>) -> Result<Control> {
+    async fn heartbeat(
+        &mut self,
+        workspace: &str,
+        ready: bool,
+        gap: Option<&str>,
+    ) -> Result<Control> {
         let report = self.queue.report()?;
-        Ok(self
+        let control = self
             .store
             .heartbeat(
                 workspace,
                 Heartbeat {
                     owner: &self.queue.owner,
                     device: &self.queue.device,
+                    continuing: self.continuing,
                     ready,
                     profiles: self.queue.profiles,
                     pending: report.pending,
@@ -105,7 +117,9 @@ impl CollectorSync {
                     gap,
                 },
             )
-            .await?)
+            .await?;
+        self.continuing = control.collecting();
+        Ok(control)
     }
 
     fn set_role(&mut self, active: bool, generation: i64) -> Result<()> {
@@ -120,6 +134,9 @@ impl CollectorSync {
     }
 
     pub async fn tick(&mut self, ready: bool, gap: Option<String>) -> Result<CollectorReport> {
+        if !ready {
+            self.continuing = false;
+        }
         let result = self.synchronize(ready, gap).await;
         if matches!(
             result,
@@ -127,6 +144,7 @@ impl CollectorSync {
         ) {
             // An unreachable database is recoverable offline. A positively
             // identified mismatch suspends observations until revalidated.
+            self.continuing = false;
             self.set_role(false, self.queue.generation)?;
         }
         result
@@ -150,9 +168,38 @@ impl CollectorSync {
         if !self.queue.profiles {
             self.check_suspended(&workspace).await?;
         }
+        if !status.managed || status.releasing || status.generation != self.queue.generation {
+            self.roster_head = None;
+            self.pending_numbers = None;
+        }
         self.set_role(status.managed && !status.releasing, status.generation)?;
         if status.managed {
             let head = head.max(status.cutoff);
+            if status.collecting() && !status.releasing && self.roster_head != Some(head) {
+                let (revision, numbers) = self
+                    .store
+                    .collector_friend_numbers(
+                        &workspace,
+                        &self.queue.owner,
+                        &self.queue.device,
+                        status.generation,
+                        self.roster_head,
+                    )
+                    .await?;
+                if let Some(numbers) = numbers {
+                    self.pending_numbers = Some(numbers);
+                }
+                self.roster_head = Some(revision);
+            }
+            // Login can finish after the desktop has already published its
+            // roster. Retry locally until the same friends are available.
+            if status.collecting() && !status.releasing {
+                if let Some(numbers) = &self.pending_numbers {
+                    if self.queue.align_friend_numbers(numbers)? {
+                        self.pending_numbers = None;
+                    }
+                }
+            }
             while self.queue.cursor < head {
                 let rows = self
                     .store

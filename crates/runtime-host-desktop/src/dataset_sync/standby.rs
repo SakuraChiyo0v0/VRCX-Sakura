@@ -159,6 +159,7 @@ impl DatasetSyncRuntime {
                 timestamp(&c.heartbeat)?,
                 c.gap.as_deref(),
                 !c.managed,
+                c.continuous_since,
             )? {
                 continue;
             }

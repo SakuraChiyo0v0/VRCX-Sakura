@@ -23,10 +23,57 @@ type Backup = BTreeMap<String, (i64, i64)>;
 // The dialog receives JSON numbers. Never offer a rounded preview.
 const MAX_SAFE_NUMBER: i64 = (1 << 53) - 1;
 
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Original {
     numbers: HashMap<String, i64>,
     last_relationship: HashMap<String, i64>,
     highest: i64,
+}
+
+fn snapshot_path(db: &DatabaseService, prefix: &str) -> std::path::PathBuf {
+    db.db_path()
+        .with_file_name(format!("friend-numbers-{prefix}.json"))
+}
+
+/// A device-only reference, independent of the single-step undo record.
+/// Never overwrite a good reference after a damaged roster is synced.
+pub fn save_friend_numbers(db: &DatabaseService, owner: &str) -> Result<bool> {
+    use std::io::Write;
+    let prefix = normalize_user_table_prefix(owner)?;
+    let Some(original) = read_original(db.db_path(), &prefix)? else {
+        return Ok(false);
+    };
+    if original.numbers.is_empty() || original.highest > MAX_SAFE_NUMBER {
+        return Ok(false);
+    }
+    let path = snapshot_path(db, &prefix);
+    let bytes = serde_json::to_vec(&(&prefix, original))?;
+    let mut file = std::fs::File::create_new(&path)?;
+    if let Err(error) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(error.into());
+    }
+    Ok(true)
+}
+
+fn read_snapshot(db: &DatabaseService, prefix: &str) -> Result<Option<Original>> {
+    let path = snapshot_path(db, prefix);
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let (account, original): (String, Original) = serde_json::from_slice(&std::fs::read(path)?)?;
+    let mut seen = HashSet::new();
+    if account != prefix
+        || original.highest > MAX_SAFE_NUMBER
+        || original
+            .numbers
+            .iter()
+            .any(|(id, n)| id.is_empty() || *n <= 0 || *n > original.highest || !seen.insert(*n))
+    {
+        return Err(stale());
+    }
+    Ok(Some(original))
 }
 
 pub fn preview_friend_numbers(
@@ -67,6 +114,12 @@ fn recover(
     let prefix = normalize_user_table_prefix(owner)?;
     let original = match source {
         FriendNumberSource::Backup => None,
+        FriendNumberSource::Snapshot => {
+            let Some(reference) = read_snapshot(db, &prefix)? else {
+                return Ok(None);
+            };
+            Some(reference)
+        }
         _ => {
             let Some(dir) = config_dir else {
                 return Ok(None);

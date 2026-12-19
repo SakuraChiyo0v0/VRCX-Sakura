@@ -19,6 +19,7 @@ import { FriendNumberDialog } from './FriendNumberDialog';
 vi.unmock('react-i18next');
 vi.mock('@/platform/tauri/bindings', () => ({
     commands: {
+        appFriendNumbersSave: vi.fn(),
         appFriendNumbersPreview: vi.fn(),
         appFriendNumbersRestore: vi.fn()
     }
@@ -135,4 +136,24 @@ it('requires a fresh preview after a failed restore and prevents double submit',
     );
     expect(await screen.findByText(copy.missing)).toBeTruthy();
     expect(toast.add).not.toHaveBeenCalled();
+});
+
+it('saves a local reference explicitly and previews it without applying changes', async () => {
+    vi.mocked(commands.appFriendNumbersPreview)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(plan);
+    vi.mocked(commands.appFriendNumbersSave).mockResolvedValueOnce(true);
+    render(<FriendNumberDialog onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: copy.snapshot }));
+    const save = await screen.findByRole('button', {
+        name: copy.snapshot_save
+    });
+    expect(commands.appFriendNumbersSave).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(await screen.findByText('Anchor')).toBeTruthy();
+    expect(commands.appFriendNumbersPreview).toHaveBeenLastCalledWith(
+        'snapshot'
+    );
+    expect(commands.appFriendNumbersRestore).not.toHaveBeenCalled();
 });

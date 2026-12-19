@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 mod numbers;
-pub use numbers::{preview_friend_numbers, restore_friend_numbers};
+pub use numbers::{preview_friend_numbers, restore_friend_numbers, save_friend_numbers};
 
 use serde_json::Value;
 pub use vrcx_0_contracts::friend_log::{

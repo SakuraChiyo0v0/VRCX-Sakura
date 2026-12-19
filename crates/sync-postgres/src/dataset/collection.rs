@@ -30,6 +30,8 @@ pub struct Control {
     pub profiles: bool,
     pub pending: u32,
     pub heartbeat: String,
+    /// PostgreSQL clock, valid only for an uninterrupted run of this collector.
+    pub continuous_since: Option<i64>,
     pub last_upload: Option<String>,
     pub gap: Option<String>,
 }
@@ -48,6 +50,7 @@ impl Control {
 pub struct Heartbeat<'a> {
     pub owner: &'a str,
     pub device: &'a str,
+    pub continuing: bool,
     pub ready: bool,
     pub profiles: bool,
     pub pending: u32,
@@ -117,9 +120,11 @@ async fn controls(conn: &mut PgConnection) -> Result<Vec<Control>> {
         return Ok(Vec::new());
     }
     sqlx::query(
-        "SELECT *, EXTRACT(EPOCH FROM seen_at)::bigint AS heartbeat,
+        "SELECT c.*, EXTRACT(EPOCH FROM seen_at)::bigint AS heartbeat,
+        CASE WHEN (to_jsonb(c)->>'coverage_at')::timestamptz = seen_at
+             THEN (to_jsonb(c)->>'coverage_start')::bigint END AS continuous_since,
         seen_at > clock_timestamp() - interval '90 seconds' AS online
-        FROM vrcx_sakura_dataset.collection_control",
+        FROM vrcx_sakura_dataset.collection_control c",
     )
     .fetch_all(&mut *conn)
     .await?
@@ -146,6 +151,7 @@ async fn controls(conn: &mut PgConnection) -> Result<Vec<Control>> {
             heartbeat: DateTime::<Utc>::from_timestamp(r.try_get("heartbeat")?, 0)
                 .ok_or(StoreError::DatasetIntegrity)?
                 .to_rfc3339(),
+            continuous_since: r.try_get("continuous_since")?,
             last_upload: r.try_get("last_upload")?,
             gap: r.try_get("gap")?,
         })
@@ -236,6 +242,60 @@ pub(super) async fn authorize(
 }
 
 impl DatasetStore {
+    /// Read only the assigned account's current id/number pairs. Never
+    /// import a desktop's profile fields, membership or historical numbers.
+    pub async fn collector_friend_numbers(
+        &self,
+        workspace: &str,
+        owner: &str,
+        device: &str,
+        generation: i64,
+        after: Option<i64>,
+    ) -> Result<(i64, Option<Vec<(String, i64)>>)> {
+        let table = format!("{}_friend_log_current", prefix(owner).ok_or(STALE)?);
+        let mut tx = self.read_transaction().await?;
+        let head = verify_workspace(&mut tx, workspace, WorkspaceLock::Read).await?;
+        authorize(
+            &mut tx,
+            workspace,
+            &Writer::Collector {
+                owner,
+                device,
+                generation,
+            },
+            &[],
+        )
+        .await?;
+        if let Some(cursor) = after {
+            let changed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM vrcx_sakura_dataset.changes
+                 WHERE revision > $1 AND table_name=$2)",
+            )
+            .bind(cursor)
+            .bind(&table)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !changed {
+                tx.commit().await?;
+                return Ok((head, None));
+            }
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT coalesce(row_json::jsonb->>'user_id',''), coalesce(row_json::jsonb->>'friend_number','')
+             FROM vrcx_sakura_dataset.changes c
+             JOIN vrcx_sakura_dataset.records r ON r.revision=c.revision AND r.key_sha256=c.key_sha256
+             WHERE c.table_name=$1 AND c.row_json IS NOT NULL",
+        ).bind(table).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        // Legacy null or invalid numbers invalidate the whole list in the
+        // collector. Do not block history upload on a bad number.
+        let numbers = rows
+            .into_iter()
+            .map(|(id, number)| (id, number.parse().unwrap_or_default()))
+            .collect();
+        Ok((head, Some(numbers)))
+    }
+
     /// Only tombstone keys are needed by the collector. Advance over unrelated
     /// revisions without transferring a user's other datasets into the container.
     pub async fn collector_deletions(
@@ -296,37 +356,84 @@ impl DatasetStore {
         }
         let mut tx = self.pool.begin().await?;
         let head = verify_workspace(&mut tx, workspace, WorkspaceLock::Write).await?;
-        let exists: bool = sqlx::query_scalar(
-            "SELECT to_regclass('vrcx_sakura_dataset.collection_control') IS NOT NULL",
+        // A pre-provisioned collector may only have permission to update
+        // heartbeat columns. Continue sending legacy pulses until upgraded.
+        let schema: Option<(bool, i64, bool)> = sqlx::query_as(
+            "SELECT pg_has_role(c.relowner, 'USAGE'), count(a.attnum),
+                    coalesce(bool_and(has_column_privilege(c.oid, a.attnum, 'INSERT')
+                        AND has_column_privilege(c.oid, a.attnum, 'UPDATE')), false)
+             FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid=c.oid
+                AND a.attname IN ('coverage_start','coverage_at') AND NOT a.attisdropped
+             WHERE c.oid=to_regclass('vrcx_sakura_dataset.collection_control')
+             GROUP BY c.oid, c.relowner",
         )
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if !exists {
+        if schema.is_none() {
             sqlx::query(
                 "CREATE TABLE IF NOT EXISTS vrcx_sakura_dataset.collection_control(
                 owner_key text PRIMARY KEY, owner text NOT NULL UNIQUE, device text NOT NULL,
                 generation bigint NOT NULL DEFAULT 0, cutoff bigint NOT NULL DEFAULT 0,
                 managed boolean NOT NULL DEFAULT false, releasing boolean NOT NULL DEFAULT false,
                 seen_at timestamptz NOT NULL, ready boolean NOT NULL, profiles boolean NOT NULL,
-                pending bigint NOT NULL, last_upload text, gap text
+                pending bigint NOT NULL, last_upload text, gap text,
+                coverage_start bigint, coverage_at timestamptz
             )",
             )
             .execute(&mut *tx)
             .await?;
+        } else if matches!(schema, Some((true, 0 | 1, _))) {
+            sqlx::query(
+                "ALTER TABLE vrcx_sakura_dataset.collection_control
+                ADD COLUMN IF NOT EXISTS coverage_start bigint,
+                ADD COLUMN IF NOT EXISTS coverage_at timestamptz",
+            )
+            .execute(&mut *tx)
+            .await?;
         }
+        // Older collectors only update seen_at. Match coverage_at to that
+        // exact heartbeat so a downgrade cannot advertise stale continuity.
         // An inactive candidate may be replaced after it stops checking in. A live
         // assignment never expires, even when there has been no network for months.
-        let updated = sqlx::query("INSERT INTO vrcx_sakura_dataset.collection_control AS c
+        let coverage = matches!(schema, None | Some((true, _, _)) | Some((_, 2, true)));
+        let statement = if coverage {
+            "INSERT INTO vrcx_sakura_dataset.collection_control AS c
+            (owner_key,owner,device,seen_at,ready,profiles,pending,last_upload,gap,coverage_at,coverage_start)
+            VALUES($1,$2,$3,statement_timestamp(),$4,$5,$6,$7,$8,statement_timestamp(),
+                    ceil(extract(epoch FROM statement_timestamp()))::bigint)
+            ON CONFLICT(owner_key) DO UPDATE SET
+                device=excluded.device,seen_at=excluded.seen_at,ready=excluded.ready,
+                coverage_at=excluded.seen_at,
+                coverage_start=CASE WHEN $9 AND c.device=excluded.device AND c.ready AND excluded.ready
+                    AND c.gap IS NOT DISTINCT FROM excluded.gap AND c.coverage_at=c.seen_at
+                    AND excluded.seen_at BETWEEN c.seen_at AND c.seen_at + interval '90 seconds'
+                    THEN c.coverage_start ELSE excluded.coverage_start END,
+                profiles=excluded.profiles,pending=excluded.pending,last_upload=excluded.last_upload,gap=excluded.gap
+            WHERE c.owner=excluded.owner AND (c.device=excluded.device OR
+                (NOT c.managed AND c.seen_at <= clock_timestamp() - interval '90 seconds'))"
+        } else {
+            "INSERT INTO vrcx_sakura_dataset.collection_control AS c
             (owner_key,owner,device,seen_at,ready,profiles,pending,last_upload,gap)
             VALUES($1,$2,$3,clock_timestamp(),$4,$5,$6,$7,$8)
             ON CONFLICT(owner_key) DO UPDATE SET
                 device=excluded.device,seen_at=excluded.seen_at,ready=excluded.ready,
                 profiles=excluded.profiles,pending=excluded.pending,last_upload=excluded.last_upload,gap=excluded.gap
             WHERE c.owner=excluded.owner AND (c.device=excluded.device OR
-                (NOT c.managed AND c.seen_at <= clock_timestamp() - interval '90 seconds'))")
-            .bind(key).bind(h.owner).bind(h.device).bind(h.ready).bind(h.profiles)
-            .bind(i64::from(h.pending)).bind(h.last_upload).bind(h.gap)
-            .execute(&mut *tx).await?;
+                (NOT c.managed AND c.seen_at <= clock_timestamp() - interval '90 seconds'))"
+        };
+        let mut query = sqlx::query(statement)
+            .bind(key)
+            .bind(h.owner)
+            .bind(h.device)
+            .bind(h.ready)
+            .bind(h.profiles)
+            .bind(i64::from(h.pending))
+            .bind(h.last_upload)
+            .bind(h.gap);
+        if coverage {
+            query = query.bind(h.continuing);
+        }
+        let updated = query.execute(&mut *tx).await?;
         if updated.rows_affected() != 1 {
             return Err(STALE);
         }

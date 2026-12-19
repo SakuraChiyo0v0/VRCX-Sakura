@@ -1217,6 +1217,8 @@ export const commands = {
             'app__friend_log_current_list',
             { userId }
         ),
+    appFriendNumbersSave: () =>
+        __TAURI_INVOKE<boolean>('app__friend_numbers_save'),
     appFriendNumbersPreview: (source: FriendNumberSource) =>
         __TAURI_INVOKE<FriendNumberPreview | null>(
             'app__friend_numbers_preview',
@@ -5644,7 +5646,7 @@ export type FriendNumberRow = {
     basis: FriendNumberBasis;
 };
 
-export type FriendNumberSource = 'vrcx' | 'vrcx0' | 'backup';
+export type FriendNumberSource = 'vrcx' | 'vrcx0' | 'snapshot' | 'backup';
 
 export type FriendProfileBulkLoadStatus =
     | 'idle'

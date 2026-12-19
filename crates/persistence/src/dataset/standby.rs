@@ -150,7 +150,7 @@ pub(crate) fn capture(
     tx.sqlite()
         .execute(
             "INSERT INTO dataset_sync_standby_queue(source,op,captured,pending,table_name,payload)
-         SELECT id,lower(hex(randomblob(16))),unixepoch(),interrupted<>0,?3,?4
+         SELECT id,lower(hex(randomblob(16))),unixepoch(),0,?3,?4
          FROM dataset_sync_standby_source
          WHERE active=1 AND account_prefix=?1 AND owner<>?2",
             params![account, user, format!("{account}_{suffix}"), payload],
@@ -188,6 +188,7 @@ pub fn checkpoint(
     heartbeat: i64,
     gap: Option<&str>,
     released: bool,
+    continuous_since: Option<i64>,
 ) -> Result<bool> {
     collection_mode::ensure_table(db)?;
     db.write_transaction(|tx| {
@@ -212,13 +213,18 @@ pub fn checkpoint(
         let wait = !released
             && !gap_changed
             && (interrupted == 1 || (interrupted == 2 && heartbeat == previous));
-        if interrupted != 0 || heartbeat - previous > 90 || gap_changed || released {
+        // A sleeping desktop or a failed poll can miss many healthy NAS
+        // heartbeats. Only promote provisional rows when the collector cannot
+        // account for that interval. Never demote an upload awaiting its ACK.
+        let covered = continuous_since.is_some_and(|start| start <= previous);
+        if gap_changed || released || (!covered && (interrupted != 0 || heartbeat - previous > 90))
+        {
             conn.execute(
                 "UPDATE dataset_sync_standby_queue SET pending=1 WHERE source=?1 AND pending=0",
                 [id],
             )
             .map_err(Error::sqlite)?;
-        } else {
+        } else if !wait {
             conn.execute(
                 "DELETE FROM dataset_sync_standby_queue WHERE source=?1 AND pending=0
                     AND captured < min(unixepoch(), ?2) - ?3",

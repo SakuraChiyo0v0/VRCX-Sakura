@@ -546,6 +546,14 @@ impl LocalDataRuntime {
         self.store.friend_log_current_list(user_id)
     }
 
+    pub fn save_friend_numbers(&self) -> Result<bool> {
+        let auth = self.auth_scope.snapshot();
+        if !auth.active {
+            return Ok(false);
+        }
+        self.store.save_friend_numbers(&auth.current_user_id)
+    }
+
     pub fn preview_friend_numbers(
         &self,
         source: FriendNumberSource,

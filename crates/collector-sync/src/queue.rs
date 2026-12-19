@@ -140,6 +140,51 @@ impl Queue {
         Ok(())
     }
 
+    /// A collector can initialize in a different API order. Adopt only a
+    /// complete one-to-one desktop roster. A partial sync must not renumber
+    /// a different friendship or recycle a missing friend's number.
+    pub fn align_friend_numbers(&mut self, numbers: &[(String, i64)]) -> Result<bool> {
+        let mut seen = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        if !self.active
+            || numbers.is_empty()
+            || numbers.iter().any(|(id, n)| {
+                !id.starts_with("usr_")
+                    || *n <= 0
+                    || *n > (1_i64 << 53) - 1
+                    || !seen.insert(*n)
+                    || !ids.insert(id.as_str())
+            })
+        {
+            return Ok(true);
+        }
+        let prefix = vrcx_0_sync_protocol::dataset::collection::prefix(&self.owner)
+            .ok_or(CollectorError::Identity)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let local = {
+            let mut read =
+                tx.prepare(&format!("SELECT user_id FROM {prefix}_friend_log_current"))?;
+            let rows = read.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if local.len() != ids.len() || local.iter().any(|id| !ids.contains(id.as_str())) {
+            return Ok(false);
+        }
+        {
+            let mut update = tx.prepare(&format!(
+                "UPDATE {prefix}_friend_log_current
+                SET friend_number=?1 WHERE user_id=?2 AND friend_number IS NOT ?1"
+            ))?;
+            for (id, number) in numbers {
+                update.execute(params![number, id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn retired(&mut self, through: i64, rows: Vec<(i64, String, String)>) -> Result<()> {
         let cursor = if rows.len() == 256 {
             rows[255].0

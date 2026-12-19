@@ -35,6 +35,7 @@ chmod 600 "$key" "$VRCX_COLLECTOR_HOME/secrets/postgres-url"
 - `workspace` 只更新 `current_revision`。`changes`、`receipts` 只新增记录。
 - `records` 和 `event_observations` 允许新增记录，分别只更新 `revision` 和 `source_row`。
 - `collection_control` 允许新增心跳记录及更新心跳和交接状态。具体列见 `heartbeat` 与 `finish_release`。账号隔离由应用执行，上述表权限覆盖整个同步空间。
+- 桌面端和 NAS 采集器都更新后，桌面端会核对 NAS 的连续采集时间，避免把休眠期间错过的心跳当成漏采。采集器拥有表时会自动添加 `coverage_start bigint` 和 `coverage_at timestamptz` 两个可空列。使用受限账号时，请由表所有者添加这两列并授予采集器读写权限。缺少这些列或相应写权限时仍沿用旧版补传规则。
 
 ## 登录、启动和启用托管
 
@@ -112,3 +113,9 @@ docker compose -f crates/headless/compose.yaml up -d collector
 ```
 
 **自动暂存期间仍保持 NAS 托管。** 已同步历史仍可在桌面查看，在线提醒继续按本机设置运行。需要切回独立模式时，先恢复采集器和数据库连接，在桌面发起退出托管并等待采集器结清允许上传的队列、桌面同步完成。确认已切回后再停容器。若设备损坏或队列无法结清，请保留原目录和密钥供核对，当前版本没有强制接管。
+
+## 好友序号
+
+在桌面打开「好友列表 → 更多 → 恢复好友序号 → 本机快照」。核对名单后可保存一次当前序号。快照按账号保存在本机数据目录的 `friend-numbers-*.json` 中，包含好友 ID、序号和用于识别重新加友的时间。请妥善保管。同步和恢复都不会覆盖这份文件。
+
+恢复前可按昵称或序号搜索并核对变更，确认后会应用完整预览。旧号保留空位。新增和重新添加的好友排在后面。同步完成且双方好友 ID 完全一致时，NAS 采用桌面同步的序号。序号重复、未分配或名单不一致时不会覆盖 NAS 名单。历史日志保留采集当时的序号。

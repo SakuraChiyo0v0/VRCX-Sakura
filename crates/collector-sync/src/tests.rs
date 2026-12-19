@@ -308,3 +308,40 @@ async fn resumption_receipts_revocation_competition_and_retirement() {
     assert!(!nas.active());
     assert!(collection_mode::is_managed(&db, OWNER).unwrap());
 }
+
+#[tokio::test]
+async fn collector_aligns_only_complete_unique_rosters_without_rewriting_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(dir.path());
+    let mut nas = CollectorSync::new(
+        db.clone(),
+        dir.path(),
+        OWNER,
+        "postgres://127.0.0.1/vrcx_dataset_test_offline",
+        false,
+    )
+    .unwrap();
+    nas.queue.bind("space").unwrap();
+    nas.set_role(true, 1).unwrap();
+    let sql = Connection::open(db.db_path()).unwrap();
+    sql.execute_batch("INSERT INTO usrtestnas_friend_log_current VALUES ('usr_a','A','Known',77),('usr_b','B','Trusted',1);").unwrap();
+    let number = || {
+        sql.query_row(
+            "SELECT friend_number FROM usrtestnas_friend_log_current WHERE user_id='usr_a'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    for other in [("usr_b", 1), ("usr_c", 2), ("usr_b", 0)] {
+        nas.queue
+            .align_friend_numbers(&[("usr_a".into(), 1), (other.0.into(), other.1)])
+            .unwrap();
+        assert_eq!(number(), 77);
+    }
+    nas.queue
+        .align_friend_numbers(&[("usr_a".into(), 1), ("usr_b".into(), 82)])
+        .unwrap();
+    assert_eq!(number(), 1);
+    assert_eq!(nas.report().pending, 0);
+}

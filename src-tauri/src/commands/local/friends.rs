@@ -16,6 +16,16 @@ use vrcx_0_core::OwnerId;
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__friend_numbers_save(state: State<'_, AppState>) -> Result<bool, AppError> {
+    let local_data = state.runtime_host().local_data().clone();
+    run_blocking("save friend numbers", move || {
+        local_data.save_friend_numbers()
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__friend_numbers_preview(
     state: State<'_, AppState>,
     source: FriendNumberSource,

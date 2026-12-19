@@ -88,6 +88,7 @@ pub struct FriendLogCurrentOutput {
 pub enum FriendNumberSource {
     Vrcx,
     Vrcx0,
+    Snapshot,
     Backup,
 }
 

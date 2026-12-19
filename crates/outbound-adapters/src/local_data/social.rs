@@ -13,6 +13,12 @@ use super::LocalDataStore;
 use crate::Result;
 
 impl LocalDataStore {
+    pub fn save_friend_numbers(&self, owner: &str) -> Result<bool> {
+        Ok(vrcx_0_persistence::friends::save_friend_numbers(
+            &self.db, owner,
+        )?)
+    }
+
     pub fn preview_friend_numbers(
         &self,
         owner: &str,

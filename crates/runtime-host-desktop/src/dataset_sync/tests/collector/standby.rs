@@ -68,6 +68,98 @@ fn fresh_store() -> (String, DatasetStore) {
 
 #[tokio::test]
 #[ignore = "requires a fresh isolated PostgreSQL test database on localhost"]
+async fn healthy_collector_does_not_receive_desktop_roster_replay_after_sleep() {
+    let (url, store) = fresh_store();
+    let (dir, n) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (db, desktop) = new_profile(dir.path());
+    let (nas_db, _) = new_profile(n.path());
+    vrcx_0_persistence::realtime::ensure_realtime_tables(&db, "usrSyncfixture").unwrap();
+    enroll(&desktop, &url).await;
+    let workspace = store.probe().await.unwrap().unwrap();
+    let mut nas = CollectorSync::new(nas_db, n.path(), OWNER, &url, false).unwrap();
+    nas.tick(true, None).await.unwrap();
+    let status = desktop.collector_status(OWNER, false).await.unwrap();
+    desktop
+        .switch_collector(request(status, true), || true)
+        .await
+        .unwrap();
+    assert!(nas.tick(true, None).await.unwrap().active);
+    settle(&desktop).await;
+
+    // Simulate an uninterrupted NAS run while the desktop slept for 11 hours.
+    let pool = connection_pool(connection_url(&url).unwrap());
+    sqlx::query(
+        "UPDATE vrcx_sakura_dataset.collection_control SET coverage_start=coverage_start-43200",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    open(dir.path())
+        .execute(
+            "UPDATE dataset_sync_standby_source SET heartbeat=heartbeat-39600",
+            [],
+        )
+        .unwrap();
+    nas.tick(true, None).await.unwrap();
+    let head = store.head(&workspace).await.unwrap();
+    write_realtime_batch(
+        &db,
+        &OwnerId::new(OWNER),
+        &RealtimePersistenceBatch {
+            friend_log_upserts: vec![vrcx_0_contracts::realtime::FriendLogUpsert {
+                target_user_id: "usr_friend".into(),
+                display_name: "New".into(),
+                trust_level: "Known".into(),
+                friend_number: 1,
+                created_at: "2026-12-18T11:59:42Z".into(),
+                force_history: false,
+            }],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        desktop
+            .collector_status(OWNER, false)
+            .await
+            .unwrap()
+            .local_buffered,
+        1
+    );
+    settle(&desktop).await;
+    // The current roster still syncs. It must not generate a second history entry.
+    let rows = store.pull(&workspace, head, 128).await.unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.row.key.table.as_str())
+            .collect::<Vec<_>>(),
+        ["usrSyncfixture_friend_log_current"]
+    );
+    let status = desktop.collector_status(OWNER, false).await.unwrap();
+    assert_eq!((status.local_pending, status.local_recovered), (0, 0));
+    // Desktop numbering arrives before the collector finishes loading its
+    // own roster. Even without a new cloud revision, adopt it by stable ID.
+    nas.tick(true, None).await.unwrap();
+    let collector = open(n.path());
+    collector.execute("INSERT INTO usrSyncfixture_friend_log_current VALUES ('usr_friend','NAS','Trusted',77)", []).unwrap();
+    nas.tick(true, None).await.unwrap();
+    let aligned: (i64,String) = collector.query_row("SELECT friend_number,display_name FROM usrSyncfixture_friend_log_current WHERE user_id='usr_friend'", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+    assert_eq!(aligned, (1, "NAS".into()));
+    assert_eq!(nas.report().pending, 0);
+    // Old binaries don't stamp coverage. Their next heartbeat invalidates it.
+    sqlx::query(
+        "UPDATE vrcx_sakura_dataset.collection_control SET seen_at=seen_at+interval '1 second'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(store.collection_controls(&workspace).await.unwrap()[0]
+        .continuous_since
+        .is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh isolated PostgreSQL test database on localhost"]
 async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
     let (url, store) = fresh_store();
     assert!(store.probe().await.unwrap().is_none());
@@ -207,6 +299,7 @@ async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
         .heartbeat(
             &workspace,
             Heartbeat {
+                continuing: false,
                 owner: OWNER,
                 device: &scope.device,
                 ready: true,
@@ -230,6 +323,25 @@ async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
     let mut nas = start();
     let gap = "2026-12-01T01:02:00Z / 2026-12-01T01:06:00Z".to_string();
     assert_eq!(nas.tick(true, Some(gap.clone())).await.unwrap().pending, 0);
+
+    // Only the confirmed collection gap makes these observations uploadable.
+    let pulse = store
+        .collection_controls(&workspace)
+        .await
+        .unwrap()
+        .remove(0);
+    assert!(left
+        .db
+        .checkpoint_standby(
+            &scope,
+            chrono::DateTime::parse_from_rfc3339(&pulse.heartbeat)
+                .unwrap()
+                .timestamp(),
+            pulse.gap.as_deref(),
+            false,
+            pulse.continuous_since
+        )
+        .unwrap());
 
     // Lose the local ACK after a real commit, then retry with the same id.
     let submissions = left.db.standby_batch(&scope).unwrap();
@@ -360,6 +472,7 @@ async fn standby_drains_large_queue_without_reviving_deletions_or_folding_return
         store.heartbeat(
             &workspace,
             Heartbeat {
+                continuing: false,
                 owner: OWNER,
                 device: "nas",
                 ready: true,

@@ -457,6 +457,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::local::memos::app__memo_save_world_checked,
             commands::local::memos::app__memo_save_avatar_checked,
             commands::local::friends::app__friend_log_current_list,
+            commands::local::friends::app__friend_numbers_save,
             commands::local::friends::app__friend_numbers_preview,
             commands::local::friends::app__friend_numbers_restore,
             commands::local::friends::app__friend_log_history_query,

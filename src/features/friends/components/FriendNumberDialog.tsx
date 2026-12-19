@@ -21,7 +21,7 @@ import { Input } from '@/ui/shadcn/input';
 import { Spinner } from '@/ui/shadcn/spinner';
 
 const strings = 'view.friend_list.recover.';
-const sources = ['vrcx', 'vrcx0', 'backup'] as const;
+const sources = ['vrcx', 'vrcx0', 'snapshot', 'backup'] as const;
 
 export function FriendNumberDialog({ onClose }: { onClose: () => void }) {
     const { t } = useTranslation();
@@ -69,6 +69,23 @@ export function FriendNumberDialog({ onClose }: { onClose: () => void }) {
           )
         : rows;
     const backup = source === 'backup';
+    const snapshot = source === 'snapshot';
+    async function saveSnapshot() {
+        if (busy || !snapshot || preview !== null) return;
+        setBusy(true);
+        try {
+            if (await commands.appFriendNumbersSave()) {
+                reload('snapshot');
+            } else {
+                setFailed(true);
+            }
+        } catch {
+            setFailed(true);
+        } finally {
+            setBusy(false);
+        }
+    }
+
     async function restore() {
         if (busy || failed || !preview || !changed) return;
         setBusy(true);
@@ -123,6 +140,8 @@ export function FriendNumberDialog({ onClose }: { onClose: () => void }) {
                                     <RotateCcwIcon />
                                     {t(strings + 'backup')}
                                 </>
+                            ) : id === 'snapshot' ? (
+                                t(strings + 'snapshot')
                             ) : id === 'vrcx' ? (
                                 'VRCX'
                             ) : (
@@ -151,6 +170,20 @@ export function FriendNumberDialog({ onClose }: { onClose: () => void }) {
                 ) : preview === undefined ? (
                     <div className="flex justify-center py-6" role="status">
                         <Spinner />
+                    </div>
+                ) : !preview && snapshot ? (
+                    <div className="space-y-3 py-3">
+                        <p className="text-muted-foreground" role="status">
+                            {t(strings + 'snapshot_hint')}
+                        </p>
+                        <Button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void saveSnapshot()}
+                        >
+                            {busy ? <Spinner /> : null}
+                            {t(strings + 'snapshot_save')}
+                        </Button>
                     </div>
                 ) : !preview ? (
                     <p className="text-muted-foreground py-3" role="status">
@@ -228,7 +261,11 @@ export function FriendNumberDialog({ onClose }: { onClose: () => void }) {
                                                     strings +
                                                         (backup
                                                             ? 'backup'
-                                                            : row.basis)
+                                                            : snapshot &&
+                                                                row.basis ===
+                                                                    'original'
+                                                              ? 'snapshot'
+                                                              : row.basis)
                                                 )}
                                             </td>
                                         </tr>

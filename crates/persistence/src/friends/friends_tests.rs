@@ -95,6 +95,8 @@ fn standby_buffers_roster_changes_but_never_outgoing_requests() -> crate::Result
     standby::activate(&db, &scope, 1000, None)?;
     standby::interrupt(&db, &scope.workspace, &scope.profile_id, Some(&scope.owner))?;
     check_managed_actions(&db)?;
+    standby::checkpoint(&db, &scope, 1001, None, false, None)?;
+    standby::checkpoint(&db, &scope, 1002, None, false, None)?;
     let changes = standby::batch(&db, &scope)?;
     let kinds: Vec<_> = changes
         .iter()
