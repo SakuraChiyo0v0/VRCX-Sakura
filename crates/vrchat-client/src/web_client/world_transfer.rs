@@ -112,7 +112,7 @@ impl WebClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncBufReadExt, BufReader};
 
     async fn fixture(status: &str, body: &[u8], length: u64) -> Response {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -122,8 +122,17 @@ mod tests {
         let data = body.to_vec();
         tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0; 1024];
-            socket.read(&mut request).await.unwrap();
+            let mut headers = BufReader::new(&mut socket).lines();
+            loop {
+                let line = headers
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .expect("incomplete request");
+                if line.is_empty() {
+                    break;
+                }
+            }
             socket.write_all(head.as_bytes()).await.unwrap();
             socket.write_all(&data).await.unwrap();
         });
