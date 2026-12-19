@@ -11,7 +11,6 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { useSettingsSearch } from '@/lib/useSettingsSearch';
-import { cn } from '@/lib/utils';
 import { triggerToolByKey } from '@/services/toolActionService';
 import { setRgb } from '@/services/vrcx0CssLayerService';
 import {
@@ -96,7 +95,7 @@ export function QuickSearchDialog({
         onDirectAccess
     );
     const showSearchOverview = normalizedQuery.length < USER_QUERY_MIN_LENGTH;
-    const navCommands = useNavCommands(normalizedQuery);
+    const navCommands = useNavCommands(normalizedQuery, open);
     const navShortcutPositions = useNavShortcutPositions(open);
     const settingsResults = useSettingsSearch(
         normalizedQuery.length < SETTINGS_QUERY_MIN_LENGTH ? '' : query,
@@ -205,16 +204,25 @@ export function QuickSearchDialog({
                     />
                     <CommandList
                         onPointerMove={dismissClipboard}
-                        className={cn(
-                            'max-h-[min(400px,50vh)]',
-                            showSearchOverview && 'max-h-none'
-                        )}
+                        className={
+                            showSearchOverview
+                                ? 'max-h-[min(560px,70vh)]'
+                                : 'max-h-[min(400px,50vh)]'
+                        }
                     >
                         {showSearchOverview ? (
                             <ResultGroup
                                 title={t('side_panel.search_recent')}
                                 items={history.items}
                                 onSelect={selectResult}
+                            />
+                        ) : null}
+                        {showSearchOverview ? (
+                            <NavResultGroup
+                                title={t('view.tools.quick_access.header')}
+                                items={navCommands}
+                                shortcutPositions={navShortcutPositions}
+                                onSelect={(item) => void selectNavCommand(item)}
                             />
                         ) : null}
                         {showSearchOverview ? (

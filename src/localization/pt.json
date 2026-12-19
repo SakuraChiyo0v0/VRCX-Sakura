@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "transcribing_active": "Transcrevendo",
+        "translating_active": "Traduzindo",
+        "reconnecting_short": "Reconectando…",
         "input_threshold": "Limiar de entrada",
         "input_level": "Nível de entrada",
         "input_threshold_hint": "Ative para silenciar sons abaixo do limiar. Durante a escuta, ajuste-o entre o ruído de fundo e o volume normal da sua voz. Vozes mais altas ainda podem ser reconhecidas.",

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { voiceErrorLabel } from '@/features/voice-transcription/voiceErrorLabel';
 import {
+    lastVoiceMode,
     startVoiceListener,
     useVoiceListenerStatus
 } from '@/features/voice-transcription/voiceListener';
@@ -81,12 +82,25 @@ export function useCommunicationToggles(
         });
     }
     if (listener.data) {
-        const listening =
-            listener.data.status === 'listening' ||
-            listener.data.status === 'reconnecting';
+        const reconnecting = listener.data.status === 'reconnecting';
+        const listening = listener.data.status === 'listening' || reconnecting;
+        const transcribing = lastVoiceMode(owner) === 'transcription';
+        const label = reconnecting
+            ? t('voice_tool.reconnecting_short')
+            : listening
+              ? t(
+                    transcribing
+                        ? 'voice_tool.transcribing_active'
+                        : 'voice_tool.translating_active'
+                )
+              : t(
+                    transcribing
+                        ? 'voice_tool.transcribe'
+                        : 'voice_tool.translate'
+                );
         result.set('voice-transcription', {
-            label: '',
-            tone: listening ? 'active' : 'neutral',
+            label,
+            tone: reconnecting ? 'warning' : listening ? 'active' : 'neutral',
             toggle: {
                 enabled: listening,
                 pending: voice.isPending,

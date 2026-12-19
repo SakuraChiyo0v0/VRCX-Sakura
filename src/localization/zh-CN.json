@@ -8,6 +8,9 @@
         "cleanup_warning": "将从 VRChat 收藏「{group}」中移除显示为 ??? / Unknown Author 的模型。它们可能只是暂时不可用。此操作无法撤销。"
     },
     "voice_tool": {
+        "transcribing_active": "转写中",
+        "translating_active": "翻译中",
+        "reconnecting_short": "正在重连…",
         "input_threshold": "输入音量阈值",
         "input_level": "当前输入",
         "input_threshold_hint": "启用后会过滤低于阈值的声音。监听时把阈值调到比背景音高、比正常说话声低。较响的人声仍可能被识别。",

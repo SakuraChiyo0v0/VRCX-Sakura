@@ -9,12 +9,21 @@ import {
     getPathForNavEntry,
     loadNavMenuModel
 } from '@/components/layout/navMenuModel';
+import configRepository from '@/repositories/configRepository';
+import { isToolCapabilityAvailable } from '@/services/toolActionService';
+import { getRecentToolKeys } from '@/services/toolRecentService';
 import {
     getSettingsCard,
     getSettingsTabLabelKey,
     type SettingsManifestEntry
 } from '@/shared/constants/settingsManifest';
-import { isToolNavKey, toolDefinitions } from '@/shared/constants/tools';
+import {
+    isToolNavKey,
+    toolDefinitions,
+    toolDefinitionMap,
+    parseQuickAccessToolKeys,
+    quickAccessConfigKey
+} from '@/shared/constants/tools';
 import { navDefinitions } from '@/shared/constants/ui';
 import { useDashboardStore } from '@/state/dashboardStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
@@ -37,7 +46,45 @@ function isNavCommand(
     return Boolean(command);
 }
 
-export function useNavCommands(normalizedQuery: string) {
+function useSuggestedTools(open: boolean) {
+    const capabilities = useRuntimeStore((state) => state.hostCapabilities);
+    const [keys, setKeys] = useState<string[]>([]);
+    useEffect(() => {
+        if (!open) return;
+        let active = true;
+        void Promise.all([
+            configRepository
+                .getString(quickAccessConfigKey, '[]')
+                .then(parseQuickAccessToolKeys)
+                .catch(() => []),
+            getRecentToolKeys().catch(() => [])
+        ]).then(([pinned, recent]) => {
+            if (active) setKeys([...new Set([...pinned, ...recent])]);
+        });
+        return () => {
+            active = false;
+        };
+    }, [open]);
+    return useMemo(
+        () =>
+            keys
+                .filter((key) => {
+                    const tool = toolDefinitionMap.get(key);
+                    // Only suggest pages and dialogs, excluding actions that run immediately.
+                    return (
+                        tool &&
+                        (tool.action.type === 'route' ||
+                            tool.action.type === 'dialog') &&
+                        isToolCapabilityAvailable(tool, capabilities)
+                    );
+                })
+                .slice(0, 4),
+        [keys, capabilities]
+    );
+}
+
+export function useNavCommands(normalizedQuery: string, open: boolean) {
+    const suggested = useSuggestedTools(open);
     const { t } = useTranslation();
 
     const allCommands = useMemo(() => {
@@ -79,12 +126,19 @@ export function useNavCommands(normalizedQuery: string) {
 
     return useMemo(() => {
         if (!normalizedQuery) {
-            return [];
+            return suggested
+                .map(
+                    (key) =>
+                        allCommands.find(
+                            (command) => command.key === 'tool-' + key
+                        ) ?? null
+                )
+                .filter(isNavCommand);
         }
         return allCommands
             .filter((command) => command.keywords.includes(normalizedQuery))
             .slice(0, NAV_RESULT_LIMIT);
-    }, [allCommands, normalizedQuery]);
+    }, [allCommands, normalizedQuery, suggested]);
 }
 
 export function useNavShortcutPositions(

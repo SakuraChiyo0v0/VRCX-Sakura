@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 import { VoiceDeviceField } from './VoiceDeviceField';
 import { voiceErrorLabel } from './voiceErrorLabel';
 import { VoiceInputThreshold } from './VoiceInputThreshold';
-import { startVoiceListener } from './voiceListener';
+import { lastVoiceMode, startVoiceListener } from './voiceListener';
 import { VoiceResults } from './VoiceResults';
 import { VoiceSelect } from './VoiceSelect';
 import { VoiceTargetLanguages } from './VoiceTargetLanguages';
@@ -64,7 +64,9 @@ export function VoiceTranscriptionPage() {
     const snapshot = state.data;
     const listening = snapshot?.listening ?? false;
     const activeMode =
-        snapshot?.mode === 'transcription' ? 'transcribe' : 'translate';
+        (snapshot?.mode ?? lastVoiceMode(owner)) === 'transcription'
+            ? 'transcribe'
+            : 'translate';
     const mode =
         listening && selectedMode !== 'tts'
             ? activeMode

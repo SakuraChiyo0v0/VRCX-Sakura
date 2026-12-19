@@ -1,5 +1,10 @@
 import { onlineManager, useQuery } from '@tanstack/react-query';
 
+import {
+    STORAGE_KEYS,
+    readStoredText,
+    writeStoredText
+} from '@/lib/browserStorage';
 import { commands, type VoiceListeningMode } from '@/platform/tauri/bindings';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
@@ -22,8 +27,24 @@ export function useVoiceListenerStatus(owner: string | null) {
     });
 }
 
-// Keep only the last successful mode in this window, separately for each account.
+// Remember the mode only, never the microphone's on/off state.
 const modes = new Map<string, VoiceListeningMode>();
+
+export function lastVoiceMode(owner: string | null): VoiceListeningMode {
+    if (!owner) return 'translation';
+    const cached = modes.get(owner);
+    if (cached) return cached;
+    try {
+        if (
+            readStoredText(STORAGE_KEYS.voiceModePrefix + owner) ===
+            'transcription'
+        )
+            return 'transcription';
+    } catch {
+        // Storage may be blocked in the webview.
+    }
+    return 'translation';
+}
 
 export async function startVoiceListener(
     owner: string | null,
@@ -31,9 +52,14 @@ export async function startVoiceListener(
 ) {
     if (!onlineManager.isOnline() || !navigator.onLine)
         throw new Error('offline');
-    const next =
-        mode ?? (owner ? modes.get(owner) : undefined) ?? 'translation';
+    const next = mode ?? lastVoiceMode(owner);
     await commands.appVoiceChatboxStart(next);
-    if (owner && useRuntimeStore.getState().auth.currentUserId === owner)
+    if (owner && useRuntimeStore.getState().auth.currentUserId === owner) {
         modes.set(owner, next);
+        try {
+            writeStoredText(STORAGE_KEYS.voiceModePrefix + owner, next);
+        } catch {
+            // A preference write failure must not mask a running microphone.
+        }
+    }
 }

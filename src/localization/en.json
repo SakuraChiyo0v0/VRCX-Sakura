@@ -8,6 +8,9 @@
         "cleanup_warning": "Remove ??? / Unknown Author entries from your VRChat favorites in “{group}”? They may be temporarily unavailable. This cannot be undone."
     },
     "voice_tool": {
+        "transcribing_active": "Transcribing",
+        "translating_active": "Translating",
+        "reconnecting_short": "Reconnecting…",
         "input_threshold": "Input threshold",
         "input_level": "Input level",
         "input_threshold_hint": "Enable to mute sounds below the threshold. While listening, set it above background noise and below your normal speaking volume. Louder voices can still be recognized.",

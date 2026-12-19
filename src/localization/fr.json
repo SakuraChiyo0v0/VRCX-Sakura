@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "transcribing_active": "Transcription en cours",
+        "translating_active": "Traduction en cours",
+        "reconnecting_short": "Reconnexion…",
         "input_threshold": "Seuil d’entrée",
         "input_level": "Niveau d’entrée",
         "input_threshold_hint": "Activez cette option pour couper les sons sous le seuil. Pendant l’écoute, réglez-le entre le bruit de fond et le volume normal de votre voix. Les voix plus fortes peuvent toujours être reconnues.",

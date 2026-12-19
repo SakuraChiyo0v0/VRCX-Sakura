@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "transcribing_active": "文字起こし中",
+        "translating_active": "翻訳中",
+        "reconnecting_short": "再接続中…",
         "input_threshold": "入力音量のしきい値",
         "input_level": "現在の入力音量",
         "input_threshold_hint": "有効にすると、しきい値未満の音がミュートされます。聞き取り中に、周囲の雑音より大きく普段の話し声より小さい値に調整してください。大きな話し声は認識されることがあります。",

@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "transcribing_active": "Transcribiendo",
+        "translating_active": "Traduciendo",
+        "reconnecting_short": "Reconectando…",
         "input_threshold": "Umbral de entrada",
         "input_level": "Nivel de entrada",
         "input_threshold_hint": "Activa esta opción para silenciar los sonidos por debajo del umbral. Durante la escucha, ajústalo entre el ruido de fondo y el volumen normal de tu voz. Las voces más fuertes aún se pueden reconocer.",

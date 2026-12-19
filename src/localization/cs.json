@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "transcribing_active": "Přepisuji",
+        "translating_active": "Překládám",
+        "reconnecting_short": "Obnovuji spojení…",
         "input_threshold": "Práh hlasitosti",
         "input_level": "Hlasitost vstupu",
         "input_threshold_hint": "Po zapnutí se ztlumí zvuky pod nastaveným prahem. Při poslechu nastavte práh nad úroveň okolního hluku a pod hlasitost běžné řeči. Hlasitější hlasy mohou být stále rozpoznány.",

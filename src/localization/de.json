@@ -1,5 +1,8 @@
 {
     "voice_tool": {
+        "transcribing_active": "Transkription läuft",
+        "translating_active": "Übersetzung läuft",
+        "reconnecting_short": "Verbinde erneut…",
         "input_threshold": "Eingangsschwelle",
         "input_level": "Eingangspegel",
         "input_threshold_hint": "Wenn aktiviert, werden Geräusche unterhalb der Schwelle stummgeschaltet. Stelle sie beim Zuhören zwischen Hintergrundgeräuschen und deiner normalen Sprechlautstärke ein. Lautere Stimmen können weiterhin erkannt werden.",

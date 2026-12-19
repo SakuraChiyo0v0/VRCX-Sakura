@@ -39,6 +39,7 @@ export const STORAGE_KEYS = {
     sidebarWindowWidth: 'VRCX_0_SidebarWindowWidth',
     userDialogMutualView: 'VRCX_0_UserDialogMutualView',
     userDialogProfileHistoryFields: 'VRCX_0_UserDialogProfileHistoryFields',
+    voiceModePrefix: 'VRCX_0_VoiceMode:',
     vrchatLogViewerPrefs: 'VRCX_0_VrchatLogViewerPrefs',
     windowAlwaysOnTop: 'VRCX_0_WindowAlwaysOnTop',
     windowDisplayMode: 'VRCX_0_WindowDisplayMode'

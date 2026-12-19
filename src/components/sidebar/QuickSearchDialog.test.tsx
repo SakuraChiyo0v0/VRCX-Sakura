@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppToastOptions } from '@/services/toastService';
 
 const mocks = vi.hoisted(() => ({
+    pinned: vi.fn(async () => '[]'),
+    recent: vi.fn(async (): Promise<string[]> => []),
     setRgb: vi.fn(),
     triggerToolByKey: vi.fn(() => Promise.resolve()),
     directAccessParse: vi.fn(() => Promise.resolve(false)),
@@ -60,7 +62,15 @@ vi.mock('@/services/vrcx0CssLayerService', () => ({
 }));
 
 vi.mock('@/services/toolActionService', () => ({
+    isToolCapabilityAvailable: () => true,
     triggerToolByKey: mocks.triggerToolByKey
+}));
+
+vi.mock('@/repositories/configRepository', () => ({
+    default: { getString: mocks.pinned }
+}));
+vi.mock('@/services/toolRecentService', () => ({
+    getRecentToolKeys: mocks.recent
 }));
 
 vi.mock('@/services/directAccessService', () => ({
@@ -202,6 +212,34 @@ describe('QuickSearchDialog', () => {
 
         expect(screen.getByText('side_panel.search_recent')).toBeTruthy();
         expect(screen.getByText('Recent World')).toBeTruthy();
+    });
+
+    it('shows pinned tools first, deduplicates recent tools and only opens a page on selection', async () => {
+        mocks.pinned.mockResolvedValueOnce(
+            '["voice-transcription","vrc-photos"]'
+        );
+        mocks.recent.mockResolvedValueOnce(['gallery', 'voice-transcription']);
+        const onOpenChange = vi.fn();
+        const input = renderQuickSearch(onOpenChange);
+        const voice = await screen.findByText('voice_tool.title');
+        const gallery = screen.getByText('view.tools.pictures.gallery');
+        expect(
+            voice.compareDocumentPosition(gallery) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        expect(
+            screen.queryByText('view.tools.pictures.pictures.vrc_photos')
+        ).toBeNull();
+        expect(mocks.triggerToolByKey).not.toHaveBeenCalled();
+        fireEvent.change(input, { target: { value: 'unmatched-xyz' } });
+        expect(screen.queryByText('voice_tool.title')).toBeNull();
+        fireEvent.change(input, { target: { value: '' } });
+        fireEvent.click(await screen.findByText('voice_tool.title'));
+        expect(mocks.triggerToolByKey).toHaveBeenCalledWith(
+            'voice-transcription',
+            expect.anything()
+        );
+        expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 
     it('advertises direct access in the empty search slot', () => {
