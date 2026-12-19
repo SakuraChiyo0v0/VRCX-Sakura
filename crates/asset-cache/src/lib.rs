@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod cleanup;
 pub mod downloads;
 pub mod scan;
+pub mod stage;
 
 pub fn asset_id(file_id: &str, variant: &str) -> String {
     let digest = Sha256::new()

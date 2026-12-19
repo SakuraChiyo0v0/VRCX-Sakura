@@ -46,7 +46,11 @@ export function collectorMessage(
     return info.managed ? 'active' : 'ready';
 }
 
-export function collectorTime(value: string | null, language: string) {
+export function collectorTime(
+    value: string | null,
+    language: string,
+    seconds = false
+) {
     if (!value) return '—';
     return formatDateTimeWithPreferences(
         value,
@@ -54,20 +58,32 @@ export function collectorTime(value: string | null, language: string) {
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
-            minute: '2-digit'
+            minute: '2-digit',
+            second: seconds ? '2-digit' : undefined
         },
         { appLocale: language }
     );
 }
 
 /** Collector health uses "RFC3339 / RFC3339" or "RFC3339 / open". */
+export function collectorGapSeconds(value?: string | null) {
+    const parts = value?.split('/').map((part) => part.trim());
+    if (!parts || parts.length !== 2) return null;
+    const delta = Date.parse(parts[1]) - Date.parse(parts[0]);
+    return Number.isFinite(delta) && delta >= 0
+        ? Math.round(delta / 1000)
+        : null;
+}
+
 export function collectorGap(value: string, language: string, ongoing: string) {
     const parts = value.split('/').map((part) => part.trim());
     if (parts.length !== 2) return '—';
     const [from, to] = parts;
     const start = new Date(from);
     if (!Number.isFinite(start.getTime())) return '—';
-    const label = collectorTime(from, language);
+    const seconds = collectorGapSeconds(value);
+    const precise = seconds !== null && seconds < 60;
+    const label = collectorTime(from, language, precise);
     if (to === 'open') return `${label} – ${ongoing}`;
     const end = new Date(to);
     if (!Number.isFinite(end.getTime()) || end < start) return '—';
@@ -75,9 +91,13 @@ export function collectorGap(value: string, language: string, ongoing: string) {
         start.toDateString() === end.toDateString()
             ? formatDateTimeWithPreferences(
                   to,
-                  { hour: '2-digit', minute: '2-digit' },
+                  {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: precise ? '2-digit' : undefined
+                  },
                   { appLocale: language }
               )
-            : collectorTime(to, language);
+            : collectorTime(to, language, precise);
     return `${label} – ${until}`;
 }

@@ -69,7 +69,8 @@ function AccountNasStatus({ owner }: { owner: string }) {
         message === 'unavailable' ||
         info.releasing ||
         buffering ||
-        (info.localIsolated ?? 0) > 0 ||
+        // Held history survives recovery. Only an ongoing gap affects health.
+        /\/\s*open\s*$/.test(info.gap ?? '') ||
         (info.managed && info.localStandby === false) ||
         (info.managed && (message !== 'active' || info.pending > 0));
     const description = t(`${scope}.${message}`);

@@ -16,7 +16,11 @@ import type {
     CollectorStatus,
     DatasetSyncStatus
 } from '@/services/datasetSyncService';
-import { collectorGap, collectorTime } from '@/services/useCollectorStatus';
+import {
+    collectorGap,
+    collectorGapSeconds,
+    collectorTime
+} from '@/services/useCollectorStatus';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
@@ -150,6 +154,11 @@ describe('NAS collection mode', () => {
         const start = '2026-12-16T18:27:56.284803982+00:00';
         const end = '2026-12-16T18:31:02.153248476+00:00';
         const nextDay = '2026-12-17T18:31:02.153248476+00:00';
+        const closed =
+            '2026-12-19T12:06:22.304721677+00:00 / 2026-12-19T12:06:50.339749551+00:00';
+        expect(collectorGapSeconds(closed)).toBe(28);
+        expect(collectorGapSeconds(start + ' / open')).toBeNull();
+        expect(collectorGap(closed, 'zh-CN', '至今')).toMatch(/:22.*:50/);
         const first = collectorTime(start, 'zh-CN');
         expect(first).not.toBe('-');
         const short = collectorGap(`${start} / ${end}`, 'zh-CN', '至今');

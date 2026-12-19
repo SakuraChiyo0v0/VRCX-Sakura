@@ -766,5 +766,6 @@ impl WebClient {
 mod tests;
 
 mod download_speed;
+mod world_transfer;
 
 pub use download_speed::{is_vrchat_asset_download_url, DownloadSpeedTransferMetrics};

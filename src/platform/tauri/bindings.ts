@@ -52,6 +52,33 @@ export const commands = {
             'asset_bundle__clean_old_versions',
             { owner, token, items }
         ),
+    assetBundleStageWorld: (
+        owner: string,
+        token: string,
+        key: WorldMapping,
+        entry: Entry
+    ) =>
+        __TAURI_INVOKE<string>('asset_bundle__stage_world', {
+            owner,
+            token,
+            key,
+            entry
+        }),
+    assetBundleDownloadTestWorld: (
+        owner: string,
+        id: string,
+        key: WorldMapping
+    ) =>
+        __TAURI_INVOKE<[string, string]>('asset_bundle__download_test_world', {
+            owner,
+            id,
+            key
+        }),
+    assetBundleWorldTransferProgress: (id: string, cancel: boolean) =>
+        __TAURI_INVOKE<[number, number]>(
+            'asset_bundle__world_transfer_progress',
+            { id, cancel }
+        ),
     assetBundleRecentDownloads: () =>
         __TAURI_INVOKE<GameDownload[]>('asset_bundle__recent_downloads'),
     assetBundleCheckVrchatCache: (

@@ -73,6 +73,7 @@ mod notifications;
 mod registry_backup;
 mod social_ops;
 mod telemetry;
+mod world_transfer;
 
 use background_ticks::{
     run_background_discord_tick, run_background_presence_tick, BackgroundTickContext,

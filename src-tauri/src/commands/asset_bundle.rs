@@ -6,7 +6,8 @@ use crate::error::AppError;
 use crate::state::AppState;
 use tauri::State;
 use vrcx_0_host_desktop::asset_bundle_cache::{
-    self, CacheCheckResult, CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, GameDownload,
+    self, CacheCheckResult, CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, Entry,
+    GameDownload, WorldMapping,
 };
 
 #[tauri::command]
@@ -42,6 +43,61 @@ pub async fn asset_bundle__clean_old_versions(
         asset_bundle_cache::clean_old_versions(&token, &items)
     })
     .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn asset_bundle__stage_world(
+    state: State<'_, AppState>,
+    owner: String,
+    token: String,
+    key: WorldMapping,
+    entry: Entry,
+) -> Result<String, AppError> {
+    require_host_capability(HostCapability::VrchatPathDiscovery)?;
+    let host = state.runtime_host();
+    let scope = host
+        .require_active_scope("Stage native world")
+        .map_err(|e| AppError::Custom(e.to_string()))?;
+    if scope.current_user_id != owner {
+        return Err(AppError::Custom("Account changed".into()));
+    }
+    run_blocking("stage native world in isolated cache", move || {
+        asset_bundle_cache::stage_world(&token, &key, &entry)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn asset_bundle__download_test_world(
+    state: State<'_, AppState>,
+    owner: String,
+    id: String,
+    key: WorldMapping,
+) -> Result<(String, String), AppError> {
+    require_host_capability(HostCapability::VrchatPathDiscovery)?;
+    Ok(
+        match state
+            .runtime_host()
+            .download_test_world(owner, id, key)
+            .await
+        {
+            Ok(path) => ("done".into(), path),
+            Err(reason) => (reason.into(), String::new()),
+        },
+    )
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn asset_bundle__world_transfer_progress(
+    state: State<'_, AppState>,
+    id: String,
+    cancel: bool,
+) -> (u32, u32) {
+    let [received, total] = state.runtime_host().world_transfer_progress(&id, cancel);
+    (received, total)
 }
 
 #[tauri::command]

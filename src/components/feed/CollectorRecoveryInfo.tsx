@@ -1,7 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
 import type { CollectorStatus } from '@/services/datasetSyncService';
-import { collectorGap } from '@/services/useCollectorStatus';
+import {
+    collectorGap,
+    collectorGapSeconds
+} from '@/services/useCollectorStatus';
 import { usePreferencesStore } from '@/state/preferencesStore';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
@@ -21,6 +24,7 @@ export function CollectorRecoveryInfo({
     const disabled = usePreferencesStore(
         (state) => state.feedPersistenceDisabled
     );
+    const seconds = collectorGapSeconds(info.gap);
     const waiting =
         unavailable || !info.ready || !info.online || info.releasing;
     return (
@@ -64,13 +68,19 @@ export function CollectorRecoveryInfo({
             )}
             {info.gap && (
                 <span>
-                    {t(`${scope}.gap`, {
-                        gap: collectorGap(
-                            info.gap,
-                            i18n?.language,
-                            t(`${scope}.ongoing`)
-                        )
-                    })}
+                    {t(
+                        seconds === null
+                            ? `${scope}.gap`
+                            : `${scope}.gap_closed`,
+                        {
+                            seconds,
+                            gap: collectorGap(
+                                info.gap,
+                                i18n?.language,
+                                t(`${scope}.ongoing`)
+                            )
+                        }
+                    )}
                 </span>
             )}
         </>

@@ -7,12 +7,13 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::vrchat_paths;
-use vrcx_0_asset_cache::{asset_id, asset_version, catalog::CacheStore, cleanup, downloads, scan};
+pub use vrcx_0_asset_cache::{asset_id, asset_version};
 pub use vrcx_0_asset_cache::{
     catalog::CacheSnapshot,
     cleanup::{CacheCleanupItem, CacheCleanupStatus},
     downloads::GameDownload,
 };
+use vrcx_0_asset_cache::{catalog::CacheStore, cleanup, downloads, scan};
 
 pub fn recent_downloads() -> std::io::Result<Vec<GameDownload>> {
     downloads::recent(&vrchat_paths::vrchat_app_data())
@@ -108,6 +109,36 @@ pub fn scan_inventory() -> std::io::Result<CacheSnapshot> {
         cleanup_token: allow_local_cleanup(&root).then(|| token.clone()),
         local_root: Some(token),
     })
+}
+
+pub use vrcx_0_asset_cache::{catalog::WorldMapping, scan::Entry};
+
+pub fn stage_world(token: &str, key: &WorldMapping, entry: &Entry) -> std::io::Result<String> {
+    use std::sync::Mutex;
+    static STAGING: Mutex<()> = Mutex::new(());
+    let _guard = STAGING
+        .try_lock()
+        .map_err(|_| std::io::Error::other("World staging busy"))?;
+    let root = configured_root()?;
+    let invalid = || std::io::Error::other("Refresh the local world cache and check the version");
+    if !key.valid()
+        || !matches!(chrono::Utc::now().timestamp() - key.checked_at, 0..=120)
+        || !allow_local_cleanup(&root)
+        || root_token(&root)? != token
+    {
+        return Err(invalid());
+    }
+    if entry.directory != key.directory || entry.version != key.version {
+        return Err(invalid());
+    }
+    // The staging operation re-reads this exact entry and compares it with the preview.
+    let temp = vrcx_0_asset_cache::stage::stage(&root, entry)?;
+    if root_token(&configured_root()?)? != token {
+        return Err(invalid());
+    }
+    let path = temp.path().to_str().ok_or_else(invalid)?.to_owned();
+    let _ = temp.keep();
+    Ok(path)
 }
 
 pub fn clean_old_versions(

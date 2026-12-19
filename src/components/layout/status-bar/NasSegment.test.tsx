@@ -81,6 +81,19 @@ describe('NAS status bar', () => {
     });
     it.each([
         ['active', {}, 'status-online'],
+        [
+            'active',
+            {
+                localIsolated: 278,
+                localStandby: true,
+                localBuffered: 6,
+                localPending: 0,
+                gap: '2026-12-19T12:06:22Z / 2026-12-19T12:06:50Z'
+            },
+            'status-online'
+        ],
+        ['active', { localIsolated: 278, localPending: 1 }, 'status-active'],
+        ['active', { gap: '2026-12-19T12:06:22Z / open' }, 'status-active'],
         ['ready', { managed: false }, 'bg-muted'],
         ['attention', { ready: false }, 'status-active'],
         ['return', { releasing: true }, 'status-active'],
