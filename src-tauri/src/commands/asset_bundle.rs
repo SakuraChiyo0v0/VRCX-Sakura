@@ -89,7 +89,7 @@ pub async fn asset_bundle__download_test_world(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn asset_bundle__world_transfer_progress(
     state: State<'_, AppState>,
