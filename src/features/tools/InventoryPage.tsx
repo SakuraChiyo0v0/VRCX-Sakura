@@ -687,6 +687,11 @@ export function InventoryPage() {
                 file={inventory.cropRequest?.file || null}
                 aspectRatio={inventory.cropRequest?.aspectRatio || 1}
                 title={t('dialog.change_content_image.upload')}
+                description={
+                    inventory.cropRequest?.sourceWasGif
+                        ? t('dialog.gallery_icons.gif_sticker_crop_description')
+                        : undefined
+                }
                 onOpenChange={(open) => {
                     if (!open) {
                         inventory.closeCropRequest();

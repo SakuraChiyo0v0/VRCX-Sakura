@@ -86,6 +86,36 @@ pub async fn app__resize_image_to_fit_limits(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__gif_to_emoji_spritesheet(
+    state: State<'_, AppState>,
+    base64data: String,
+    frames: u32,
+    fps: u32,
+) -> Result<String, AppError> {
+    let media = state.runtime_host().media().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        media.gif_to_emoji_spritesheet(&base64data, frames, fps)
+    })
+    .await
+    .map_err(|error| AppError::Custom(format!("GIF sprite sheet task failed: {error}")))?
+    .map_err(AppError::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__gif_to_png(
+    state: State<'_, AppState>,
+    base64data: String,
+) -> Result<String, AppError> {
+    let media = state.runtime_host().media().clone();
+    tauri::async_runtime::spawn_blocking(move || media.gif_to_png(&base64data))
+        .await
+        .map_err(|error| AppError::Custom(format!("GIF conversion task failed: {error}")))?
+        .map_err(AppError::from)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__crop_all_prints(
     state: State<'_, AppState>,
     ugc_folder_path: String,

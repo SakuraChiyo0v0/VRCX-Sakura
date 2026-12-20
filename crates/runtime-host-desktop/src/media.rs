@@ -93,6 +93,27 @@ impl DesktopMediaRuntime {
         Ok(vrcx_0_media::image_processing::resize_image_to_fit_limits_base64(base64_data)?)
     }
 
+    pub fn gif_to_emoji_spritesheet(
+        &self,
+        base64_data: &str,
+        frames: u32,
+        fps: u32,
+    ) -> Result<String> {
+        Ok(
+            vrcx_0_media::image_processing::gif_to_emoji_spritesheet_base64(
+                base64_data,
+                frames,
+                fps,
+            )?,
+        )
+    }
+
+    pub fn gif_to_png(&self, base64_data: &str) -> Result<String> {
+        Ok(vrcx_0_media::image_processing::gif_to_png_base64(
+            base64_data,
+        )?)
+    }
+
     pub fn crop_all_prints(&self, ugc_folder_path: &str) -> Result<()> {
         self.file_access
             .ensure_write_allowed(ugc_folder_path, &self.paths)?;

@@ -775,6 +775,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::host::media::app__save_image_file,
             commands::host::media::app__fetch_ugc_thumbnail,
             commands::host::media::app__resize_image_to_fit_limits,
+            commands::host::media::app__gif_to_emoji_spritesheet,
+            commands::host::media::app__gif_to_png,
             commands::host::screenshots::app__get_extra_screenshot_data,
             commands::host::screenshots::app__get_screenshot_metadata,
             commands::host::screenshots::app__start_screenshot_library_scan,

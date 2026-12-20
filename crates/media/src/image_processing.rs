@@ -1,6 +1,8 @@
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use image::{AnimationDecoder, ImageFormat};
 
 use crate::error::Error;
 use crate::png::{self as png_mod, ChunkType};
@@ -14,6 +16,122 @@ const PRINT_CANVAS_WIDTH: u32 = 2048;
 const PRINT_CANVAS_HEIGHT: u32 = 1440;
 const PRINT_OFFSET_X: u32 = 64;
 const PRINT_OFFSET_Y: u32 = 69;
+const EMOJI_SPRITESHEET_SIZE: u32 = 1024;
+
+fn decode_base64_image(base64data: &str) -> Result<Vec<u8>, Error> {
+    B64.decode(base64data)
+        .map_err(|e| Error::Custom(format!("base64 decode: {e}")))
+}
+
+fn ensure_gif(raw: &[u8]) -> Result<(), Error> {
+    if !matches!(image::guess_format(raw), Ok(ImageFormat::Gif)) {
+        return Err(Error::Custom("Input is not a GIF image.".into()));
+    }
+    Ok(())
+}
+
+fn decode_gif_frames(raw: Vec<u8>) -> Result<Vec<image::Frame>, Error> {
+    let decoder = image::codecs::gif::GifDecoder::new(Cursor::new(raw))
+        .map_err(|e| Error::Custom(format!("decode GIF: {e}")))?;
+    let mut frames = Vec::new();
+    for frame in decoder.into_frames() {
+        let frame = frame.map_err(|e| Error::Custom(format!("decode GIF frame: {e}")))?;
+        if frames.len() >= 2048 {
+            return Err(Error::Custom("GIF contains too many frames.".into()));
+        }
+        frames.push(frame);
+    }
+    if frames.is_empty() {
+        return Err(Error::Custom("GIF contains no frames.".into()));
+    }
+    Ok(frames)
+}
+
+/// Converts the first frame of a GIF into a PNG suitable for the existing crop flow.
+pub fn gif_to_png_base64(base64data: &str) -> Result<String, Error> {
+    let raw = decode_base64_image(base64data)?;
+    ensure_gif(&raw)?;
+    let first_frame = decode_gif_frames(raw)?.remove(0);
+    let img = image::DynamicImage::ImageRgba8(first_frame.into_buffer());
+    Ok(B64.encode(encode_png(&img)?))
+}
+
+/// Samples a GIF onto a 1024x1024 RGBA sprite sheet in 2x2, 4x4, or 8x8 cells.
+pub fn gif_to_emoji_spritesheet_base64(
+    base64data: &str,
+    frames: u32,
+    fps: u32,
+) -> Result<String, Error> {
+    if !(2..=64).contains(&frames) {
+        return Err(Error::Custom(
+            "Animated emoji frame count must be between 2 and 64.".into(),
+        ));
+    }
+    if !(1..=64).contains(&fps) {
+        return Err(Error::Custom(
+            "Animated emoji frame rate must be between 1 and 64 FPS.".into(),
+        ));
+    }
+    let raw = decode_base64_image(base64data)?;
+    ensure_gif(&raw)?;
+    let decoded_frames = decode_gif_frames(raw)?;
+    let mut decoded = Vec::new();
+    let mut timeline = Vec::new();
+    let mut elapsed_ms: f64 = 0.0;
+    for frame in decoded_frames {
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        let delay_ms = if denom == 0 {
+            0.0
+        } else {
+            f64::from(numer) / f64::from(denom)
+        };
+        timeline.push((elapsed_ms, decoded.len()));
+        decoded.push(frame.into_buffer());
+        elapsed_ms += delay_ms.max(1.0);
+    }
+    let grid_size: u32 = if frames <= 4 {
+        2
+    } else if frames <= 16 {
+        4
+    } else {
+        8
+    };
+    let cell_size = EMOJI_SPRITESHEET_SIZE / grid_size;
+    let mut sheet = image::RgbaImage::new(EMOJI_SPRITESHEET_SIZE, EMOJI_SPRITESHEET_SIZE);
+    for output_index in 0..frames {
+        let sample_ms = elapsed_ms * f64::from(output_index) / f64::from(frames);
+        let source_index = timeline
+            .iter()
+            .rev()
+            .find(|(start, _)| *start <= sample_ms)
+            .map(|(_, index)| *index)
+            .unwrap_or(0);
+        let source = &decoded[source_index];
+        let side = source.width().min(source.height());
+        let x = (source.width() - side) / 2;
+        let y = (source.height() - side) / 2;
+        let square = image::imageops::crop_imm(source, x, y, side, side).to_image();
+        let cell = image::imageops::resize(
+            &square,
+            cell_size,
+            cell_size,
+            image::imageops::FilterType::Lanczos3,
+        );
+        image::imageops::overlay(
+            &mut sheet,
+            &cell,
+            i64::from((output_index % grid_size) * cell_size),
+            i64::from((output_index / grid_size) * cell_size),
+        );
+    }
+    let png = encode_png(&image::DynamicImage::ImageRgba8(sheet))?;
+    if png.len() >= MAX_IMAGE_SIZE {
+        return Err(Error::Custom(
+            "Animated emoji sprite sheet exceeds 10 MB.".into(),
+        ));
+    }
+    Ok(B64.encode(png))
+}
 
 pub fn resize_image_to_fit_limits_base64(base64data: &str) -> Result<String, Error> {
     let raw = B64

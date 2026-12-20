@@ -113,6 +113,9 @@ export function GalleryEmojiUploadSettings({
             </Field>
             {emojiAnimType ? (
                 <>
+                    <p className="text-muted-foreground w-full text-sm">
+                        {t('dialog.gallery_icons.gif_emoji_hint')}
+                    </p>
                     <Field className="w-28">
                         <FieldLabel htmlFor="gallery-emoji-animation-fps">
                             {t('dialog.gallery_icons.emoji_animation_fps')}

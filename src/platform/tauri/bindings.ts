@@ -2628,6 +2628,18 @@ export const commands = {
         __TAURI_INVOKE<string>('app__resize_image_to_fit_limits', {
             base64data
         }),
+    appGifToEmojiSpritesheet: (
+        base64data: string,
+        frames: number,
+        fps: number
+    ) =>
+        __TAURI_INVOKE<string>('app__gif_to_emoji_spritesheet', {
+            base64data,
+            frames,
+            fps
+        }),
+    appGifToPng: (base64data: string) =>
+        __TAURI_INVOKE<string>('app__gif_to_png', { base64data }),
     appGetExtraScreenshotData: (path: string, carouselCache: boolean) =>
         __TAURI_INVOKE<string>('app__get_extra_screenshot_data', {
             path,

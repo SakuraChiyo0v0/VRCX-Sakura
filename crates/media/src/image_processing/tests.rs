@@ -52,6 +52,127 @@ fn decoded_dimensions(bytes: &[u8]) -> Result<(u32, u32), Error> {
     Ok((img.width(), img.height()))
 }
 
+fn encode_test_gif(
+    frames: &[(image::Rgba<u8>, u32)],
+    width: u32,
+    height: u32,
+) -> Result<String, Error> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+        for (color, delay_ms) in frames {
+            let pixels = image::RgbaImage::from_pixel(width, height, *color);
+            let frame = image::Frame::from_parts(
+                pixels,
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(*delay_ms, 1),
+            );
+            encoder
+                .encode_frame(frame)
+                .map_err(|e| Error::Custom(format!("gif encode: {e}")))?;
+        }
+    }
+    Ok(B64.encode(bytes))
+}
+
+#[test]
+fn gif_to_emoji_spritesheet_uses_expected_grids_and_preserves_alpha() -> Result<(), Error> {
+    for (frame_count, grid_size) in [(2_u32, 2_u32), (4, 2), (5, 4), (16, 4), (17, 8), (64, 8)] {
+        let input = encode_test_gif(&[(image::Rgba([255, 0, 0, 255]), 50)], 32, 32)?;
+        let output = super::gif_to_emoji_spritesheet_base64(&input, frame_count, 15)?;
+        let bytes = decode_b64(&output)?;
+        assert!(matches!(
+            image::guess_format(&bytes),
+            Ok(image::ImageFormat::Png)
+        ));
+        assert_eq!(decoded_dimensions(&bytes)?, (1024, 1024));
+        let sheet = image::load_from_memory(&bytes)
+            .map_err(|e| Error::Custom(format!("decode sprite sheet: {e}")))?
+            .to_rgba8();
+        let cell_size = 1024 / grid_size;
+        assert_eq!(
+            sheet.get_pixel(cell_size - 1, 0),
+            &image::Rgba([255, 0, 0, 255])
+        );
+        if frame_count < grid_size * grid_size {
+            let next_x = (frame_count % grid_size) * cell_size;
+            let next_y = (frame_count / grid_size) * cell_size;
+            assert_eq!(sheet.get_pixel(next_x, next_y), &image::Rgba([0, 0, 0, 0]));
+        }
+    }
+    let input = encode_test_gif(&[(image::Rgba([0, 0, 255, 0]), 100)], 8, 8)?;
+    let bytes = decode_b64(&super::gif_to_emoji_spritesheet_base64(&input, 2, 15)?)?;
+    assert_eq!(
+        image::load_from_memory(&bytes)
+            .map_err(|e| Error::Custom(format!("decode sprite sheet: {e}")))?
+            .to_rgba8()
+            .get_pixel(0, 0)[3],
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn gif_to_emoji_spritesheet_samples_delays_on_the_timeline() -> Result<(), Error> {
+    let input = encode_test_gif(
+        &[
+            (image::Rgba([255, 0, 0, 255]), 100),
+            (image::Rgba([0, 255, 0, 255]), 100),
+        ],
+        8,
+        8,
+    )?;
+    let bytes = decode_b64(&super::gif_to_emoji_spritesheet_base64(&input, 4, 15)?)?;
+    let sheet = image::load_from_memory(&bytes)
+        .map_err(|e| Error::Custom(format!("decode sprite sheet: {e}")))?
+        .to_rgba8();
+    assert_eq!(sheet.get_pixel(10, 10), &image::Rgba([255, 0, 0, 255]));
+    assert_eq!(sheet.get_pixel(522, 10), &image::Rgba([255, 0, 0, 255]));
+    assert_eq!(sheet.get_pixel(10, 522), &image::Rgba([0, 255, 0, 255]));
+    assert_eq!(sheet.get_pixel(522, 522), &image::Rgba([0, 255, 0, 255]));
+    Ok(())
+}
+
+#[test]
+fn gif_helpers_reject_invalid_inputs_and_limits() -> Result<(), Error> {
+    let gif = encode_test_gif(&[(image::Rgba([1, 2, 3, 255]), 20)], 8, 8)?;
+    assert!(super::gif_to_emoji_spritesheet_base64(&gif, 1, 15).is_err());
+    assert!(super::gif_to_emoji_spritesheet_base64(&gif, 65, 15).is_err());
+    assert!(super::gif_to_emoji_spritesheet_base64(&gif, 4, 0).is_err());
+    assert!(super::gif_to_emoji_spritesheet_base64(&gif, 4, 65).is_err());
+    let png = encode_test_png(8, 8)?;
+    assert!(super::gif_to_png_base64(&png).is_err());
+    assert!(super::gif_to_emoji_spritesheet_base64(&png, 4, 15).is_err());
+    Ok(())
+}
+
+#[test]
+fn gif_to_png_converts_only_the_first_frame() -> Result<(), Error> {
+    let input = encode_test_gif(
+        &[
+            (image::Rgba([255, 0, 0, 255]), 20),
+            (image::Rgba([0, 255, 0, 255]), 20),
+        ],
+        8,
+        8,
+    )?;
+    let bytes = decode_b64(&super::gif_to_png_base64(&input)?)?;
+    assert!(matches!(
+        image::guess_format(&bytes),
+        Ok(image::ImageFormat::Png)
+    ));
+    assert_eq!(decoded_dimensions(&bytes)?, (8, 8));
+    assert_eq!(
+        image::load_from_memory(&bytes)
+            .map_err(|e| Error::Custom(format!("decode PNG: {e}")))?
+            .to_rgba8()
+            .get_pixel(0, 0),
+        &image::Rgba([255, 0, 0, 255])
+    );
+    Ok(())
+}
+
 #[test]
 fn resize_image_to_fit_limits_base64_returns_png_base64() -> Result<(), Error> {
     let input = encode_test_png(16, 12)?;

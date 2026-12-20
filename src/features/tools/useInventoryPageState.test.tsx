@@ -10,7 +10,9 @@ const mediaMocks = vi.hoisted(() => ({
     equipProfileDecoration: vi.fn(),
     getFileList: vi.fn(),
     collectInventoryItems: vi.fn(),
-    unequipProfileDecoration: vi.fn()
+    unequipProfileDecoration: vi.fn(),
+    uploadEmoji: vi.fn(),
+    uploadSticker: vi.fn()
 }));
 
 const maintenanceMocks = vi.hoisted(() => ({
@@ -34,7 +36,8 @@ const runtimeState = vi.hoisted(() => ({
 
 const toastMocks = vi.hoisted(() => ({
     error: vi.fn(),
-    success: vi.fn()
+    success: vi.fn(),
+    warning: vi.fn()
 }));
 
 vi.mock('@/repositories/vrchatMediaRepository', () => ({
@@ -69,6 +72,8 @@ vi.mock('@/services/toastService', () => ({
                     return toastMocks.error(options);
                 case 'success':
                     return toastMocks.success(options);
+                case 'warning':
+                    return toastMocks.warning(options);
                 default:
                     throw new Error('Unhandled toast type: ' + options.type);
             }
@@ -105,6 +110,12 @@ describe('useInventoryPageState', () => {
         mediaMocks.unequipProfileDecoration.mockResolvedValue({
             json: 'OK'
         });
+        mediaMocks.uploadEmoji.mockResolvedValue({
+            json: { id: 'file_emoji' }
+        });
+        mediaMocks.uploadSticker.mockResolvedValue({
+            json: { id: 'file_sticker' }
+        });
         maintenanceMocks.refreshCurrentUser.mockResolvedValue({
             id: 'usr_self'
         });
@@ -112,6 +123,89 @@ describe('useInventoryPageState', () => {
     afterEach(() => {
         cleanup();
         vi.restoreAllMocks();
+    });
+
+    it('converts a GIF emoji to a spritesheet and uploads it as animated', async () => {
+        runtimeState.auth.currentUserSnapshot = { $isVRCPlus: true };
+        vi.spyOn(commands, 'appGifToEmojiSpritesheet').mockResolvedValue(
+            btoa('sprite-sheet')
+        );
+        vi.spyOn(commands, 'appReadClipboardImage').mockResolvedValue({
+            fileName: 'clipboard.gif',
+            mimeType: 'image/gif',
+            dataBase64: btoa('gif')
+        });
+        const { result } = renderHook(() => useInventoryPageState());
+
+        await act(async () => {
+            await result.current.pasteClipboardUpload('emojis');
+        });
+
+        await waitFor(() => {
+            expect(mediaMocks.uploadEmoji).toHaveBeenCalledWith(
+                btoa('sprite-sheet'),
+                expect.objectContaining({
+                    tag: 'emojianimated',
+                    frames: 4,
+                    framesOverTime: 15
+                })
+            );
+        });
+        expect(result.current.cropRequest).toBeNull();
+        expect(result.current.emojiAnimType).toBe(true);
+        expect(result.current.uploadingTarget).toBe('');
+    });
+
+    it('does not upload an original GIF when emoji conversion fails', async () => {
+        runtimeState.auth.currentUserSnapshot = { $isVRCPlus: true };
+        vi.spyOn(commands, 'appGifToEmojiSpritesheet').mockRejectedValue(
+            new Error('bad gif')
+        );
+        vi.spyOn(commands, 'appReadClipboardImage').mockResolvedValue({
+            fileName: 'clipboard.gif',
+            mimeType: 'image/gif',
+            dataBase64: btoa('gif')
+        });
+        const { result } = renderHook(() => useInventoryPageState());
+
+        await act(async () => {
+            await result.current.pasteClipboardUpload('emojis');
+        });
+
+        await waitFor(() => {
+            expect(toastMocks.error).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    title: 'dialog.gallery_icons.gif_emoji_failed'
+                })
+            );
+        });
+        expect(mediaMocks.uploadEmoji).not.toHaveBeenCalled();
+        expect(result.current.uploadingTarget).toBe('');
+    });
+
+    it('converts a GIF sticker to its first PNG frame before cropping', async () => {
+        runtimeState.auth.currentUserSnapshot = { $isVRCPlus: true };
+        vi.spyOn(commands, 'appGifToPng').mockResolvedValue(
+            btoa('first-frame')
+        );
+        vi.spyOn(commands, 'appReadClipboardImage').mockResolvedValue({
+            fileName: 'clipboard.gif',
+            mimeType: 'image/gif',
+            dataBase64: btoa('gif')
+        });
+        const { result } = renderHook(() => useInventoryPageState());
+
+        await act(async () => {
+            await result.current.pasteClipboardUpload('stickers');
+        });
+
+        await waitFor(() => {
+            expect(result.current.cropRequest?.file.type).toBe('image/png');
+        });
+        expect(result.current.cropRequest?.sourceWasGif).toBe(true);
+        expect(result.current.cropRequest?.file.name).toBe('clipboard.png');
+        expect(result.current.uploadingTarget).toBe('');
+        expect(mediaMocks.uploadSticker).not.toHaveBeenCalled();
     });
 
     it.each(['emojis', 'stickers'] as const)(

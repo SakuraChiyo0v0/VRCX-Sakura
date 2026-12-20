@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { resolveProfileDecorationMutation } from '@/domain/entities/inventory';
+import { commands } from '@/platform/tauri/bindings';
 import vrchatMediaRepository, {
     type InventoryItemRecord,
     type MediaFileRecord
@@ -54,6 +55,7 @@ type InventoryCropRequest = {
     file: File;
     settings: InventoryUploadSettings;
     target: InventoryUploadTarget;
+    sourceWasGif?: boolean;
 };
 
 function inventoryAuthTargetKey(authTarget: InventoryAuthTarget) {
@@ -313,59 +315,42 @@ export function useInventoryPageState() {
         throw new Error(`Unsupported inventory upload target: ${target}`);
     }
 
-    function openCropRequest(
-        file: File,
-        target: InventoryUploadTarget,
-        authTarget: InventoryAuthTarget
-    ) {
-        const settings =
-            target === 'emojis'
-                ? parseEmojiUploadSettings(file.name, {
-                      isAnimated: emojiAnimType,
-                      animationStyle: emojiAnimationStyle,
-                      fps: emojiAnimFps,
-                      frames: emojiAnimFrameCount,
-                      loopPingPong: emojiAnimLoopPingPong
-                  })
-                : {
-                      isAnimated: false,
-                      animationStyle: emojiAnimationStyle,
-                      fps: emojiAnimFps,
-                      frames: emojiAnimFrameCount,
-                      loopPingPong: emojiAnimLoopPingPong
-                  };
-        if (target === 'emojis') {
-            setEmojiAnimType(settings.isAnimated);
-            setEmojiAnimationStyle(settings.animationStyle);
-            setEmojiAnimFps(settings.fps);
-            setEmojiAnimFrameCount(settings.frames);
-            setEmojiAnimLoopPingPong(settings.loopPingPong);
+    function applyEmojiSettings(settings: InventoryUploadSettings) {
+        setEmojiAnimType(settings.isAnimated);
+        setEmojiAnimationStyle(settings.animationStyle);
+        setEmojiAnimFps(settings.fps);
+        setEmojiAnimFrameCount(settings.frames);
+        setEmojiAnimLoopPingPong(settings.loopPingPong);
+    }
+
+    function isGifFile(file: File) {
+        return (
+            file.type.toLowerCase() === 'image/gif' || /\.gif$/i.test(file.name)
+        );
+    }
+
+    function base64ToPngFile(base64: string, name: string) {
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+            bytes[index] = binary.charCodeAt(index);
         }
-        setCropRequest({
-            target,
-            file,
-            settings,
-            authTarget,
-            aspectRatio: 1
+        return new File([bytes], name.replace(/\.[^.]+$/, '') + '.png', {
+            type: 'image/png'
         });
     }
 
-    async function confirmCroppedUpload(blob: Blob) {
-        const request = cropRequest;
-        if (
-            !request ||
-            !blob ||
-            !isCurrentInventoryAuthTarget(request.authTarget)
-        ) {
+    async function uploadBase64Asset(
+        target: InventoryUploadTarget,
+        base64Body: string,
+        settings: InventoryUploadSettings,
+        authTarget: InventoryAuthTarget
+    ) {
+        if (!isCurrentInventoryAuthTarget(authTarget)) {
             return;
         }
-        const { target, settings, authTarget } = request;
-        setUploadingTarget(target ?? '');
+        setUploadingTarget(target);
         try {
-            const base64Body = await readFileAsBase64(blob);
-            if (!isCurrentInventoryAuthTarget(authTarget)) {
-                return;
-            }
             const args = await withUploadTimeout(
                 uploadAsset(target, base64Body, settings)
             );
@@ -390,7 +375,12 @@ export function useInventoryPageState() {
             } else {
                 await refreshScope(target, 'custom');
             }
-            toast.add({ type: 'success', title: t('message.upload.success') });
+            if (isCurrentInventoryAuthTarget(authTarget)) {
+                toast.add({
+                    type: 'success',
+                    title: t('message.upload.success')
+                });
+            }
         } catch (error) {
             if (isCurrentInventoryAuthTarget(authTarget)) {
                 toast.add({
@@ -402,7 +392,147 @@ export function useInventoryPageState() {
                 });
             }
         } finally {
-            setUploadingTarget('');
+            if (isCurrentInventoryAuthTarget(authTarget)) {
+                setUploadingTarget('');
+            }
+        }
+    }
+
+    function openCropRequest(
+        file: File,
+        target: InventoryUploadTarget,
+        authTarget: InventoryAuthTarget
+    ) {
+        const settings =
+            target === 'emojis'
+                ? parseEmojiUploadSettings(file.name, {
+                      isAnimated: emojiAnimType,
+                      animationStyle: emojiAnimationStyle,
+                      fps: emojiAnimFps,
+                      frames: emojiAnimFrameCount,
+                      loopPingPong: emojiAnimLoopPingPong
+                  })
+                : {
+                      isAnimated: false,
+                      animationStyle: emojiAnimationStyle,
+                      fps: emojiAnimFps,
+                      frames: emojiAnimFrameCount,
+                      loopPingPong: emojiAnimLoopPingPong
+                  };
+        if (target === 'emojis') {
+            applyEmojiSettings(settings);
+        }
+        if (target === 'emojis' && isGifFile(file)) {
+            const gifSettings = { ...settings, isAnimated: true };
+            applyEmojiSettings(gifSettings);
+            setUploadingTarget(target);
+            void (async () => {
+                try {
+                    const base64 = await readFileAsBase64(file);
+                    if (!isCurrentInventoryAuthTarget(authTarget)) {
+                        setUploadingTarget('');
+                        return;
+                    }
+                    const pngBase64 = await commands.appGifToEmojiSpritesheet(
+                        base64,
+                        gifSettings.frames,
+                        gifSettings.fps
+                    );
+                    if (!isCurrentInventoryAuthTarget(authTarget)) {
+                        setUploadingTarget('');
+                        return;
+                    }
+                    await uploadBase64Asset(
+                        target,
+                        pngBase64,
+                        gifSettings,
+                        authTarget
+                    );
+                } catch {
+                    if (isCurrentInventoryAuthTarget(authTarget)) {
+                        setUploadingTarget('');
+                        toast.add({
+                            type: 'error',
+                            title: t('dialog.gallery_icons.gif_emoji_failed')
+                        });
+                    }
+                }
+            })();
+            return;
+        }
+        if (target === 'stickers' && isGifFile(file)) {
+            setUploadingTarget(target);
+            void (async () => {
+                try {
+                    const base64 = await readFileAsBase64(file);
+                    if (!isCurrentInventoryAuthTarget(authTarget)) {
+                        setUploadingTarget('');
+                        return;
+                    }
+                    const pngBase64 = await commands.appGifToPng(base64);
+                    if (!isCurrentInventoryAuthTarget(authTarget)) {
+                        setUploadingTarget('');
+                        return;
+                    }
+                    setUploadingTarget('');
+                    toast.add({
+                        type: 'warning',
+                        title: t('dialog.gallery_icons.gif_sticker_notice')
+                    });
+                    setCropRequest({
+                        target,
+                        file: base64ToPngFile(pngBase64, file.name),
+                        settings,
+                        authTarget,
+                        aspectRatio: 1,
+                        sourceWasGif: true
+                    });
+                } catch {
+                    if (isCurrentInventoryAuthTarget(authTarget)) {
+                        setUploadingTarget('');
+                        toast.add({
+                            type: 'error',
+                            title: t('dialog.gallery_icons.gif_sticker_failed')
+                        });
+                    }
+                }
+            })();
+            return;
+        }
+        setCropRequest({
+            target,
+            file,
+            settings,
+            authTarget,
+            aspectRatio: 1
+        });
+    }
+
+    async function confirmCroppedUpload(blob: Blob) {
+        const request = cropRequest;
+        if (
+            !request ||
+            !blob ||
+            !isCurrentInventoryAuthTarget(request.authTarget)
+        ) {
+            return;
+        }
+        const { target, settings, authTarget } = request;
+        setUploadingTarget(target ?? '');
+        try {
+            const base64Body = await readFileAsBase64(blob);
+            await uploadBase64Asset(target, base64Body, settings, authTarget);
+        } catch (error) {
+            if (isCurrentInventoryAuthTarget(authTarget)) {
+                toast.add({
+                    type: 'error',
+                    title:
+                        error instanceof Error
+                            ? error.message
+                            : t('message.upload.error')
+                });
+            }
+        } finally {
             setCropRequest(null);
         }
     }
