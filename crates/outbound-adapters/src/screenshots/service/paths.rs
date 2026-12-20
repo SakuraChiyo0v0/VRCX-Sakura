@@ -4,13 +4,31 @@ use std::sync::atomic::AtomicI64;
 pub(super) const SCREENSHOT_READY_RETRY_COUNT: usize = 10;
 pub(super) const SCREENSHOT_READY_RETRY_DELAY: Duration = Duration::from_secs(1);
 pub(super) const SCREENSHOT_CONTENT_FOLDERS: [&str; 3] = ["Prints", "Stickers", "Emoji"];
-pub(super) const SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES: u64 = 500 * 1024 * 1024;
-pub(super) const SCREENSHOT_THUMBNAIL_TARGET_BYTES: u64 = 256 * 1024 * 1024;
-pub(super) const SCREENSHOT_DETAIL_HARD_LIMIT_BYTES: u64 = 1024 * 1024 * 1024;
-pub(super) const SCREENSHOT_DETAIL_TARGET_BYTES: u64 = 800 * 1024 * 1024;
+// Grid thumbnails average ~11 KB, so the whole library fits well inside 2 GB.
+pub(super) const SCREENSHOT_THUMBNAIL_HARD_LIMIT_BYTES: u64 = 2048 * 1024 * 1024;
+pub(super) const SCREENSHOT_THUMBNAIL_TARGET_BYTES: u64 = 1536 * 1024 * 1024;
+// Detail previews average ~150 KB, so a large library needs more headroom.
+pub(super) const SCREENSHOT_DETAIL_HARD_LIMIT_BYTES: u64 = 3072 * 1024 * 1024;
+pub(super) const SCREENSHOT_DETAIL_TARGET_BYTES: u64 = 2560 * 1024 * 1024;
 pub(super) const SCREENSHOT_THUMBNAIL_CLEANUP_INTERVAL_SECONDS: i64 = 60;
 
 pub(super) static SCREENSHOT_THUMBNAIL_LAST_CLEANUP_AT: AtomicI64 = AtomicI64::new(0);
+
+/// Decode slots for grid thumbnails. A full 8K PNG decode dominates the cost,
+/// so leave half the cores to the UI and the rest of the gallery pipeline.
+pub(super) fn thumbnail_generation_slots() -> usize {
+    std::thread::available_parallelism()
+        .map(|parallelism| parallelism.get())
+        .unwrap_or(4)
+        .saturating_div(2)
+        .clamp(2, 6)
+}
+
+/// Decode slots for detail previews. Kept small so opening a photo stays
+/// responsive while the grid is still warming up.
+pub(super) fn detail_generation_slots() -> usize {
+    2
+}
 
 pub(super) fn is_png_path(path: &Path) -> bool {
     path.extension()

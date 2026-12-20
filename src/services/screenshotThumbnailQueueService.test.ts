@@ -10,7 +10,10 @@ vi.mock('@/platform/tauri/bindings', () => ({
     }
 }));
 
-import { requestScreenshotThumbnail } from './screenshotThumbnailQueueService';
+import {
+    MAX_ACTIVE_THUMBNAIL_REQUESTS,
+    requestScreenshotThumbnail
+} from './screenshotThumbnailQueueService';
 
 function deferred<T>() {
     let resolve!: (value: T) => void;
@@ -27,37 +30,39 @@ describe('screenshotThumbnailQueue', () => {
         mocks.ensureScreenshotThumbnail.mockReset();
     });
 
-    it('limits active requests to two and starts queued work in FIFO order', async () => {
-        const first = deferred<string>();
-        const second = deferred<string>();
-        const third = deferred<string>();
-        mocks.ensureScreenshotThumbnail
-            .mockReturnValueOnce(first.promise)
-            .mockReturnValueOnce(second.promise)
-            .mockReturnValueOnce(third.promise);
+    it('limits active requests and starts queued work in FIFO order', async () => {
+        const limit = MAX_ACTIVE_THUMBNAIL_REQUESTS;
+        const tasks = Array.from({ length: limit + 1 }, () =>
+            deferred<string>()
+        );
+        tasks.forEach((task) =>
+            mocks.ensureScreenshotThumbnail.mockReturnValueOnce(task.promise)
+        );
 
-        const firstRequest = requestScreenshotThumbnail('first.png');
-        const secondRequest = requestScreenshotThumbnail('second.png');
-        const thirdRequest = requestScreenshotThumbnail('third.png');
+        const requests = tasks.map((_, index) =>
+            requestScreenshotThumbnail(`photo-${index}.png`)
+        );
 
-        expect(mocks.ensureScreenshotThumbnail.mock.calls).toEqual([
-            ['first.png'],
-            ['second.png']
-        ]);
+        // Only the first `limit` requests may start; the rest stay queued.
+        expect(mocks.ensureScreenshotThumbnail).toHaveBeenCalledTimes(limit);
+        expect(mocks.ensureScreenshotThumbnail).toHaveBeenNthCalledWith(
+            limit,
+            `photo-${limit - 1}.png`
+        );
 
-        first.resolve('first');
-        await firstRequest.promise;
+        tasks[0].resolve('first');
+        await requests[0].promise;
         await vi.waitFor(() => {
             expect(mocks.ensureScreenshotThumbnail).toHaveBeenNthCalledWith(
-                3,
-                'third.png'
+                limit + 1,
+                `photo-${limit}.png`
             );
         });
 
-        second.resolve('second');
-        third.resolve('third');
-        await expect(secondRequest.promise).resolves.toBe('second');
-        await expect(thirdRequest.promise).resolves.toBe('third');
+        tasks
+            .slice(1)
+            .forEach((task, index) => task.resolve(`photo-${index + 1}`));
+        await Promise.all(requests.slice(1).map((request) => request.promise));
     });
 
     it('coalesces subscribers for the same path without cancelling started work', async () => {
@@ -93,14 +98,15 @@ describe('screenshotThumbnailQueue', () => {
     });
 
     it('rejects queued work after its last subscriber cancels', async () => {
-        const first = deferred<string>();
-        const second = deferred<string>();
-        mocks.ensureScreenshotThumbnail
-            .mockReturnValueOnce(first.promise)
-            .mockReturnValueOnce(second.promise);
+        const limit = MAX_ACTIVE_THUMBNAIL_REQUESTS;
+        const active = Array.from({ length: limit }, () => deferred<string>());
+        active.forEach((task) =>
+            mocks.ensureScreenshotThumbnail.mockReturnValueOnce(task.promise)
+        );
 
-        const firstRequest = requestScreenshotThumbnail('active-a.png');
-        const secondRequest = requestScreenshotThumbnail('active-b.png');
+        const activeRequests = active.map((_, index) =>
+            requestScreenshotThumbnail(`active-${index}.png`)
+        );
         const cancelled = requestScreenshotThumbnail('cancelled.png');
         const cancellation = expect(cancelled.promise).rejects.toThrow(
             'Thumbnail request cancelled.'
@@ -109,41 +115,38 @@ describe('screenshotThumbnailQueue', () => {
         cancelled.cancel();
         await cancellation;
 
-        first.resolve('a');
-        second.resolve('b');
-        await Promise.all([firstRequest.promise, secondRequest.promise]);
+        active.forEach((task) => task.resolve('done'));
+        await Promise.all(activeRequests.map((request) => request.promise));
         expect(mocks.ensureScreenshotThumbnail).not.toHaveBeenCalledWith(
             'cancelled.png'
         );
     });
 
     it('releases a concurrency slot after an active request fails', async () => {
-        const first = deferred<string>();
-        const second = deferred<string>();
-        const third = deferred<string>();
-        mocks.ensureScreenshotThumbnail
-            .mockReturnValueOnce(first.promise)
-            .mockReturnValueOnce(second.promise)
-            .mockReturnValueOnce(third.promise);
+        const limit = MAX_ACTIVE_THUMBNAIL_REQUESTS;
+        const tasks = Array.from({ length: limit + 1 }, () =>
+            deferred<string>()
+        );
+        tasks.forEach((task) =>
+            mocks.ensureScreenshotThumbnail.mockReturnValueOnce(task.promise)
+        );
 
-        const firstRequest = requestScreenshotThumbnail('failed.png');
-        const secondRequest = requestScreenshotThumbnail('active.png');
-        const thirdRequest = requestScreenshotThumbnail('next.png');
-        const failure = expect(firstRequest.promise).rejects.toThrow('failed');
+        const requests = tasks.map((_, index) =>
+            requestScreenshotThumbnail(`photo-${index}.png`)
+        );
+        const failure = expect(requests[0].promise).rejects.toThrow('failed');
 
-        first.reject(new Error('failed'));
+        tasks[0].reject(new Error('failed'));
         await failure;
         await vi.waitFor(() => {
             expect(mocks.ensureScreenshotThumbnail).toHaveBeenNthCalledWith(
-                3,
-                'next.png'
+                limit + 1,
+                `photo-${limit}.png`
             );
         });
 
-        second.resolve('active');
-        third.resolve('next');
-        await expect(secondRequest.promise).resolves.toBe('active');
-        await expect(thirdRequest.promise).resolves.toBe('next');
+        tasks.slice(1).forEach((task) => task.resolve('ok'));
+        await Promise.all(requests.slice(1).map((request) => request.promise));
     });
 
     it('rejects empty paths without calling the repository', async () => {

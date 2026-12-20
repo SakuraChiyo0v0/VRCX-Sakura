@@ -10,8 +10,11 @@ use sha2::{Digest, Sha256};
 
 use crate::error::Error;
 
-const THUMBNAIL_WIDTH: u32 = 320;
-const THUMBNAIL_HEIGHT: u32 = 180;
+// Sized for a 2x grid on high-DPI displays. The grid is fluid, so 320x180 was
+// upscaled visibly on a wide window. Raising it re-keys the cache, so existing
+// thumbnails regenerate once.
+const THUMBNAIL_WIDTH: u32 = 640;
+const THUMBNAIL_HEIGHT: u32 = 360;
 const THUMBNAIL_DIMENSION_KEY: &str = "cover_16x9";
 const THUMBNAIL_RESIZE_FILTER_KEY: &str = "fir_hamming_native_color_v2";
 const THUMBNAIL_SHARPEN_KEY: &str = "unsharpen_0_35_8";
@@ -181,6 +184,15 @@ fn validate_source_dimensions((width, height): (u32, u32)) -> Result<(), Error> 
     Ok(())
 }
 
+/// Keeps an IO failure distinguishable from a genuinely bad image, so callers
+/// can retry a dropped network share without re-decoding a corrupt file.
+fn map_decode_error(error: image::ImageError, context: &str) -> Error {
+    match error {
+        image::ImageError::IoError(error) => Error::Io(error),
+        other => Error::Custom(format!("{context}: {other}")),
+    }
+}
+
 fn decode_screenshot_image(source_path: &Path) -> Result<DynamicImage, Error> {
     if !source_path
         .extension()
@@ -189,14 +201,14 @@ fn decode_screenshot_image(source_path: &Path) -> Result<DynamicImage, Error> {
         let (size, _) = screenshot_thumbnail_source_state(source_path)?;
         validate_screenshot_thumbnail_source(source_path, size)?;
         return image::open(source_path)
-            .map_err(|error| Error::Custom(format!("decode screenshot image: {error}")));
+            .map_err(|error| map_decode_error(error, "decode screenshot image"));
     }
     // Reuse the same buffered file for PNG validation and decoding on network shares.
     let file = std::fs::File::open(source_path)?;
     validate_source_size(file.metadata()?.len() as i64)?;
     let reader = BufReader::with_capacity(256 * 1024, file);
     let mut limits = Limits::default();
-    let decode_error = |error| Error::Custom(format!("decode screenshot PNG: {error}"));
+    let decode_error = |error| map_decode_error(error, "decode screenshot PNG");
     let mut decoder = PngDecoder::with_limits(reader, limits.clone()).map_err(decode_error)?;
     validate_source_dimensions(decoder.dimensions())?;
     // Keep ImageReader::decode's allocation guard before allocating the pixel buffer.

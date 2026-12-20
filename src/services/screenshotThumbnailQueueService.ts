@@ -1,6 +1,8 @@
 import { commands } from '@/platform/tauri/bindings';
 
-const MAX_ACTIVE_THUMBNAIL_REQUESTS = 2;
+// Keeps the backend decode slots busy. Extra requests simply wait on the
+// backend limiter, so a higher ceiling here never over-subscribes decoding.
+export const MAX_ACTIVE_THUMBNAIL_REQUESTS = 6;
 
 interface ThumbnailTask {
     key: string;

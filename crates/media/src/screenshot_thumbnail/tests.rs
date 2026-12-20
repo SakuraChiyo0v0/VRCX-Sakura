@@ -51,7 +51,7 @@ fn write_bmp_header(path: &Path, width: i32, height: i32) {
 }
 
 #[test]
-fn thumbnail_encoding_produces_a_320_by_180_webp() {
+fn thumbnail_encoding_produces_a_16x9_webp() {
     let dir = TestDir::new("encode");
     let source = dir.path.join("source.png");
     write_png(&source, 64, 32);

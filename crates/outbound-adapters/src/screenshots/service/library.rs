@@ -3,7 +3,7 @@ use super::metadata::is_screenshot_content_asset_path;
 use super::paths::{now_rfc3339, option_string, path_string, unix_time_millis};
 use super::thumbnail::{
     delete_stale_thumbnail_cache_for_source, delete_thumbnail_cache_for_source_paths,
-    ensure_screenshot_thumbnail_in_root,
+    ensure_screenshot_thumbnail_in_root, prewarm_screenshot_thumbnails,
 };
 use super::{
     get_screenshot_metadata, read_image_dimensions, screenshot_image_content_type, HashSet,
@@ -366,13 +366,53 @@ pub fn start_screenshot_library_scan(
                 tracing::warn!(%error, "failed to relink missing screenshot favorites");
             }
         }
+
         status.last_scan_at = Some(now_rfc3339());
         status.error = (!errors.is_empty()).then(|| errors.join(" "));
         cache_for_scan.finish_scan(status.clone());
         event_bus.emit(status);
+
+        // Warm the primary directory only after the scan reports finished, so
+        // the gallery is usable immediately and thumbnails fill in behind it.
+        let primary = directories.primary().to_owned();
+        if !primary.is_empty() && !stop_token.is_stop_requested() {
+            let generated = prewarm_screenshot_thumbnails_for_root(
+                &cache_for_scan,
+                &thumbnail_cache_dir,
+                &primary,
+                &stop_token,
+            );
+            tracing::debug!(generated, "prewarmed screenshot thumbnails");
+        }
     });
 
     cache.scan_status()
+}
+
+/// Warms grid thumbnails for an already-indexed root. The primary directory is
+/// scanned without generating thumbnails, so this fills the cache in the
+/// background instead of making the gallery decode on demand while scrolling.
+pub fn prewarm_screenshot_thumbnails_for_root(
+    cache: &MetadataCacheDb,
+    thumbnail_cache_dir: &Path,
+    root: &str,
+    stop_token: &TaskStopToken,
+) -> usize {
+    if root.is_empty() || !Path::new(root).is_dir() {
+        return 0;
+    }
+    let entries: Vec<(String, i64, i64)> = cache
+        .library_file_states(root)
+        .into_iter()
+        .map(|(path, state)| (path, state.size_bytes, state.modified_at))
+        .collect();
+    prewarm_screenshot_thumbnails(
+        &entries,
+        thumbnail_cache_dir,
+        cache,
+        Path::new(root),
+        &|| stop_token.is_stop_requested(),
+    )
 }
 
 pub fn screenshot_folder_tree(

@@ -745,6 +745,145 @@ fn ensure_screenshot_detail_preview_coalesces_concurrent_requests() -> Result<()
 }
 
 #[test]
+fn ensure_screenshot_thumbnail_coalesces_concurrent_requests_for_one_photo() -> Result<()> {
+    let dir = TestDir::new("screenshot-thumbnail-concurrent");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let source = dir.path.join("photo.png");
+    write_test_png_with_size(&source, 64, 48)?;
+    let path = source.to_string_lossy();
+    let root = dir.path.to_string_lossy();
+    let barrier = std::sync::Barrier::new(4);
+    let results = std::thread::scope(|scope| {
+        let requests = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    ensure_screenshot_thumbnail(&path, &cache_dir, &cache, &root).unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        requests
+            .into_iter()
+            .map(|task| task.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert!(results.iter().all(|result| result == &results[0]));
+    assert!(Path::new(&results[0]).is_file());
+    assert_eq!(std::fs::read_dir(&cache_dir)?.count(), 1);
+    assert_eq!(cache.thumbnail_cache_entries().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn prewarm_generates_every_missing_thumbnail_once() -> Result<()> {
+    let dir = TestDir::new("screenshot-thumbnail-prewarm");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let mut entries = Vec::new();
+    for index in 0..6 {
+        let source = dir.path.join(format!("photo-{index}.png"));
+        write_test_png_with_size(&source, 64, 48)?;
+        let (size_bytes, modified_at) = screenshot_thumbnail_source_state(&source).unwrap();
+        entries.push((
+            source.to_string_lossy().into_owned(),
+            size_bytes,
+            modified_at,
+        ));
+    }
+
+    let generated =
+        prewarm_screenshot_thumbnails(&entries, &cache_dir, &cache, &dir.path, &|| false);
+    assert_eq!(generated, entries.len());
+    for (path, size_bytes, modified_at) in &entries {
+        assert!(has_cached_thumbnail(
+            path,
+            *size_bytes,
+            *modified_at,
+            &cache_dir
+        ));
+    }
+
+    // A second pass has nothing left to do.
+    assert_eq!(
+        prewarm_screenshot_thumbnails(&entries, &cache_dir, &cache, &dir.path, &|| false),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn prewarm_stops_early_when_asked_to() -> Result<()> {
+    let dir = TestDir::new("screenshot-thumbnail-prewarm-stop");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let mut entries = Vec::new();
+    for index in 0..4 {
+        let source = dir.path.join(format!("photo-{index}.png"));
+        write_test_png_with_size(&source, 64, 48)?;
+        let (size_bytes, modified_at) = screenshot_thumbnail_source_state(&source).unwrap();
+        entries.push((
+            source.to_string_lossy().into_owned(),
+            size_bytes,
+            modified_at,
+        ));
+    }
+
+    let generated =
+        prewarm_screenshot_thumbnails(&entries, &cache_dir, &cache, &dir.path, &|| true);
+    assert_eq!(generated, 0);
+    assert!(!cache_dir.exists() || std::fs::read_dir(&cache_dir)?.count() == 0);
+    Ok(())
+}
+
+#[test]
+fn transient_share_errors_are_retryable_and_content_errors_are_not() {
+    // The exact failure from the NAS log: an unexpected network error.
+    assert!(is_retryable_io_error(&std::io::Error::from_raw_os_error(
+        59
+    )));
+    for code in [51, 54, 55, 64, 170] {
+        assert!(
+            is_retryable_io_error(&std::io::Error::from_raw_os_error(code)),
+            "expected raw code {code} to be retryable"
+        );
+    }
+    // A missing file or a denied read will never succeed on a retry.
+    for code in [2, 5] {
+        assert!(
+            !is_retryable_io_error(&std::io::Error::from_raw_os_error(code)),
+            "expected raw code {code} to fail fast"
+        );
+    }
+    assert!(is_retryable_io_error(&std::io::Error::from(
+        std::io::ErrorKind::TimedOut
+    )));
+    assert!(!is_retryable_io_error(&std::io::Error::from(
+        std::io::ErrorKind::InvalidData
+    )));
+}
+
+#[test]
+fn a_corrupt_source_fails_without_burning_retries() -> Result<()> {
+    let dir = TestDir::new("screenshot-thumbnail-corrupt");
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let cache_dir = dir.path.join("thumbs");
+    let source = dir.path.join("photo.png");
+    std::fs::write(&source, b"not a PNG")?;
+
+    // Must return promptly with an error and must not create a cache file.
+    assert!(ensure_screenshot_thumbnail(
+        &source.to_string_lossy(),
+        &cache_dir,
+        &cache,
+        &dir.path.to_string_lossy()
+    )
+    .is_err());
+    assert!(!cache_dir.exists() || std::fs::read_dir(&cache_dir)?.count() == 0);
+    Ok(())
+}
+
+#[test]
 fn detail_quota_trims_old_local_files_without_evicting_thumbnails() -> Result<()> {
     let dir = TestDir::new("screenshot-detail-quota");
     let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
