@@ -748,15 +748,16 @@ export function FavoritesContentPanel({
             </div>
         </div>
     );
-    if (kind !== 'friend') return panel;
     const canDrop =
         !viewData.hasSearchInput &&
         !order.editing &&
         !favoriteCommands.refreshing &&
         collections.favoriteLoadStatus === 'ready';
-    return (
+    return kind === 'friend' ? (
         <FriendFavoriteDropZone group={canDrop ? viewData.selectedGroup : null}>
             {panel}
         </FriendFavoriteDropZone>
+    ) : (
+        panel
     );
 }

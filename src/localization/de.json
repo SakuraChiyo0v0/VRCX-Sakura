@@ -5112,7 +5112,9 @@
                 "banner": "Banner",
                 "profile_icon": "Profilsymbol",
                 "empty_title": "Keine Medien geladen",
-                "empty_description": "Lade Inhalte in der Galerie hoch oder verwalte sie dort."
+                "empty_description": "Lade Inhalte in der Galerie hoch oder verwalte sie dort.",
+                "upload_profile_icon": "Upload avatar",
+                "upload_banner": "Upload banner"
             },
             "info": {
                 "header": "Info",
@@ -5432,7 +5434,8 @@
                 "details": "Basisinfos",
                 "avatar_image": "Avatarbild",
                 "solid_color": "Einfarbig",
-                "apply_color": "Farbe anwenden"
+                "apply_color": "Farbe anwenden",
+                "upload_failed": "Upload failed"
             },
             "account_standing": {
                 "status": "Status",
@@ -6564,7 +6567,9 @@
             "zoom_level": "Zoomstufe",
             "mode_fit": "Zum Einpassungsmodus wechseln",
             "mode_free": "Zum freien Modus wechseln",
-            "reset": "Zurücksetzen"
+            "reset": "Zurücksetzen",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "Keine"
@@ -8130,6 +8135,14 @@
                 "failed_to_launch_instance": "Instanz konnte nicht gestartet werden",
                 "failed_to_send_self_invite": "Selbsteinladung konnte nicht gesendet werden"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "Favorit zum Verschieben in eine andere Gruppe ziehen",
+            "drop_move": "Zum Verschieben loslassen",
+            "present": "Bereits in dieser Gruppe",
+            "full": "Gruppe voll",
+            "unavailable": "Kann nicht in diese Gruppe verschoben werden",
+            "moving": "Favorit wird verschoben"
         }
     },
     "host": {

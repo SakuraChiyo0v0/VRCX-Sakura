@@ -5408,7 +5408,9 @@
                 "banner": "橫幅",
                 "profile_icon": "頭像",
                 "empty_title": "尚未載入媒體",
-                "empty_description": "在相簿中上傳或管理素材。"
+                "empty_description": "在相簿中上傳或管理素材。",
+                "upload_profile_icon": "上傳頭像",
+                "upload_banner": "上傳橫幅"
             },
             "info": {
                 "header": "資訊",
@@ -5728,7 +5730,8 @@
                 "details": "基本資料",
                 "avatar_image": "角色圖片",
                 "solid_color": "純色",
-                "apply_color": "套用顏色"
+                "apply_color": "套用顏色",
+                "upload_failed": "上傳失敗"
             },
             "account_standing": {
                 "status": "狀態",
@@ -6909,7 +6912,9 @@
             "zoom_level": "縮放等級",
             "mode_fit": "切換為適應模式",
             "mode_free": "切換為自由模式",
-            "reset": "重設"
+            "reset": "重設",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "無"
@@ -8504,6 +8509,14 @@
                 "failed_to_launch_instance": "啟動房間失敗",
                 "failed_to_send_self_invite": "傳送自我邀請失敗"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "拖曳收藏可移動到其他收藏夾",
+            "drop_move": "放開即可移動",
+            "present": "已在此收藏夾",
+            "full": "此收藏夾已滿",
+            "unavailable": "無法移動到此收藏夾",
+            "moving": "正在移動收藏"
         }
     },
     "host": {

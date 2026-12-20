@@ -39,6 +39,13 @@ export function GalleryDialogs({
                 title={t('dialog.change_content_image.upload')}
                 noteField={printNoteField}
                 cropWhiteBorderField={printCropWhiteBorderField}
+                profilePreview={
+                    cropRequest?.tab === 'gallery'
+                        ? { kind: 'banner' }
+                        : cropRequest?.tab === 'icons'
+                          ? { kind: 'avatar' }
+                          : undefined
+                }
                 onOpenChange={(open) => {
                     if (!open) {
                         onClearCropRequest();

@@ -135,6 +135,7 @@ export function useFavoritesActions({
         ...collectionActions,
         ...itemActions,
         importFavorites,
+        remoteFavoritesByObjectId,
         refreshing,
         removingFavoriteKey
     };

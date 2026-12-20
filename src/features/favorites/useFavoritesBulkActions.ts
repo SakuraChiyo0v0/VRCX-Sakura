@@ -197,7 +197,9 @@ export function useFavoritesBulkActions({
             notices.push(
                 t(
                     'view.favorites.dynamic.restored_value_to_source_after_failed_move',
-                    { value: summary.restoredToSource }
+                    {
+                        value: summary.restoredToSource
+                    }
                 )
             );
         }
@@ -216,7 +218,9 @@ export function useFavoritesBulkActions({
             notices.push(
                 t(
                     'view.favorites.dynamic.target_added_value_source_delete_failed',
-                    { value: summary.targetAddedSourceDeleteFailed }
+                    {
+                        value: summary.targetAddedSourceDeleteFailed
+                    }
                 )
             );
         }
@@ -230,14 +234,15 @@ export function useFavoritesBulkActions({
         return notices;
     }
 
-    async function bulkTransferSelection(
+    async function transferItems(
+        items: FavoriteItem[],
         targetGroup: FavoriteGroupView,
         mode: FavoriteTransferMode
     ) {
-        if (!selectedContentItems.length) {
+        if (!items.length) {
             return;
         }
-        const batches = groupFavoriteItemsBySourceGroup(selectedContentItems);
+        const batches = groupFavoriteItemsBySourceGroup(items);
         const transferBatches = batches.map((batchItems) => {
             const sourceGroup = resolveFavoriteSourceGroup({
                 item: batchItems[0],
@@ -259,9 +264,9 @@ export function useFavoritesBulkActions({
             });
         } catch (error) {
             result = {
-                total: selectedContentItems.length,
+                total: items.length,
                 succeeded: 0,
-                failed: selectedContentItems.length,
+                failed: items.length,
                 localChanged: false,
                 remoteChanged: false,
                 items: [],
@@ -314,7 +319,7 @@ export function useFavoritesBulkActions({
             t('view.favorites.toast.failed_to_move_selected_favorites');
         const failureDescription = buildFavoriteTransferFailureDescription({
             results: allResults.filter((item) => item.status === 'failed'),
-            selectedItems: selectedContentItems,
+            selectedItems: items,
             fallbackMessage
         });
         const combinedDescription = [noticeDescription, failureDescription]
@@ -333,11 +338,18 @@ export function useFavoritesBulkActions({
     }
 
     function bulkMoveSelection(targetGroup: FavoriteGroupView) {
-        return bulkTransferSelection(targetGroup, 'move');
+        return transferItems(selectedContentItems, targetGroup, 'move');
     }
 
     function bulkCopySelection(targetGroup: FavoriteGroupView) {
-        return bulkTransferSelection(targetGroup, 'copy');
+        return transferItems(selectedContentItems, targetGroup, 'copy');
+    }
+
+    function moveFavoriteCard(
+        item: FavoriteItem,
+        targetGroup: FavoriteGroupView
+    ) {
+        return transferItems([item], targetGroup, 'move');
     }
 
     return {
@@ -347,6 +359,7 @@ export function useFavoritesBulkActions({
         cleanInvalidFavorites: (items: FavoriteItem[]) =>
             removeItems(items, true),
         copyTargets,
+        moveFavoriteCard,
         moveTargets
     };
 }

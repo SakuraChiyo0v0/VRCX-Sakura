@@ -163,7 +163,7 @@ export function AvatarDialogContent({
                 file={imageCropRequest?.file || null}
                 aspectRatio={4 / 3}
                 title={labels.cropTitle}
-                profilePreviewAvatarId={avatar.id}
+                profilePreview={{ kind: 'avatarCover', avatarId: avatar.id }}
                 onOpenChange={(open: boolean) => {
                     if (!open) {
                         cancelImageCrop();

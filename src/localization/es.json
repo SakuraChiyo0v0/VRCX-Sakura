@@ -5116,7 +5116,9 @@
                 "banner": "Banner",
                 "profile_icon": "Icono de perfil",
                 "empty_title": "No hay medios cargados",
-                "empty_description": "Sube o gestiona recursos en la galería."
+                "empty_description": "Sube o gestiona recursos en la galería.",
+                "upload_profile_icon": "Upload avatar",
+                "upload_banner": "Upload banner"
             },
             "info": {
                 "header": "Información",
@@ -5436,7 +5438,8 @@
                 "details": "Información básica",
                 "avatar_image": "Imagen del avatar",
                 "solid_color": "Color sólido",
-                "apply_color": "Aplicar color"
+                "apply_color": "Aplicar color",
+                "upload_failed": "Upload failed"
             },
             "account_standing": {
                 "status": "Estado",
@@ -6617,7 +6620,9 @@
             "zoom_level": "Nivel de zoom",
             "mode_fit": "Cambiar a modo ajuste",
             "mode_free": "Cambiar a modo libre",
-            "reset": "Restablecer"
+            "reset": "Restablecer",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "Ninguna"
@@ -8191,6 +8196,14 @@
                 "failed_to_launch_instance": "Error al iniciar la instancia",
                 "failed_to_send_self_invite": "No se pudo enviar la autoinvitación"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "Arrastra un favorito para moverlo a otro grupo",
+            "drop_move": "Soltar para mover",
+            "present": "Ya está en este grupo",
+            "full": "Grupo lleno",
+            "unavailable": "No se puede mover a este grupo",
+            "moving": "Moviendo favorito"
         }
     },
     "host": {

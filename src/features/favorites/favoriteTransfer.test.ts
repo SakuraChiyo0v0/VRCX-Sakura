@@ -14,6 +14,7 @@ import {
     filterFavoriteTransferTargetsForOnlineUniqueness,
     groupFavoriteItemsBySourceGroup,
     isFavoriteMoveTargetOverCapacity,
+    resolveFavoriteCardDropAction,
     resolveFavoriteSourceGroup,
     selectedItemsHaveOnlineFavoriteConflict,
     summarizeFavoriteTransferStatuses
@@ -79,6 +80,117 @@ const failedTransferResult: FavoriteTransferItemResult = {
 };
 
 describe('favorite transfer helpers', () => {
+    describe('card drop actions', () => {
+        const resolve = (
+            targetGroup: FavoriteGroupView,
+            overrides: {
+                item?: FavoriteItem;
+                remoteFavoritesByObjectId?: Record<
+                    string,
+                    FavoriteRecord | undefined
+                >;
+            } = {}
+        ) =>
+            resolveFavoriteCardDropAction({
+                item: overrides.item ?? remoteItem,
+                targetGroup,
+                remoteGroups,
+                localGroups,
+                remoteFavoritesByObjectId:
+                    overrides.remoteFavoritesByObjectId ?? {}
+            });
+
+        it('moves a card to a different group of the same or another kind', () => {
+            expect(resolve(remoteGroups[1])).toBe('move');
+            expect(resolve(localGroups[0])).toBe('move');
+        });
+
+        it('recognizes the source group as already present', () => {
+            expect(resolve(remoteGroups[0])).toBe('present');
+            expect(
+                resolve(localGroups[0], {
+                    item: {
+                        ...localItem,
+                        groupKey: 'world:group_0'
+                    }
+                })
+            ).toBe('move');
+            expect(
+                resolve(
+                    { ...localGroups[0], key: 'world:group_0' },
+                    {
+                        item: {
+                            ...localItem,
+                            groupKey: 'world:group_0'
+                        }
+                    }
+                )
+            ).toBe('present');
+        });
+
+        it('rejects a target with no room for one more card', () => {
+            expect(
+                resolve({
+                    ...remoteGroups[1],
+                    count: 100,
+                    capacity: 100
+                })
+            ).toBe('full');
+            expect(
+                resolve({
+                    ...remoteGroups[1],
+                    count: 99,
+                    capacity: 100
+                })
+            ).toBe('move');
+            expect(
+                resolve({
+                    ...localGroups[0],
+                    count: 100,
+                    capacity: 0
+                })
+            ).toBe('move');
+        });
+
+        it('rejects an online target when the card is already online elsewhere', () => {
+            expect(
+                resolve(remoteGroups[1], {
+                    item: localItem,
+                    remoteFavoritesByObjectId: {
+                        wrld_1: {
+                            favoriteId: 'wrld_1',
+                            $groupKey: 'world:group_0'
+                        }
+                    }
+                })
+            ).toBe('unavailable');
+        });
+
+        it('rejects history as a target', () => {
+            expect(
+                resolve({
+                    key: 'history',
+                    source: 'history',
+                    label: 'History'
+                })
+            ).toBe('unavailable');
+        });
+
+        it('uses the item source even when the visible group is filtered', () => {
+            const searchedItem: FavoriteItem = {
+                ...remoteItem,
+                groupKey: 'world:group_1',
+                key: 'remote:world:group_1:wrld_1'
+            };
+            expect(resolve(remoteGroups[1], { item: searchedItem })).toBe(
+                'present'
+            );
+            expect(resolve(remoteGroups[0], { item: searchedItem })).toBe(
+                'move'
+            );
+        });
+    });
+
     it('keeps move targets available across remote and local groups except the current group', () => {
         expect(
             buildFavoriteTransferTargets({

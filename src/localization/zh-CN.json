@@ -5408,7 +5408,9 @@
                 "banner": "横幅",
                 "profile_icon": "头像",
                 "empty_title": "暂无媒体",
-                "empty_description": "在相册中上传或管理素材。"
+                "empty_description": "在相册中上传或管理素材。",
+                "upload_profile_icon": "上传头像",
+                "upload_banner": "上传横幅"
             },
             "info": {
                 "header": "信息",
@@ -5728,7 +5730,8 @@
                 "details": "基本资料",
                 "avatar_image": "模型图片",
                 "solid_color": "纯色",
-                "apply_color": "应用颜色"
+                "apply_color": "应用颜色",
+                "upload_failed": "上传失败"
             },
             "account_standing": {
                 "status": "状态",
@@ -6919,7 +6922,9 @@
             "zoom_level": "缩放比例",
             "mode_fit": "切换到适应模式",
             "mode_free": "切换到自由模式",
-            "reset": "重置"
+            "reset": "重置",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "无"
@@ -8514,6 +8519,14 @@
                 "failed_to_launch_instance": "启动房间失败",
                 "failed_to_send_self_invite": "发送自我邀请失败"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "拖动收藏可转移到其他收藏夹",
+            "drop_move": "松开即可移动",
+            "present": "已在此收藏夹",
+            "full": "该收藏夹已满",
+            "unavailable": "无法移动到该收藏夹",
+            "moving": "正在移动收藏"
         }
     },
     "host": {

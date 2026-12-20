@@ -480,10 +480,10 @@ export function useUserDialogSelfActions({
         successMessage: string
     ) {
         if (!profile) {
-            return;
+            return false;
         }
         const currentProfile = profile;
-        await runCurrentUserMutation(
+        return runCurrentUserMutation(
             async () => {
                 await userProfileRepository.updateCurrentUserProfile({
                     expectedUserId: currentUserId || '',
@@ -505,7 +505,7 @@ export function useUserDialogSelfActions({
         fieldName: ProfileMediaField,
         fileId: string
     ) {
-        await updateSelfProfileMedia(
+        return updateSelfProfileMedia(
             profileMediaUpdate(
                 fieldName,
                 profileMediaFileUrl(currentEndpoint, fileId.trim())
@@ -517,7 +517,7 @@ export function useUserDialogSelfActions({
     }
 
     async function setSelfBannerColor(hexColor: string) {
-        await updateSelfProfileMedia(
+        return updateSelfProfileMedia(
             profileBannerColorUpdate(hexColor),
             t('message.gallery.profile_pic_changed')
         );

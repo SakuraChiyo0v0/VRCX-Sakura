@@ -5422,7 +5422,9 @@
                 "banner": "Banner",
                 "profile_icon": "Profile Icon",
                 "empty_title": "No media loaded",
-                "empty_description": "Upload or manage assets in Gallery."
+                "empty_description": "Upload or manage assets in Gallery.",
+                "upload_profile_icon": "Upload avatar",
+                "upload_banner": "Upload banner"
             },
             "info": {
                 "header": "Info",
@@ -5742,7 +5744,8 @@
                 "details": "Basic Info",
                 "avatar_image": "Avatar Image",
                 "solid_color": "Solid Color",
-                "apply_color": "Apply Color"
+                "apply_color": "Apply Color",
+                "upload_failed": "Upload failed"
             },
             "account_standing": {
                 "status": "Status",
@@ -6934,7 +6937,9 @@
             "zoom_level": "Zoom level",
             "mode_fit": "Switch to Fit Mode",
             "mode_free": "Switch to Free Mode",
-            "reset": "Reset"
+            "reset": "Reset",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "None"
@@ -8529,6 +8534,14 @@
                 "failed_to_launch_instance": "Failed to launch instance",
                 "failed_to_send_self_invite": "Failed to send self-invite"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "Drag a favorite to move it to another group",
+            "drop_move": "Drop to move",
+            "present": "Already in this group",
+            "full": "Group full",
+            "unavailable": "Cannot move to this group",
+            "moving": "Moving favorite"
         }
     },
     "host": {

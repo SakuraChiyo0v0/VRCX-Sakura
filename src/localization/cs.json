@@ -5151,7 +5151,9 @@
                 "banner": "Banner",
                 "profile_icon": "Ikona profilu",
                 "empty_title": "Žádná média nenačtena",
-                "empty_description": "Nahrajte nebo spravujte soubory v Galerii."
+                "empty_description": "Nahrajte nebo spravujte soubory v Galerii.",
+                "upload_profile_icon": "Upload avatar",
+                "upload_banner": "Upload banner"
             },
             "info": {
                 "header": "Info",
@@ -5471,7 +5473,8 @@
                 "details": "Základní údaje",
                 "avatar_image": "Obrázek avataru",
                 "solid_color": "Jednobarevné",
-                "apply_color": "Použít barvu"
+                "apply_color": "Použít barvu",
+                "upload_failed": "Upload failed"
             },
             "account_standing": {
                 "status": "Stav",
@@ -6604,7 +6607,9 @@
             "zoom_level": "Úroveň přiblížení",
             "mode_fit": "Přepnout na režim Přizpůsobit",
             "mode_free": "Přepnout na volný režim",
-            "reset": "Resetovat"
+            "reset": "Resetovat",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "Žádné"
@@ -8170,6 +8175,14 @@
                 "failed_to_launch_instance": "Nepodařilo se spustit instanci",
                 "failed_to_send_self_invite": "Nepodařilo se odeslat pozvánku sobě"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "Přetáhněte oblíbenou položku do jiné skupiny",
+            "drop_move": "Pusťte pro přesun",
+            "present": "Již je v této skupině",
+            "full": "Skupina je plná",
+            "unavailable": "Nelze přesunout do této skupiny",
+            "moving": "Přesouvání oblíbené položky"
         }
     },
     "host": {

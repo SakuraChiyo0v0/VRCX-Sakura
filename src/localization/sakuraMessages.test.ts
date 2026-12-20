@@ -138,6 +138,26 @@ it.each(languageCodes)(
 );
 
 it.each(languageCodes)(
+    'describes favorite card transfers in %s',
+    async (locale) => {
+        const { default: messages } = await import(
+            `../localization/${locale}.json`
+        );
+        const labels = messages.component.favorite_drag;
+        for (const name of [
+            'drag_here',
+            'drop_move',
+            'present',
+            'full',
+            'unavailable',
+            'moving'
+        ]) {
+            expect(labels[name]).toMatch(/\S/);
+        }
+    }
+);
+
+it.each(languageCodes)(
     'has usable conflict actions and profile fields in %s',
     async (locale) => {
         const { default: messages } = await import(

@@ -6569,7 +6569,9 @@
             "zoom_level": "Nível de zoom",
             "mode_fit": "Mudar para Modo Ajustar",
             "mode_free": "Mudar para Modo Livre",
-            "reset": "Redefinir"
+            "reset": "Redefinir",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "Nenhuma"
@@ -8135,6 +8137,14 @@
                 "failed_to_launch_instance": "Falha ao iniciar a instância",
                 "failed_to_send_self_invite": "Falha ao enviar autoconvite"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "Arraste um favorito para movê-lo para outro grupo",
+            "drop_move": "Solte para mover",
+            "present": "Já está neste grupo",
+            "full": "Grupo cheio",
+            "unavailable": "Não é possível mover para este grupo",
+            "moving": "Movendo favorito"
         }
     },
     "host": {

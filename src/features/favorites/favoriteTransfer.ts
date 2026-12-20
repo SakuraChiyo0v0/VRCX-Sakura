@@ -1,3 +1,4 @@
+import { isFavoriteMoveTargetOverCapacity } from '@/domain/favorites/favoriteGroups';
 import type { FavoriteRecord } from '@/domain/favorites/types';
 import type { FavoriteKind } from '@/domain/favorites/types';
 import type {
@@ -286,6 +287,59 @@ export function buildFavoriteMoveTargets({
         targets: baseTargets,
         hasOnlineConflict
     });
+}
+
+export type FavoriteCardDropAction =
+    | 'move'
+    | 'present'
+    | 'full'
+    | 'unavailable';
+
+export function resolveFavoriteCardDropAction({
+    item,
+    targetGroup,
+    remoteGroups,
+    localGroups,
+    remoteFavoritesByObjectId
+}: {
+    item: FavoriteItem;
+    targetGroup: FavoriteGroupView;
+    remoteGroups: FavoriteGroupView[];
+    localGroups: FavoriteGroupView[];
+    remoteFavoritesByObjectId: Record<string, FavoriteRecord | undefined>;
+}): FavoriteCardDropAction {
+    const sourceGroup = resolveFavoriteSourceGroup({
+        item,
+        remoteGroups,
+        localGroups
+    });
+    if (
+        sourceGroup.source === targetGroup.source &&
+        sourceGroup.key === targetGroup.key
+    ) {
+        return 'present';
+    }
+    if (targetGroup.source === 'history') {
+        return 'unavailable';
+    }
+    const targets = buildFavoriteMoveTargets({
+        remoteGroups,
+        localGroups,
+        selectedSource: item.source,
+        selectedGroupKey: item.groupKey || '',
+        selectedItems: [item],
+        remoteFavoritesByObjectId
+    });
+    if (
+        !targets.some(
+            (target) =>
+                target.source === targetGroup.source &&
+                target.key === targetGroup.key
+        )
+    ) {
+        return 'unavailable';
+    }
+    return isFavoriteMoveTargetOverCapacity(targetGroup, 1) ? 'full' : 'move';
 }
 
 const FAVORITE_TRANSFER_SUCCESS_STATUSES = new Set<FavoriteTransferItemStatus>([

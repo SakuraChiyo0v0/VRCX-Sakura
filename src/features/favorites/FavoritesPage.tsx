@@ -20,6 +20,7 @@ import {
     FavoritesGroupRailPanel
 } from './components/FavoritesPanels';
 import { FavoritesToolbar } from './components/FavoritesToolbar';
+import { FavoriteCardDragProvider } from './favoriteCardDrag';
 import type { FavoriteGroupView, FavoriteItem } from './favoritesTypes';
 import {
     buildShareCollectionWorldIds,
@@ -212,61 +213,75 @@ function FavoritesPage({
             />
 
             <div className="flex h-full min-h-0 min-w-0 flex-1">
-                <ResizablePanelGroup
-                    key={kind}
-                    id={`favorites-${kind}-splitter`}
-                    orientation="horizontal"
-                    className="h-full min-h-0 min-w-0 flex-1"
-                    onLayoutChanged={handleSplitterLayout}
+                <FavoriteCardDragProvider
+                    remoteGroups={viewData.remoteGroups}
+                    localGroups={viewData.localGroups}
+                    remoteFavoritesByObjectId={
+                        actions.remoteFavoritesByObjectId
+                    }
+                    disabled={
+                        order.editing ||
+                        actions.refreshing ||
+                        collections.favoriteLoadStatus !== 'ready'
+                    }
+                    onMove={actions.moveFavoriteCard}
                 >
-                    <ResizablePanel
-                        id={`favorites-${kind}-groups`}
-                        defaultSize={layout.splitterSizePx}
-                        minSize={0}
-                        className="min-w-0"
-                        collapsible
-                        collapsedSize={0}
-                        groupResizeBehavior="preserve-pixel-size"
-                        onResize={handleSplitterResize}
+                    <ResizablePanelGroup
+                        key={kind}
+                        id={`favorites-${kind}-splitter`}
+                        orientation="horizontal"
+                        className="h-full min-h-0 min-w-0 flex-1"
+                        onLayoutChanged={handleSplitterLayout}
                     >
-                        <FavoritesGroupRailPanel
-                            kind={kind}
-                            favoriteCommands={actions}
-                            collections={collections}
-                            creatingLocalGroup={creatingLocalGroup}
-                            filters={filters}
-                            newLocalGroupName={newLocalGroupName}
-                            onNewGroupNameChange={setNewLocalGroupName}
-                            onShareCollectionGroup={worldShareHandler}
-                            setCreatingLocalGroup={setCreatingLocalGroup}
-                            viewData={viewData}
-                        />
-                    </ResizablePanel>
-                    <ResizableHandle withHandle />
-                    <ResizablePanel
-                        id={`favorites-${kind}-content`}
-                        minSize={320}
-                        className="min-w-0"
-                    >
-                        <FavoritesContentPanel
-                            kind={kind}
-                            favoriteCommands={actions}
-                            collections={collections}
-                            filters={filters}
-                            layout={layout}
-                            order={order}
-                            selection={selection}
-                            viewData={viewData}
-                            onShareCollectionGroup={worldShareHandler}
-                            shareCoachmarkOpen={shareCoachmarkOpen}
-                            onDismissShareCoachmark={dismissShareCoachmark}
-                            instanceActionGatesByItemKey={
-                                instanceActionGatesByItemKey
-                            }
-                            onVisibleWorldIdsChange={setVisibleWorldIds}
-                        />
-                    </ResizablePanel>
-                </ResizablePanelGroup>
+                        <ResizablePanel
+                            id={`favorites-${kind}-groups`}
+                            defaultSize={layout.splitterSizePx}
+                            minSize={0}
+                            className="min-w-0"
+                            collapsible
+                            collapsedSize={0}
+                            groupResizeBehavior="preserve-pixel-size"
+                            onResize={handleSplitterResize}
+                        >
+                            <FavoritesGroupRailPanel
+                                kind={kind}
+                                favoriteCommands={actions}
+                                collections={collections}
+                                creatingLocalGroup={creatingLocalGroup}
+                                filters={filters}
+                                newLocalGroupName={newLocalGroupName}
+                                onNewGroupNameChange={setNewLocalGroupName}
+                                onShareCollectionGroup={worldShareHandler}
+                                setCreatingLocalGroup={setCreatingLocalGroup}
+                                viewData={viewData}
+                            />
+                        </ResizablePanel>
+                        <ResizableHandle withHandle />
+                        <ResizablePanel
+                            id={`favorites-${kind}-content`}
+                            minSize={320}
+                            className="min-w-0"
+                        >
+                            <FavoritesContentPanel
+                                kind={kind}
+                                favoriteCommands={actions}
+                                collections={collections}
+                                filters={filters}
+                                layout={layout}
+                                order={order}
+                                selection={selection}
+                                viewData={viewData}
+                                onShareCollectionGroup={worldShareHandler}
+                                shareCoachmarkOpen={shareCoachmarkOpen}
+                                onDismissShareCoachmark={dismissShareCoachmark}
+                                instanceActionGatesByItemKey={
+                                    instanceActionGatesByItemKey
+                                }
+                                onVisibleWorldIdsChange={setVisibleWorldIds}
+                            />
+                        </ResizablePanel>
+                    </ResizablePanelGroup>
+                </FavoriteCardDragProvider>
             </div>
         </PageScaffold>
     );

@@ -76,8 +76,13 @@ function CroppedCoverCanvas({
     return <canvas ref={canvasRef} className={className} />;
 }
 
+export type ImageCropProfilePreviewTarget =
+    | { kind: 'avatarCover'; avatarId: string }
+    | { kind: 'avatar' }
+    | { kind: 'banner' };
+
 export interface ImageCropProfilePreviewProps {
-    avatarId: string;
+    target: ImageCropProfilePreviewTarget;
     croppedAreaPixels: Area | null;
     flipH: boolean;
     flipV: boolean;
@@ -87,7 +92,7 @@ export interface ImageCropProfilePreviewProps {
 }
 
 export function ImageCropProfilePreview({
-    avatarId,
+    target,
     croppedAreaPixels,
     flipH,
     flipV,
@@ -134,14 +139,19 @@ export function ImageCropProfilePreview({
         }
     });
 
+    const avatarId = target.kind === 'avatarCover' ? target.avatarId : '';
     const isCurrentAvatar = Boolean(avatarId) && avatarId === currentAvatarId;
     const bannerColor = profile ? resolveUserDialogBannerColor(profile) : '';
     const bannerFollowsAvatar =
         isCurrentAvatar &&
         !bannerColor &&
         String(profile?.bannerType ?? '').trim() === 'avatarBanner';
+    const previewAvatar = target.kind === 'avatar';
+    const previewBanner = target.kind === 'banner';
     const iconFollowsAvatar =
-        isCurrentAvatar && !extractFileId(String(profile?.userIcon ?? ''));
+        previewAvatar ||
+        (isCurrentAvatar && !extractFileId(String(profile?.userIcon ?? '')));
+    const usePreviewForBanner = previewBanner || bannerFollowsAvatar;
     const bannerUrl = convertFileUrlToImageUrl(
         profile ? resolveUserDialogBannerUrl(profile) : '',
         1024,
@@ -157,15 +167,21 @@ export function ImageCropProfilePreview({
         512,
         currentEndpoint
     );
+    const previewLabel =
+        target.kind === 'avatar'
+            ? t('dialog.image_crop.profile_preview_avatar')
+            : target.kind === 'banner'
+              ? t('dialog.image_crop.profile_preview_banner')
+              : t('dialog.image_crop.profile_preview');
 
     return (
         <aside className="flex w-full shrink-0 flex-col gap-2 lg:w-72">
             <span className="text-muted-foreground text-xs">
-                {t('dialog.image_crop.profile_preview')}
+                {previewLabel}
             </span>
             <div className="relative">
                 <div className="bg-muted aspect-[4/3] h-auto w-full overflow-hidden rounded-lg border">
-                    {bannerFollowsAvatar ? (
+                    {usePreviewForBanner ? (
                         <CroppedCoverCanvas
                             className="size-full object-cover"
                             croppedAreaPixels={croppedAreaPixels}

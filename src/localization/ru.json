@@ -6599,7 +6599,9 @@
             "zoom_level": "Уровень масштабирования",
             "mode_fit": "Переключиться в режим подгонки",
             "mode_free": "Переключиться на свободный режим",
-            "reset": "Сбросить"
+            "reset": "Сбросить",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "Отсутствует"
@@ -8165,6 +8167,14 @@
                 "failed_to_launch_instance": "Ошибка запуска",
                 "failed_to_send_self_invite": "Не удалось отправить самоприглашение"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "Перетащите избранное в другую группу",
+            "drop_move": "Отпустите для перемещения",
+            "present": "Уже в этой группе",
+            "full": "Группа заполнена",
+            "unavailable": "Невозможно переместить в эту группу",
+            "moving": "Перемещение избранного"
         }
     },
     "host": {

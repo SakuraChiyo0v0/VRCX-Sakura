@@ -22,6 +22,7 @@ import type { LocalInstanceActionGates } from '@/shared/utils/invite';
 import { useRuntimeStore } from '@/state/runtimeStore';
 import { Checkbox } from '@/ui/shadcn/checkbox';
 
+import { useFavoriteCardDrag } from '../favoriteCardDrag';
 import type { FavoritesDensityConfig } from '../favoritesDensity';
 import { normalizeFavoriteEntityId as normalizeEntityId } from '../favoritesItems';
 import type { FavoriteItem } from '../favoritesTypes';
@@ -72,6 +73,7 @@ const FavoriteCard = memo(function FavoriteCard({
     onAvatarSelect
 }: FavoriteCardProps) {
     const { t } = useTranslation();
+    const cardDrag = useFavoriteCardDrag();
     const currentUserId = useRuntimeStore((state) => state.auth.currentUserId);
     const currentUserSnapshot = useRuntimeStore(
         (state) => state.auth.currentUserSnapshot
@@ -292,39 +294,50 @@ const FavoriteCard = memo(function FavoriteCard({
         ) : null;
 
     return (
-        <FavoriteCardView
-            model={{
-                item,
-                density: densityConfig,
-                selected: Boolean(selected),
-                isFriend: isFriendCard,
-                isWornAvatar,
-                showPlayerCountBadge,
-                friendShowsLocation,
-                friendLocation,
-                statusDotClassName,
-                icon: Icon,
-                friendHoverCard: friendHoverCardProps
-            }}
-            slots={{
-                selection: selectionCheckbox,
-                actions: actionsMenu,
-                groupLabel: groupLabelRow
-            }}
-            interactions={{
-                shell: {
-                    role: isCardInteractive ? 'button' : undefined,
-                    tabIndex: isCardInteractive ? 0 : undefined,
-                    'aria-label': cardAriaLabel,
-                    onKeyDown: handleCardKeyDown,
-                    onClick: isCardInteractive ? handleCardClick : undefined
-                },
-                stop: stopCardInteraction,
-                copyWorldId: () => {
-                    void copyWorldId();
-                }
-            }}
-        />
+        <div
+            data-favorite-card-id={item.key}
+            className="h-full w-full"
+            onPointerDown={
+                cardDrag ? (event) => cardDrag.begin(item, event) : undefined
+            }
+            onDragStart={
+                cardDrag ? (event) => event.preventDefault() : undefined
+            }
+        >
+            <FavoriteCardView
+                model={{
+                    item,
+                    density: densityConfig,
+                    selected: Boolean(selected),
+                    isFriend: isFriendCard,
+                    isWornAvatar,
+                    showPlayerCountBadge,
+                    friendShowsLocation,
+                    friendLocation,
+                    statusDotClassName,
+                    icon: Icon,
+                    friendHoverCard: friendHoverCardProps
+                }}
+                slots={{
+                    selection: selectionCheckbox,
+                    actions: actionsMenu,
+                    groupLabel: groupLabelRow
+                }}
+                interactions={{
+                    shell: {
+                        role: isCardInteractive ? 'button' : undefined,
+                        tabIndex: isCardInteractive ? 0 : undefined,
+                        'aria-label': cardAriaLabel,
+                        onKeyDown: handleCardKeyDown,
+                        onClick: isCardInteractive ? handleCardClick : undefined
+                    },
+                    stop: stopCardInteraction,
+                    copyWorldId: () => {
+                        void copyWorldId();
+                    }
+                }}
+            />
+        </div>
     );
 });
 

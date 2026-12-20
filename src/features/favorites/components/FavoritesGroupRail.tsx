@@ -504,6 +504,9 @@ const GroupRailSection = memo(function GroupRailSection({
         return (
             <div
                 key={`${group.source}:${group.key}`}
+                data-favorite-transfer-source={group.source}
+                data-favorite-transfer-group={group.key}
+                data-favorite-transfer-label={group.label}
                 className={cn(
                     'group/rail-row flex w-full items-center gap-1 rounded-md transition-colors duration-(--motion-fast) ease-(--ease-out-ui) motion-reduce:transition-none',
                     isActive

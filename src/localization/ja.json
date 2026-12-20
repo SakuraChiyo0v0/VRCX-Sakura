@@ -5097,7 +5097,9 @@
                 "banner": "バナー",
                 "profile_icon": "アイコン画像",
                 "empty_title": "メディアが読み込まれていません",
-                "empty_description": "ギャラリーで素材をアップロードまたは管理します。"
+                "empty_description": "ギャラリーで素材をアップロードまたは管理します。",
+                "upload_profile_icon": "Upload avatar",
+                "upload_banner": "Upload banner"
             },
             "info": {
                 "header": "情報",
@@ -5417,7 +5419,8 @@
                 "details": "基本情報",
                 "avatar_image": "アバター画像",
                 "solid_color": "単色",
-                "apply_color": "色を適用"
+                "apply_color": "色を適用",
+                "upload_failed": "Upload failed"
             },
             "account_standing": {
                 "status": "状態",
@@ -6584,7 +6587,9 @@
             "zoom_level": "ズーム倍率",
             "mode_fit": "フィットモードに切り替え",
             "mode_free": "自由切り抜きに切り替え",
-            "reset": "リセット"
+            "reset": "リセット",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "なし"
@@ -8179,6 +8184,14 @@
                 "failed_to_launch_instance": "インスタンスの起動に失敗しました",
                 "failed_to_send_self_invite": "自分への招待の送信に失敗しました"
             }
+        },
+        "favorite_drag": {
+            "drag_here": "お気に入りをドラッグして別のグループへ移動",
+            "drop_move": "離して移動",
+            "present": "すでにこのグループにあります",
+            "full": "グループがいっぱいです",
+            "unavailable": "このグループへ移動できません",
+            "moving": "お気に入りを移動中"
         }
     },
     "host": {

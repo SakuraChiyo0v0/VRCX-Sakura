@@ -22,7 +22,10 @@ import { Spinner } from '@/ui/shadcn/spinner';
 import { TooltipProvider } from '@/ui/shadcn/tooltip';
 
 import { useImageCropDialogSession } from './imageCropDialogSession';
-import { ImageCropProfilePreview } from './ImageCropProfilePreview';
+import {
+    ImageCropProfilePreview,
+    type ImageCropProfilePreviewTarget
+} from './ImageCropProfilePreview';
 import { ImageCropToolbar } from './ImageCropToolbar';
 import {
     buildMediaTransform,
@@ -151,7 +154,7 @@ export interface ImageCropDialogProps {
     aspectRatio?: number;
     noteField?: ImageCropDialogNoteField;
     cropWhiteBorderField?: ImageCropDialogCropWhiteBorderField;
-    profilePreviewAvatarId?: string;
+    profilePreview?: ImageCropProfilePreviewTarget;
     onOpenChange?: (open: boolean) => void;
     onConfirm?: (
         blob: Blob,
@@ -167,7 +170,7 @@ export function ImageCropDialog({
     aspectRatio = 1,
     noteField,
     cropWhiteBorderField,
-    profilePreviewAvatarId,
+    profilePreview,
     onOpenChange,
     onConfirm
 }: ImageCropDialogProps) {
@@ -476,10 +479,7 @@ export function ImageCropDialog({
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
-                className={cn(
-                    'sm:max-w-3xl',
-                    profilePreviewAvatarId && 'sm:max-w-5xl'
-                )}
+                className={cn('sm:max-w-3xl', profilePreview && 'sm:max-w-5xl')}
                 onPointerDownCapture={(event) => {
                     if (
                         rotationEditing &&
@@ -812,9 +812,9 @@ export function ImageCropDialog({
                             ) : null}
                         </div>
 
-                        {profilePreviewAvatarId ? (
+                        {profilePreview ? (
                             <ImageCropProfilePreview
-                                avatarId={profilePreviewAvatarId}
+                                target={profilePreview}
                                 croppedAreaPixels={croppedAreaPixels}
                                 flipH={flipH}
                                 flipV={flipV}

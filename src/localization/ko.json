@@ -5038,7 +5038,9 @@
                 "banner": "배너",
                 "profile_icon": "프로필 아이콘",
                 "empty_title": "불러온 미디어 없음",
-                "empty_description": "갤러리에서 이미지를 업로드하거나 관리하세요."
+                "empty_description": "갤러리에서 이미지를 업로드하거나 관리하세요.",
+                "upload_profile_icon": "Upload avatar",
+                "upload_banner": "Upload banner"
             },
             "info": {
                 "header": "정보",
@@ -5358,7 +5360,8 @@
                 "details": "기본 정보",
                 "avatar_image": "아바타 이미지",
                 "solid_color": "단색",
-                "apply_color": "색상 적용"
+                "apply_color": "색상 적용",
+                "upload_failed": "Upload failed"
             },
             "account_standing": {
                 "status": "상태",
@@ -6526,7 +6529,9 @@
             "zoom_level": "확대/축소 수준",
             "mode_fit": "맞춤 모드로 전환",
             "mode_free": "자유 모드로 전환",
-            "reset": "재설정"
+            "reset": "재설정",
+            "profile_preview_avatar": "Avatar preview",
+            "profile_preview_banner": "Banner preview"
         },
         "gallery_select": {
             "none": "없음"
@@ -8121,6 +8126,14 @@
                 "failed_to_launch_instance": "인스턴스를 시작하지 못했습니다.",
                 "failed_to_send_self_invite": "셀프 초대를 보내지 못했습니다."
             }
+        },
+        "favorite_drag": {
+            "drag_here": "즐겨찾기를 다른 그룹으로 끌어 이동",
+            "drop_move": "놓아서 이동",
+            "present": "이미 이 그룹에 있음",
+            "full": "그룹이 가득 참",
+            "unavailable": "이 그룹으로 이동할 수 없음",
+            "moving": "즐겨찾기 이동 중"
         }
     },
     "host": {
