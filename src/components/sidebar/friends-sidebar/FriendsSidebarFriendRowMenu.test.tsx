@@ -389,7 +389,8 @@ describe('quick favorites from a sidebar friend', () => {
                 'app__local_favorite_add',
                 {
                     input: { kind: 'friend', entityId: friend.id, groupId: 6 }
-                }
+                },
+                undefined
             );
             expect(onOpen).not.toHaveBeenCalled();
             await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
@@ -471,7 +472,8 @@ describe('quick favorites from a sidebar friend', () => {
                         favoriteId: friend.id,
                         tags: 'group_0'
                     }
-                }
+                },
+                undefined
             );
         } else {
             expect(quick.invoke).not.toHaveBeenCalled();

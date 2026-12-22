@@ -21,6 +21,7 @@ import {
 } from '@/components/layout/PageScaffold';
 import { ToolbarRefreshButton } from '@/components/layout/ToolbarControls';
 import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
+import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
 import { ImageCropDialog } from '@/components/media/ImageCropDialog';
 import {
     isArchivedInventoryItem,
@@ -58,7 +59,6 @@ import {
     ToggleGroupSeparator
 } from '@/ui/shadcn/toggle-group';
 
-import { GalleryEmojiImage } from './components/GalleryEmojiImage';
 import { GalleryEmojiUploadSettings } from './components/GalleryEmojiUploadSettings';
 import { GalleryGridDensityMenu } from './components/GalleryGridDensityMenu';
 import { InventoryItemTile } from './components/InventoryItemTile';

@@ -1,6 +1,7 @@
 import { CheckIcon, EyeIcon, ImageIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
 import type { MediaFileRecord } from '@/repositories/vrchatMediaRepository';
 import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
 import { extractFileId } from '@/shared/utils/fileUtils';
@@ -8,7 +9,6 @@ import { extractFileId } from '@/shared/utils/fileUtils';
 import type { FileAssetTab, FileTabDefinition } from '../galleryConstants';
 import type { GalleryProfileField } from '../galleryTypes';
 import { getLatestFileUrl, getUsefulDisplayName } from '../inventoryHelpers';
-import { GalleryEmojiImage } from './GalleryEmojiImage';
 import { MediaAssetTile } from './MediaAssetTile';
 import type { MediaPreviewOptions } from './MediaAssetTile';
 

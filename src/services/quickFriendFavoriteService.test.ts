@@ -92,7 +92,8 @@ describe('quick friend favorites', () => {
                     favoriteId: friend.id,
                     tags: 'group_1'
                 }
-            }
+            },
+            undefined
         );
         expect(mocks.toast).toHaveBeenCalledWith(
             expect.objectContaining({ type: 'success' })
@@ -105,7 +106,8 @@ describe('quick friend favorites', () => {
         await add(local);
         expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(
             'app__local_favorite_add',
-            { input: { kind: 'friend', entityId: friend.id, groupId: 42 } }
+            { input: { kind: 'friend', entityId: friend.id, groupId: 42 } },
+            undefined
         );
         expect(useFavoriteStore.getState().localFriendFavorites[43]).toEqual([
             friend.id
@@ -234,7 +236,8 @@ describe('quick friend favorites', () => {
                             }
                         ]
                     }
-                }
+                },
+                undefined
             );
             const saved =
                 useFavoriteStore.getState().remoteFavoritesByObjectId[

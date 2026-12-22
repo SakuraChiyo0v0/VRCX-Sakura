@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
+import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
 import { TileShell } from '@/components/tile/TileShell';
 import {
     boopAnimation,
@@ -21,7 +22,6 @@ import {
     resolveInventoryImageUrl,
     resolveInventoryName
 } from '@/domain/entities/inventory';
-import { GalleryEmojiImage } from '@/features/tools/components/GalleryEmojiImage';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { cn } from '@/lib/utils';
 import { isTauri } from '@/platform/tauri/assets';

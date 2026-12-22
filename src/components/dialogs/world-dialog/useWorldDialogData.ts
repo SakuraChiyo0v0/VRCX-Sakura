@@ -17,7 +17,6 @@ import groupProfileRepository from '@/repositories/groupProfileRepository';
 import memoPersistenceRepository from '@/repositories/memoPersistenceRepository';
 import worldProfileRepository from '@/repositories/worldProfileRepository';
 import { persistFavoriteWorldDetails } from '@/services/favoriteWorldCacheService';
-import { normalizeString } from '@/shared/utils/string';
 import { useMemoRevisionStore } from '@/state/memoRevisionStore';
 import { useVrchatConfigStore } from '@/state/vrchatConfigStore';
 
