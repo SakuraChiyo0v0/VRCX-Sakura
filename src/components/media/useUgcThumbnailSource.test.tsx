@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refreshVisibleUgcThumbnails } from '@/services/ugcThumbnailService';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
 import { FadeInImage } from './FadeInImage';
@@ -62,6 +63,7 @@ describe('UGC thumbnail view', () => {
     afterEach(() => {
         cleanup();
         setViewer(null);
+        vi.useRealTimers();
         vi.unstubAllGlobals();
     });
 
@@ -157,6 +159,85 @@ describe('UGC thumbnail view', () => {
         await waitFor(() =>
             expect(screen.getByAltText('cover').getAttribute('src')).toBe(newer)
         );
+    });
+
+    it('bounds the browser fallback and retries a failed group image on refresh', async () => {
+        vi.useFakeTimers();
+        mocks.lookup.mockResolvedValue(undefined);
+        mocks.refresh
+            .mockResolvedValueOnce({ kind: 'direct' })
+            .mockResolvedValueOnce({
+                kind: 'image',
+                image: new Blob(['icon'])
+            });
+        mocks.createObjectUrl.mockReturnValue('blob:recovered');
+        await act(async () => {
+            render(
+                <FadeInImage
+                    src={src}
+                    alt="Group"
+                    ugcThumbnail={{ key: 'group:icon' }}
+                    fallback={<span>Unavailable</span>}
+                />
+            );
+        });
+        expect(screen.getByAltText('Group').getAttribute('src')).toBe(src);
+        act(() => vi.advanceTimersByTime(15_000));
+        expect(screen.getByText('Unavailable')).toBeDefined();
+        await act(async () => refreshVisibleUgcThumbnails(['group'], 'retry'));
+        expect(screen.getByAltText('Group').getAttribute('src')).toBe(
+            'blob:recovered'
+        );
+        expect(mocks.refresh).toHaveBeenLastCalledWith(
+            expect.objectContaining({ entityKey: 'group:icon' }),
+            undefined,
+            true
+        );
+    });
+
+    it('retries broken group images without fetching the loaded ones again', async () => {
+        mocks.lookup.mockResolvedValue(undefined);
+        mocks.refresh.mockResolvedValue({ kind: 'direct' });
+        await act(async () => {
+            render(
+                <FadeInImage
+                    src={src}
+                    alt="Group"
+                    ugcThumbnail={{ key: 'group:icon' }}
+                />
+            );
+        });
+        const image = screen.getByAltText('Group');
+        Object.defineProperty(image, 'naturalWidth', { value: 128 });
+        fireEvent.load(image);
+        await act(async () => refreshVisibleUgcThumbnails(['group'], 'retry'));
+        expect(mocks.refresh).toHaveBeenCalledOnce();
+        await act(async () => refreshVisibleUgcThumbnails(['group']));
+        expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps an unchanged cached animation mounted when the window comes back online', async () => {
+        mocks.lookup.mockImplementation(async () => ({
+            source: src,
+            validatedAt: 1,
+            image: new Blob(['same'])
+        }));
+        mocks.refresh.mockImplementation(async (_, cached) => ({
+            kind: 'image',
+            image: cached.image
+        }));
+        mocks.createObjectUrl.mockReturnValue('blob:cached');
+        await act(async () => {
+            render(
+                <FadeInImage src={src} alt="Animation" ugcThumbnail="asset" />
+            );
+        });
+        await act(async () => {
+            window.dispatchEvent(new Event('online'));
+        });
+        expect(mocks.refresh).toHaveBeenCalledTimes(2);
+        expect(mocks.createObjectUrl).toHaveBeenCalledOnce();
+        expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     });
 
     it('drops the previous account image when the viewer changes', async () => {

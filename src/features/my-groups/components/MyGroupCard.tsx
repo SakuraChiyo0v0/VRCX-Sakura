@@ -118,12 +118,10 @@ export function MyGroupCard({
                     {bannerUrl ? (
                         <FadeInImage
                             src={bannerUrl}
+                            ugcThumbnail={{ key: `group:${groupId}:banner` }}
                             alt=""
                             className="size-full object-cover"
                             loading="lazy"
-                            fallback={
-                                <span className="bg-muted block size-full" />
-                            }
                         />
                     ) : null}
                 </div>

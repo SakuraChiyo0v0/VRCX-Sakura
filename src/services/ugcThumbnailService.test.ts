@@ -122,6 +122,37 @@ describe('UGC thumbnail caching', () => {
         }
     });
 
+    it('shares file keys with the gallery but isolates sprite versions and CDN layers', () => {
+        const asset = (url: string) =>
+            createUgcThumbnailRequest(url, 'usr_test', '', '')!;
+        expect(asset(imageUrl(1)).key).toEqual(requestFor().key);
+        const sheet = 'https://api.vrchat.cloud/api/1/file/file_abcd/1/file';
+        expect(asset(sheet).entityKey).toBe('file:file_abcd');
+        expect(asset(sheet).key).not.toBe(
+            asset(sheet.replace('abcd/1', 'abcd/2')).key
+        );
+        expect(asset(sheet).key).not.toBe(asset(imageUrl(1)).key);
+        const cdn = 'https://assets.vrchat.com/file_abcd/1/';
+        expect(asset(cdn + 'base.webp').key).not.toBe(
+            asset(cdn + 'main.webp').key
+        );
+    });
+
+    it('coalesces a simultaneous picker and profile request', async () => {
+        const request = createUgcThumbnailRequest(
+            'https://assets.vrchat.com/animation.webp',
+            'usr_test',
+            '',
+            ''
+        )!;
+        mocks.fetch.mockResolvedValue(updatedImage);
+        const first = refreshUgcThumbnail(request, undefined, false);
+        const second = refreshUgcThumbnail(request, undefined, false);
+        expect(await first).toMatchObject({ kind: 'image' });
+        expect(await second).toBe(await first);
+        expect(mocks.fetch).toHaveBeenCalledOnce();
+    });
+
     it('reuses a fresh version without a request and sends validators when it expires', async () => {
         const cached = stored(imageUrl(1), Date.now());
         const request = requestFor();

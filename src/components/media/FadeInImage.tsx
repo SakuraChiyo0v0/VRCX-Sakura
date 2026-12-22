@@ -1,5 +1,6 @@
 import { ImageIcon } from 'lucide-react';
 import {
+    useEffect,
     useLayoutEffect,
     useRef,
     useState,
@@ -57,6 +58,15 @@ function FadeInImage({
         );
     }, [imageSrc]);
 
+    useEffect(() => {
+        if (!thumbnail.direct || status || !imageSrc) return;
+        // The desktop request has a deadline. Bound its browser fallback too.
+        const timer = window.setTimeout(() => {
+            setResult({ src: imageSrc, status: 'failed' });
+        }, 15_000);
+        return () => window.clearTimeout(timer);
+    }, [imageSrc, status, thumbnail.direct]);
+
     if (
         status === 'failed' ||
         thumbnail.missing ||
@@ -90,6 +100,9 @@ function FadeInImage({
     return (
         <img
             {...props}
+            loading={
+                thumbnail.direct || thumbnail.managed ? 'eager' : props.loading
+            }
             key={imageSrc}
             src={imageSrc}
             alt={alt}

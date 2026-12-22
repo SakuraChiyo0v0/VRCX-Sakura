@@ -16,10 +16,12 @@ import {
 } from '@/services/ugcThumbnailService';
 import { useRuntimeStore } from '@/state/runtimeStore';
 
-export type UgcThumbnailOptions = {
-    key: string;
-    priority?: 'detail';
-};
+export type UgcThumbnailOptions =
+    | 'asset'
+    | {
+          key: string;
+          priority?: 'detail';
+      };
 
 type Preview = {
     key: string;
@@ -42,8 +44,8 @@ export function useUgcThumbnailSource(
     const endpoint = useRuntimeStore((state) =>
         enabled ? state.auth.currentUserEndpoint : ''
     );
-    const entityKey = options?.key ?? '';
-    const detail = options?.priority === 'detail';
+    const entityKey = options === 'asset' ? '' : (options?.key ?? '');
+    const detail = options !== 'asset' && options?.priority === 'detail';
     const request = useMemo(
         () =>
             accountId
@@ -96,6 +98,7 @@ export function useUgcThumbnailSource(
         let active = true;
         let invalidated = false;
         let loading = false;
+        let displayed: Awaited<ReturnType<typeof lookupUgcThumbnail>>;
         const identity = { key: request.key, source: request.source.url };
         const unsubscribe = subscribeToUgcThumbnailInvalidation(
             request.key,
@@ -104,6 +107,7 @@ export function useUgcThumbnailSource(
                     return;
                 }
                 invalidated = true;
+                displayed = undefined;
                 setPreview({ ...identity, status: 'missing' });
             }
         );
@@ -111,14 +115,32 @@ export function useUgcThumbnailSource(
             if (loading) {
                 return;
             }
+            if (force) {
+                // A failed browser fallback may need to load the very same URL again.
+                setPreview((current) =>
+                    current?.status === 'direct' ? undefined : current
+                );
+            }
             loading = true;
             invalidated = false;
-            const cached = await lookupUgcThumbnail(request);
+            let cached = await lookupUgcThumbnail(request);
             if (!active || invalidated) {
                 loading = false;
                 return;
             }
+            // IndexedDB clones blobs. Keep the live object URL for the same
+            // revision so window focus changes don't restart cached animations.
+            if (
+                displayed &&
+                cached &&
+                cached.source === displayed.source &&
+                cached.validatedAt === displayed.validatedAt &&
+                !cached.noCache
+            ) {
+                cached = displayed;
+            }
             if (cached && !cached.noCache) {
+                displayed = cached;
                 setPreview({
                     ...identity,
                     image: cached.image,
@@ -128,6 +150,12 @@ export function useUgcThumbnailSource(
             const result = await refreshUgcThumbnail(request, cached, force);
             loading = false;
             if (active && !invalidated) {
+                if (
+                    result.kind !== 'image' ||
+                    result.image !== displayed?.image
+                ) {
+                    displayed = undefined;
+                }
                 setPreview(
                     result.kind === 'image'
                         ? { ...identity, image: result.image, status: 'image' }
@@ -145,14 +173,23 @@ export function useUgcThumbnailSource(
         void load(detail);
         const unsubscribeRefresh = subscribeToUgcThumbnailRefresh(
             request.entityKey,
-            (force) => void load(force)
+            (mode) => {
+                const image = target.current;
+                if (
+                    mode === 'retry' &&
+                    image instanceof HTMLImageElement &&
+                    image.naturalWidth > 0
+                )
+                    return;
+                void load(Boolean(mode));
+            }
         );
         return () => {
             active = false;
             unsubscribe();
             unsubscribeRefresh();
         };
-    }, [detail, lazy, request, visible]);
+    }, [detail, lazy, request, target, visible]);
 
     const activePreview = preview?.key === request?.key ? preview : undefined;
     const image = activePreview?.image;
@@ -179,6 +216,7 @@ export function useUgcThumbnailSource(
                   objectUrl.image === image
                 ? objectUrl.url
                 : '',
+        direct,
         managed: Boolean(request && !direct),
         deferred: Boolean(request && lazy && !detail && !visible),
         missing:

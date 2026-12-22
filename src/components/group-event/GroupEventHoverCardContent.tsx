@@ -55,6 +55,7 @@ export function GroupEventHoverCardContent({
             <div className="bg-muted flex aspect-[16/9] w-full items-center justify-center overflow-hidden">
                 {bannerUrl ? (
                     <FadeInImage
+                        ugcThumbnail="asset"
                         src={bannerUrl}
                         alt=""
                         className="size-full object-cover"
@@ -68,6 +69,7 @@ export function GroupEventHoverCardContent({
                 <div className="flex min-w-0 items-center gap-1.5">
                     {iconUrl ? (
                         <FadeInImage
+                            ugcThumbnail="asset"
                             src={iconUrl}
                             alt=""
                             className="size-4 shrink-0 rounded-sm object-cover"

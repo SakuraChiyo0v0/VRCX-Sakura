@@ -106,6 +106,7 @@ function ProfileMediaThumbnail<TField extends string>({
             <div className="bg-muted text-muted-foreground flex size-full items-center justify-center overflow-hidden">
                 {imageUrl ? (
                     <FadeInImage
+                        ugcThumbnail="asset"
                         src={imageUrl}
                         alt={displayName || file.id}
                         loading="lazy"

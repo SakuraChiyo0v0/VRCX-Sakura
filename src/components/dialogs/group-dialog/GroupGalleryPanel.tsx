@@ -236,6 +236,7 @@ export function GroupGalleryPanel({
                                                 >
                                                     {image ? (
                                                         <FadeInImage
+                                                            ugcThumbnail="asset"
                                                             src={image}
                                                             alt={label}
                                                             className="max-h-52 w-full object-contain"

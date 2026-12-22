@@ -87,6 +87,7 @@ export function SelectableTile({
                     <Icon className="size-6" />
                 ) : imageUrl ? (
                     <FadeInImage
+                        ugcThumbnail="asset"
                         src={imageUrl}
                         alt=""
                         loading="lazy"

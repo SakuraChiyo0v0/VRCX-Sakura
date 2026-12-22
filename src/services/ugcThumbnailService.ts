@@ -63,18 +63,27 @@ function checkVisibleUgcThumbnails() {
     }
 }
 
-export function refreshVisibleUgcThumbnails(groups: string[]) {
-    window.dispatchEvent(new CustomEvent(refreshEvent, { detail: groups }));
+type RefreshRequest = { groups: string[]; mode: 'force' | 'retry' };
+
+export function refreshVisibleUgcThumbnails(
+    groups: string[],
+    mode: RefreshRequest['mode'] = 'force'
+) {
+    window.dispatchEvent(
+        new CustomEvent<RefreshRequest>(refreshEvent, {
+            detail: { groups, mode }
+        })
+    );
 }
 
 export function subscribeToUgcThumbnailRefresh(
     entityKey: string,
-    listener: (force: boolean) => void
+    listener: (mode?: RefreshRequest['mode']) => void
 ) {
     const onRefresh = (event: Event) => {
-        const groups = (event as CustomEvent<string[] | null>).detail;
-        if (!groups || groups.includes(entityKey.split(':', 1)[0])) {
-            listener(Boolean(groups));
+        const request = (event as CustomEvent<RefreshRequest | null>).detail;
+        if (!request || request.groups.includes(entityKey.split(':', 1)[0])) {
+            listener(request?.mode);
         }
     };
     refreshSubscribers += 1;
@@ -195,9 +204,21 @@ export function createUgcThumbnailRequest(
         return;
     }
     const endpoint = normalizeVrchatEndpointDomain(endpointValue);
-    const identity = entityKey || source.fileId || source.url;
+    // A CDN directory can contain both the static base and its animation.
+    // Only API files have a unique rendition per file ID and size.
+    const identity =
+        entityKey ||
+        (source.fileId && source.url.startsWith('https://api.vrchat.cloud/')
+            ? `file:${source.fileId}`
+            : `asset:${source.url}`);
+    // A new original may be a sprite sheet with a different grid. Never
+    // render the previous version with the current animation metadata.
+    const rendition =
+        !entityKey && source.size === 'original' && source.version !== null
+            ? `original:${source.version}`
+            : source.size;
     return {
-        key: JSON.stringify([accountId, endpoint, identity, source.size]),
+        key: JSON.stringify([accountId, endpoint, identity, rendition]),
         entityKey: identity,
         accountId,
         endpoint,

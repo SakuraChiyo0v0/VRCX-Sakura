@@ -144,6 +144,7 @@ export function GroupGalleryImageField({
                         >
                             {option.image ? (
                                 <FadeInImage
+                                    ugcThumbnail="asset"
                                     src={option.image}
                                     alt=""
                                     className="size-full object-cover"

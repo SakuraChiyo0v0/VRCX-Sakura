@@ -68,6 +68,11 @@ export function EntityAvatar({
             {imageUrl ? (
                 <FadeInImage
                     src={imageUrl}
+                    ugcThumbnail={
+                        kind === 'group'
+                            ? { key: `group:${imageUrl}` }
+                            : 'asset'
+                    }
                     alt=""
                     loading="lazy"
                     className="size-full object-cover"

@@ -97,6 +97,7 @@ function DecorationImage({
             className={cn('pointer-events-none block', className)}
         >
             <FadeInImage
+                ugcThumbnail="asset"
                 src={src}
                 alt=""
                 loading="lazy"
@@ -114,6 +115,7 @@ function DecorationImage({
                     )}
                 >
                     <FadeInImage
+                        ugcThumbnail="asset"
                         src={animatedUrl}
                         alt=""
                         decoding="async"

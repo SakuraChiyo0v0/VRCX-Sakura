@@ -75,9 +75,11 @@ export function UserDialogProfileDecorationImage({
                     )}
                 >
                     <FadeInImage
+                        ugcThumbnail="asset"
                         src={animatedUrl}
                         alt=""
                         data-profile-decoration-asset="animation"
+                        loadingPlaceholder="transparent"
                         loading="lazy"
                         decoding="async"
                         fallback={null}
@@ -93,6 +95,7 @@ export function UserDialogProfileDecorationImage({
             ) : null}
             {staticUrl ? (
                 <FadeInImage
+                    ugcThumbnail="asset"
                     src={staticUrl}
                     alt=""
                     data-profile-decoration-asset="fallback"

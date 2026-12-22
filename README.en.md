@@ -54,6 +54,12 @@ The standalone Sakura build disables anonymous usage reporting, including instal
 
 High-resolution previews are available from `2.37.0-sakura.9`. Creating a preview requires reading the original once, which can take time on network storage. Sakura keeps the original intact and saves a local copy with the same aspect ratio and a maximum long edge of 2048 pixels. When the preview cache exceeds 1 GiB, periodic cleanup removes the least recently used previews until about 800 MiB remain. Grid thumbnails have a separate budget.
 
+## Changes in 2.38.0-sakura.3 · Image cache
+
+The desktop profile editor automatically reuses cached icons, banners, frames, effects, nameplates and backgrounds. Group cards, group galleries, inventory tiles and animated emoji also reuse downloaded images. After a connection problem, refresh **Tools → My Groups** to retry missing icons and banners.
+
+The first load requires a connection. The cache separates accounts and endpoints and holds up to 512 images or 64 MiB in total, whichever comes first. Images over 2 MiB, URLs with query parameters and responses marked `no-store` are excluded.
+
 ## Changes in 2.38.0-sakura.2
 
 - Animated emoji play in Boop (Recent, Custom and Inventory), emoji management and boop notifications. Recent entries recover missing frame settings by ID from current lists. Recent, Inventory and notifications can request missing file metadata from VRChat. The original image remains available when the frame count is unknown.

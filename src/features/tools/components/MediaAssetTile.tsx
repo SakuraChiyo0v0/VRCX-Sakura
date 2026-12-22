@@ -255,6 +255,7 @@ export function MediaAssetTile({
                             })
                         ) : imageUrl ? (
                             <FadeInImage
+                                ugcThumbnail="asset"
                                 src={imageUrl}
                                 fade={fadeIn}
                                 alt={alt || safeTitle}

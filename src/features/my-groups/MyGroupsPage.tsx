@@ -26,6 +26,7 @@ import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
 import { useClearSelectionOnEscape } from '@/lib/useClearSelectionOnEscape';
 import { cn } from '@/lib/utils';
 import type { GroupMemberVisibility } from '@/platform/tauri/bindings';
+import { refreshVisibleUgcThumbnails } from '@/services/ugcThumbnailService';
 import { Button } from '@/ui/shadcn/button';
 import { ScrollArea } from '@/ui/shadcn/scroll-area';
 import {
@@ -358,6 +359,10 @@ export function MyGroupsPage() {
                         <ToolbarActions>
                             <ToolbarRefreshButton
                                 onRefresh={() => {
+                                    refreshVisibleUgcThumbnails(
+                                        ['group'],
+                                        'retry'
+                                    );
                                     void state.load(true);
                                     void membership.load();
                                 }}

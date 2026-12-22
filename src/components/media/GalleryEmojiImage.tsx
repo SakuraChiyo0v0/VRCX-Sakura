@@ -53,7 +53,7 @@ export function GalleryEmojiImage({
         return (
             <FadeInImage
                 src={imageUrl}
-                ugcThumbnail={ugcKey ? { key: ugcKey } : undefined}
+                ugcThumbnail={ugcKey ? { key: ugcKey } : 'asset'}
                 fade={fadeIn}
                 alt={alt}
                 loading="lazy"
@@ -77,8 +77,12 @@ export function GalleryEmojiImage({
             role="img"
             aria-label={alt}
         >
-            <img
+            <FadeInImage
                 key={imageUrl}
+                ugcThumbnail="asset"
+                fade={false}
+                loadingPlaceholder="transparent"
+                fallback={null}
                 alt=""
                 draggable={false}
                 loading="lazy"
