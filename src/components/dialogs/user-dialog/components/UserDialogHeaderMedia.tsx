@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { FadeInImage } from '@/components/media/FadeInImage';
 import { cn } from '@/lib/utils';
 import type { InventoryItemRecord } from '@/repositories/vrchatMediaRepository';
+import { convertFileUrlToImageUrl } from '@/services/entityMediaService';
 import { Button } from '@/ui/shadcn/button';
 
 import { resolveProfileDecorationAssetUrls } from '../userDialogProfileAppearance';
@@ -17,6 +18,7 @@ interface UserDialogHeaderMediaProps {
     collapsed?: boolean;
     fallbackInitial?: string;
     iconFrame?: InventoryItemRecord;
+    iconFrameAnimated: boolean;
     onBannerClick?: () => void;
     onOpenUserIcon: () => void;
     userIconLabel: string;
@@ -32,6 +34,7 @@ export function UserDialogHeaderMedia({
     collapsed = false,
     fallbackInitial = '',
     iconFrame,
+    iconFrameAnimated,
     onBannerClick,
     onOpenUserIcon,
     userIconLabel,
@@ -142,7 +145,7 @@ export function UserDialogHeaderMedia({
                         onClick={onOpenUserIcon}
                     >
                         <FadeInImage
-                            src={userIconUrl}
+                            src={convertFileUrlToImageUrl(userIconUrl, 256)}
                             ugcThumbnail={
                                 userId
                                     ? {
@@ -159,8 +162,10 @@ export function UserDialogHeaderMedia({
                     {hasIconFrame ? (
                         <UserDialogProfileDecorationImage
                             item={iconFrame}
+                            animated={iconFrameAnimated}
                             className="absolute -inset-3 z-10"
                             imageClassName="object-contain"
+                            staticResolution={256}
                         />
                     ) : null}
                 </div>

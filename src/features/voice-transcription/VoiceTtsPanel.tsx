@@ -36,7 +36,7 @@ export function VoiceTtsPanel() {
     const owner = useRuntimeStore((state) => state.auth.currentUserId);
     const playing = useQuery({
         queryKey: ['voice-tool', 'tts-playing', owner],
-        queryFn: commands.appVoiceTtsPlaying,
+        queryFn: () => commands.appVoiceTtsPlaying(),
         networkMode: 'always',
         gcTime: 0,
         retry: false,
@@ -51,7 +51,7 @@ export function VoiceTtsPanel() {
     const [error, setError] = useState(false);
     const voices = useQuery({
         queryKey: ['voice-tool', 'tts-voices'],
-        queryFn: commands.appHostTtsVoices,
+        queryFn: () => commands.appHostTtsVoices(),
         networkMode: 'always',
         retry: false,
         staleTime: 5_000,

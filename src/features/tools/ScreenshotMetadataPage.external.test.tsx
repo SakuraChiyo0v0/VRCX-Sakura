@@ -96,7 +96,8 @@ vi.mock('./components/ScreenshotSearchResultsView', () => ({
 }));
 
 vi.mock('./components/ScreenshotMetadataSections', () => ({
-    ScreenshotSearchToolbar: ({
+    ScreenshotSearchResultBar: () => null,
+    ScreenshotSearchControls: ({
         onScopeChange,
         onClearSearch
     }: {

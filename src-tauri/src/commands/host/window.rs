@@ -24,9 +24,14 @@ macro_rules! include_tray_icon {
     }};
 }
 
-#[cfg(not(windows))]
+#[cfg(all(target_os = "macos", not(feature = "sakura-build")))]
+const TRAY_ICON_DEFAULT: &[u8] = include_bytes!("../../../icons/tray/tray-macos.png");
+#[cfg(all(target_os = "macos", not(feature = "sakura-build")))]
+const TRAY_ICON_NOTIFY: &[u8] = include_bytes!("../../../icons/tray/tray-macos-notify.png");
+
+#[cfg(not(any(windows, all(target_os = "macos", not(feature = "sakura-build")))))]
 const TRAY_ICON_DEFAULT: &[u8] = include_tray_icon!("icon.png");
-#[cfg(not(windows))]
+#[cfg(not(any(windows, all(target_os = "macos", not(feature = "sakura-build")))))]
 const TRAY_ICON_NOTIFY: &[u8] = include_tray_icon!("icon_notify.png");
 
 #[cfg(windows)]
@@ -245,14 +250,12 @@ static TRAY_TOOLTIP_STATE: Mutex<TrayTooltipState> = Mutex::new(TrayTooltipState
 });
 
 pub(crate) fn set_tray_icon_notification(app_handle: &AppHandle, notify: bool) {
-    if let Some(tray) = app_handle.tray_by_id("main") {
-        if let Some(icon) = tray_icon_image(notify) {
-            let _ = tray.set_icon(Some(tauri::image::Image::new(
-                icon.rgba(),
-                icon.width(),
-                icon.height(),
-            )));
-        }
+    if let Some((tray, icon)) = app_handle.tray_by_id("main").zip(tray_icon_image(notify)) {
+        let image = tauri::image::Image::new(icon.rgba(), icon.width(), icon.height());
+        #[cfg(all(target_os = "macos", not(feature = "sakura-build")))]
+        let _ = tray.set_icon_templated(Some(image));
+        #[cfg(not(all(target_os = "macos", not(feature = "sakura-build"))))]
+        let _ = tray.set_icon(Some(image));
     }
     let state = update_tray_tooltip_state(|state| state.notify = notify).0;
     apply_tray_tooltip(app_handle, state);

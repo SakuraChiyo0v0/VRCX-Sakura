@@ -39,7 +39,8 @@ export function useCommunicationToggles(
 
     const chatbox = useMutation({
         networkMode: 'always',
-        mutationFn: commands.appChatboxEnabledSet,
+        mutationFn: (enabled: boolean) =>
+            commands.appChatboxEnabledSet(enabled),
         onSuccess: (config) =>
             useChatboxStore.getState().setSavedConfig(config),
         onError: () => {

@@ -21,6 +21,7 @@ import {
     applyAuthenticatedRuntimePhaseSnapshot,
     handleAuthenticatedRuntimeRealtimeStatus,
     matchesAuthenticatedRuntimeAuthFailure,
+    replayDeferredAuthenticatedRuntimePhaseSnapshots,
     resetAuthenticatedRuntimeMirror
 } from './authenticatedRuntimeService';
 import { handleRuntimeAuthFailure } from './authSessionRecoveryService';
@@ -92,6 +93,7 @@ import type {
     RuntimeEventName,
     RuntimeEventPayloadMap
 } from './runtime-event-bridge/types';
+import { handleScreenshotBackfillProgressEvent } from './screenshotBackfillService';
 import { handleScreenshotExportProgressEvent } from './screenshotExportService';
 import { handleScreenshotLibraryScanStatusEvent } from './screenshotLibraryScanService';
 import {
@@ -102,6 +104,7 @@ import {
 import { applyVrcStatusSnapshot } from './vrcStatusService';
 
 function reconcilePendingBackendRealtimeProjectionEvents(): void {
+    replayDeferredAuthenticatedRuntimePhaseSnapshots();
     prunePendingBackendRealtimeProjectionEvents();
     flushPendingBackendRealtimeProjectionEvents();
 }
@@ -301,6 +304,11 @@ function handleRuntimeEvent(event: RuntimeEvent): void {
 
     if (event.name === 'screenshotExportProgress') {
         handleScreenshotExportProgressEvent(event.payload);
+        return;
+    }
+
+    if (event.name === 'screenshotBackfillProgress') {
+        handleScreenshotBackfillProgressEvent(event.payload);
         return;
     }
 
@@ -596,6 +604,7 @@ export async function bindRuntimeEvents(): Promise<() => void> {
         'mutualGraphFetchStatus',
         'screenshotLibraryScanStatus',
         'screenshotExportProgress',
+        'screenshotBackfillProgress',
         'friendProfileLoadStatus',
         'gameClientEvent',
         'runtimeWorkerError',
@@ -648,6 +657,16 @@ export async function bindRuntimeEvents(): Promise<() => void> {
         throw error;
     }
 
+    unsubscribers.push(
+        useSessionStore.subscribe((state, previousState) => {
+            if (
+                state.sessionPhase === 'ready' &&
+                previousState.sessionPhase !== 'ready'
+            ) {
+                replayDeferredAuthenticatedRuntimePhaseSnapshots();
+            }
+        })
+    );
     useSessionStore.getState().setTransportStatus('runtime-subscribed');
     await hydrateRuntimeState(
         'Failed to hydrate Integration API status:',

@@ -54,7 +54,8 @@ vi.mock('./components/ScreenshotFilmstrip', () => ({
     ScreenshotFilmstrip: () => null
 }));
 vi.mock('./components/ScreenshotMetadataSections', () => ({
-    ScreenshotSearchToolbar: () => null
+    ScreenshotSearchResultBar: () => null,
+    ScreenshotSearchControls: () => null
 }));
 vi.mock('./useScreenshotSearchFacets', () => ({
     useScreenshotSearchFacets: () => ({

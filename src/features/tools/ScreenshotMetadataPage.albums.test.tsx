@@ -17,7 +17,7 @@ import { useRuntimeStore } from '@/state/runtimeStore';
 
 import type { ScreenshotDetailViewer } from './components/ScreenshotDetailViewer';
 import type { ScreenshotGalleryView } from './components/ScreenshotGalleryView';
-import type { ScreenshotSearchToolbar } from './components/ScreenshotMetadataSections';
+import type { ScreenshotSearchControls } from './components/ScreenshotMetadataSections';
 import type { ScreenshotSearchResultsView } from './components/ScreenshotSearchResultsView';
 import { ScreenshotMetadataPage } from './ScreenshotMetadataPage';
 
@@ -63,7 +63,8 @@ vi.mock('@/components/media/FullscreenImageViewer', () => ({
     FullscreenImageViewer: () => null
 }));
 vi.mock('@/components/layout/ToolPageHeader', () => ({
-    ToolPageHeader: () => null
+    ToolPageHeader: ({ actions }: { actions: import('react').ReactNode }) =>
+        actions
 }));
 vi.mock('./useScreenshotZipExport', () => ({
     useScreenshotZipExport: () => ({ exportScreenshots: mocks.exportZip })
@@ -109,12 +110,13 @@ vi.mock('./components/ScreenshotGalleryView', () => ({
     )
 }));
 vi.mock('./components/ScreenshotMetadataSections', () => ({
-    ScreenshotSearchToolbar: ({
+    ScreenshotSearchResultBar: () => null,
+    ScreenshotSearchControls: ({
         scope,
         draft,
         onDraftChange,
         onScopeChange
-    }: ComponentProps<typeof ScreenshotSearchToolbar>) => (
+    }: ComponentProps<typeof ScreenshotSearchControls>) => (
         <>
             <span>{scope.personLabel?.name}</span>
             <input

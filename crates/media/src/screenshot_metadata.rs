@@ -258,36 +258,33 @@ pub fn get_screenshot_metadata(path: &str) -> Option<ScreenshotMetadata> {
 
     let mut result = ScreenshotMetadata::default();
     let mut got_vrchat = false;
-    let mut vrchat_has_author_id = false;
 
     for metadata_string in &metadata_strs {
         if metadata_string.contains("<x:xmpmeta") {
-            (result, vrchat_has_author_id) = parse_vrc_image_with_author_id(metadata_string);
+            result = parse_vrc_image_with_author_id(metadata_string).0;
             result.source_file = Some(path.into());
             got_vrchat = true;
         } else if metadata_string.starts_with('{') && metadata_string.ends_with('}') {
             if let Ok(mut vrcx) = serde_json::from_str::<ScreenshotMetadata>(metadata_string) {
                 vrcx.source_file = Some(path.into());
                 if got_vrchat {
+                    result.inferred_from_history = vrcx.inferred_from_history;
+                    if result.author.id.is_empty()
+                        || (!result.author.id.starts_with("usr_")
+                            && vrcx.author.id.starts_with("usr_"))
+                    {
+                        result.author.id = vrcx.author.id.clone();
+                    }
+                    result.author.display_name =
+                        result.author.display_name.or(vrcx.author.display_name);
+                    if result.world.id.is_empty() {
+                        result.world.id = vrcx.world.id;
+                    }
+                    result.world.name = result.world.name.or(vrcx.world.name);
+                    result.application = result.application.or(vrcx.application);
                     result.players = vrcx.players;
                     result.world.instance_id = vrcx.world.instance_id;
                     if result.author.id == vrcx.author.id {
-                        result.author.avatar_id = vrcx.author.avatar_id;
-                    } else if !vrchat_has_author_id
-                        && vrcx_0_core::vrchat_ids::is_user_id(&vrcx.author.id)
-                        && vrcx
-                            .author
-                            .avatar_id
-                            .as_deref()
-                            .is_some_and(vrcx_0_core::vrchat_ids::is_avatar_id)
-                    {
-                        // Without an XMP author ID, the parsed ID contains the display name.
-                        result.author.display_name = if result.author.id.is_empty() {
-                            vrcx.author.display_name
-                        } else {
-                            Some(std::mem::take(&mut result.author.id))
-                        };
-                        result.author.id = vrcx.author.id;
                         result.author.avatar_id = vrcx.author.avatar_id;
                     }
                 } else {

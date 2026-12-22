@@ -10,6 +10,20 @@ export interface BoopEmojiChoice {
     id: string;
     imageUrl: string;
     name: string;
+    animation?: { frames: number; framesOverTime: number; loopStyle: string };
+}
+
+export function boopAnimation(value: unknown): BoopEmojiChoice['animation'] {
+    if (!isRecord(value)) return;
+    const frames = Number(value.frames);
+    if (!Number.isInteger(frames) || frames < 2 || frames > 64) return;
+    const fps = Number(value.framesOverTime ?? value.framesPerSecond);
+    return {
+        frames,
+        framesOverTime:
+            Number.isFinite(fps) && fps > 0 ? Math.min(64, fps) : 15,
+        loopStyle: value.loopStyle === 'pingpong' ? 'pingpong' : 'loop'
+    };
 }
 
 export interface BoopEmojiSendParams {
@@ -72,7 +86,9 @@ export function parseBoopEmojiChoice(value: unknown): BoopEmojiChoice | null {
     if (!imageUrl) {
         return null;
     }
+    const animation = boopAnimation(value.animation);
     return {
+        ...(animation ? { animation } : {}),
         kind: value.kind,
         id,
         imageUrl,

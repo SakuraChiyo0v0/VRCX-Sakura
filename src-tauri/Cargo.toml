@@ -1,6 +1,6 @@
 [package]
 name = "vrcx-0"
-version = "2.37.0"
+version = "2.38.0"
 edition = "2021"
 license.workspace = true
 description = "VRCX-0 desktop shell"
@@ -60,9 +60,9 @@ vrcx-0-integration-api = { path = "../crates/integration-api" }
 vrcx-0-assistant = { path = "../crates/assistant" }
 vrcx-0-composition = { path = "../crates/composition" }
 vrcx-0-runtime-host-desktop = { path = "../crates/runtime-host-desktop" }
-specta-typescript = "0.0.13"
+specta-typescript = "0.0.15"
 specta = { workspace = true }
-tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-global-shortcut = "2"
@@ -75,6 +75,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_DataExchange",
     "Win32_System_Pipes",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging"
 ] }
 

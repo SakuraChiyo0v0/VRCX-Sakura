@@ -13,7 +13,7 @@ export function useVoiceListenerStatus(owner: string | null) {
     return useQuery({
         enabled: !!owner,
         queryKey: ['voice-chatbox', 'listener-status', owner],
-        queryFn: commands.appVoiceChatboxListenerStatus,
+        queryFn: () => commands.appVoiceChatboxListenerStatus(),
         gcTime: 0,
         networkMode: 'always',
         retry: false,

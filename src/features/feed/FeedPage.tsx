@@ -265,6 +265,7 @@ function FeedTableMode({
                         emptyFilterModel={emptyFilterModel}
                         filterCommands={rowFilterCommands}
                         favoritesOnly={filters.favoritesOnly}
+                        hasMore={hasMore}
                         isFavoritesLoaded={isFavoritesLoaded}
                         loadStatus={loadStatus}
                         loadingPreviousInstancesKey={

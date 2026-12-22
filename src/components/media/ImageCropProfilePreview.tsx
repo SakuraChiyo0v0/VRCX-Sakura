@@ -240,6 +240,7 @@ export function ImageCropProfilePreview({
                     {appearance.iconFrame ? (
                         <UserDialogProfileDecorationImage
                             item={appearance.iconFrame}
+                            animated
                             className="absolute -inset-3 z-10"
                             imageClassName="object-contain"
                         />

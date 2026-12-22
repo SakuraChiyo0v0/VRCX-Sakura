@@ -35,7 +35,9 @@ use vrcx_0_assistant::{
     AssistantTurnEntitiesEvent,
 };
 use vrcx_0_core::realtime::RealtimeWsStatusPayload;
-use vrcx_0_core::screenshots::{ScreenshotExportProgress, ScreenshotLibraryScanStatus};
+use vrcx_0_core::screenshots::{
+    ScreenshotBackfillProgress, ScreenshotExportProgress, ScreenshotLibraryScanStatus,
+};
 use vrcx_0_host_desktop::tts::TtsVoice;
 use vrcx_0_integration_api::{IntegrationApiStartFailedPayload, IntegrationApiStatus};
 use vrcx_0_mcp::McpServerStatus;
@@ -79,6 +81,7 @@ struct BackendRuntimeEventPayloadMap {
     mutual_graph_fetch_status: MutualGraphFetchStatus,
     screenshot_library_scan_status: ScreenshotLibraryScanStatus,
     screenshot_export_progress: ScreenshotExportProgress,
+    screenshot_backfill_progress: ScreenshotBackfillProgress,
     shared_collection_import_status: SharedCollectionImportStatus,
     note_export_status: NoteExportStatus,
     friend_profile_load_status: FriendProfileLoadStatusPayload,
@@ -201,6 +204,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::application::heart_rate::app__heart_rate_status_get,
             commands::application::heart_rate::app__heart_rate_connected_set,
             commands::application::heart_rate::app__heart_rate_send_parameters_set,
+            commands::application::heart_rate::app__heart_rate_source_set,
+            commands::application::heart_rate::app__heart_rate_pulsoid_sign_in_start,
+            commands::application::heart_rate::app__heart_rate_pulsoid_sign_in_wait,
+            commands::application::heart_rate::app__heart_rate_pulsoid_sign_in_cancel,
+            commands::application::heart_rate::app__heart_rate_pulsoid_sign_out,
             commands::application::heart_rate::app__heart_rate_parameters_get,
             commands::application::heart_rate::app__heart_rate_parameters_set,
             commands::application::background_mode::app__start_background_mode,
@@ -397,6 +405,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::local::game_log::app__game_log_recent_world_ids,
             commands::local::game_log::app__game_log_sessions_query,
             commands::local::game_log::app__instance_history_query,
+            commands::local::game_log::app__seen_players_search,
             commands::local::player_list::app__player_list_current_snapshot,
             commands::local::player_list::app__instance_activity_dates_get,
             commands::local::player_list::app__instance_activity_rows_get,
@@ -779,6 +788,12 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::host::media::app__gif_to_png,
             commands::host::screenshots::app__get_extra_screenshot_data,
             commands::host::screenshots::app__get_screenshot_metadata,
+            commands::host::screenshots::app__screenshot_backfill_accounts,
+            commands::host::screenshots::app__pick_screenshot_backfill_folder,
+            commands::host::screenshots::app__preview_screenshot_backfill,
+            commands::host::screenshots::app__cancel_screenshot_backfill_check,
+            commands::host::screenshots::app__run_screenshot_backfill,
+            commands::host::screenshots::app__cancel_screenshot_backfill,
             commands::host::screenshots::app__start_screenshot_library_scan,
             commands::host::screenshots::app__get_screenshot_library_status,
             commands::host::screenshots::app__get_screenshot_folder_tree,
@@ -826,29 +841,20 @@ pub fn builder() -> Builder<tauri::Wry> {
 }
 
 pub fn export_bindings() -> Result<(), String> {
-    // The specta type-graph walk recurses deeply over the full command surface,
-    // so run it on a thread with a large stack to avoid overflow.
-    std::thread::Builder::new()
-        .stack_size(256 * 1024 * 1024)
-        .spawn(|| {
-            let raw_path =
-                std::env::temp_dir().join(format!("vrcx-0-bindings-{}.raw.ts", std::process::id()));
-            builder()
-                .export(Typescript::default(), &raw_path)
-                .map_err(|error| format!("export typescript bindings: {error}"))?;
-            let raw = std::fs::read_to_string(&raw_path);
-            let _ = std::fs::remove_file(&raw_path);
-            let raw = raw.map_err(|error| format!("read raw bindings: {error}"))?;
-            let path = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../src/platform/tauri/bindings.ts"
-            );
-            let patched = patch_bindings(&raw)?;
-            std::fs::write(path, patched).map_err(|error| format!("write bindings.ts: {error}"))
-        })
-        .map_err(|error| format!("spawn export thread: {error}"))?
-        .join()
-        .map_err(|_| "export thread panicked".to_string())?
+    let raw_path =
+        std::env::temp_dir().join(format!("vrcx-0-bindings-{}.raw.ts", std::process::id()));
+    builder()
+        .export(Typescript::default(), &raw_path)
+        .map_err(|error| format!("export typescript bindings: {error}"))?;
+    let raw = std::fs::read_to_string(&raw_path);
+    let _ = std::fs::remove_file(&raw_path);
+    let raw = raw.map_err(|error| format!("read raw bindings: {error}"))?;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../src/platform/tauri/bindings.ts"
+    );
+    let patched = patch_bindings(&raw)?;
+    std::fs::write(path, patched).map_err(|error| format!("write bindings.ts: {error}"))
 }
 
 // Post-process the tauri-specta output to fit this app's frontend bridge:
@@ -915,7 +921,7 @@ fn validate_patched_bindings(result: &str) -> Result<(), String> {
     }
 
     let forbidden_fragments = [
-        "@tauri-apps/api/core",
+        GENERATED_INVOKE_IMPORT,
         "export type Value =",
         ": any",
         "<any>",

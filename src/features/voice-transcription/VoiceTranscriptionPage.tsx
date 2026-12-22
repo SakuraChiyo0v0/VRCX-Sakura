@@ -50,7 +50,7 @@ export function VoiceTranscriptionPage() {
 
     const state = useQuery({
         queryKey: ['voice-chatbox', 'snapshot', owner],
-        queryFn: commands.appVoiceChatboxSnapshot,
+        queryFn: () => commands.appVoiceChatboxSnapshot(),
         networkMode: 'always',
         gcTime: 0,
         retry: false,

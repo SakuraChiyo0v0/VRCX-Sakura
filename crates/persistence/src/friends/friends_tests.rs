@@ -842,3 +842,48 @@ fn friend_log_history_cursor_orders_actual_times_across_legacy_formats() {
         vec!["usr_older", "usr_unknown_time"]
     );
 }
+
+#[test]
+fn synced_adds_keep_earliest_observation_and_real_refriends() {
+    let (_dir, db) = test_db("history-replica-observations");
+    let event = |kind: &str, hour: u8| {
+        let mut e = history_entry("usr_alice", kind);
+        e.created_at = format!("2026-06-01T{hour:02}:00:00Z");
+        e
+    };
+    friend_log_history_add(
+        &db,
+        "usr_self".into(),
+        vec![
+            event("Friend", 10),
+            event("Friend", 1),
+            event("DisplayName", 5),
+            event("Unfriend", 11),
+            event("Friend", 12),
+        ],
+    )
+    .unwrap();
+    let query = FriendLogHistoryQueryInput {
+        user_id: "usr_self".into(),
+        types: vec!["Friend".into()],
+        limit: Some(2),
+        ..Default::default()
+    };
+    let rows = friend_log_history_query(&db, query.clone()).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.created_at.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            event("Friend", 12).created_at,
+            event("Friend", 1).created_at
+        ]
+    );
+    assert_eq!(all_history(&db).len(), 4);
+    let range = FriendLogHistoryQueryInput {
+        date_from: event("Friend", 2).created_at,
+        date_to: event("Friend", 10).created_at,
+        ..query
+    };
+    assert!(friend_log_history_query(&db, range).unwrap().is_empty());
+}

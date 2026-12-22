@@ -49,6 +49,7 @@ type UseFeedRowsOptions = {
     favoritesOnly: boolean;
     scopedUserIds: readonly string[];
     preferencesReady: boolean;
+    loadAllSearchResults: boolean;
 };
 
 export function useFeedRows({
@@ -59,7 +60,8 @@ export function useFeedRows({
     deferredSearchQuery,
     favoritesOnly,
     scopedUserIds,
-    preferencesReady
+    preferencesReady,
+    loadAllSearchResults
 }: UseFeedRowsOptions) {
     const currentUserId = useRuntimeStore((state) => state.auth.currentUserId);
     const isFavoritesLoaded = useSessionStore(
@@ -424,7 +426,7 @@ export function useFeedRows({
         if (!refresh) setLoadStatus('running');
         if (searchMode) {
             feedRepository
-                .queryFeed({
+                .queryFeedSearch({
                     userId: currentUserId,
                     search: deferredSearchQuery,
                     filters: activeFilters,
@@ -434,19 +436,28 @@ export function useFeedRows({
                     scopedUserIds,
                     dateFrom: toIsoRangeStart(dateFrom),
                     dateTo: toIsoRangeEnd(dateTo),
-                    favoritesOnly
+                    favoritesOnly,
+                    maxRows: loadAllSearchResults ? undefined : FEED_PAGE_SIZE
                 })
-                .then((searchRows) => {
+                .then((result) => {
                     if (requestIdRef.current !== requestId) {
                         return;
                     }
+                    cursorRef.current = result.persistedCursor ?? null;
+                    setHasMore(
+                        !loadAllSearchResults &&
+                            (!feedPersistenceDisabled ||
+                                result.managed === true) &&
+                            result.persistedHasMore === true &&
+                            cursorRef.current !== null
+                    );
                     loadedKeyRef.current = requestKey;
-                    const matches = filterAvatarRows(
-                        searchRows,
+                    managedRef.current = result.managed === true;
+                    rowsRef.current = filterAvatarRows(
+                        result.rows,
                         avatarVisibility
                     );
-                    rowsRef.current = matches;
-                    setRows(matches);
+                    setRows(rowsRef.current);
                     setLoadStatus('ready');
                 })
                 .catch((error: unknown) => {
@@ -552,6 +563,7 @@ export function useFeedRows({
         hiddenUserIds,
         isFavoritesLoaded,
         latestReloadToken,
+        loadAllSearchResults,
         preferencesReady,
         requestKey,
         searchMode,
@@ -638,7 +650,6 @@ export function useFeedRows({
     const loadOlder = useCallback(() => {
         const cursor = cursorRef.current;
         if (
-            searchMode ||
             loadingOlder ||
             loadStatus !== 'ready' ||
             !hasMore ||
@@ -650,8 +661,6 @@ export function useFeedRows({
         }
         const requestId = requestIdRef.current;
         setLoadingOlder(true);
-        // Advance by unfiltered cursors even when an entire page is hidden.
-        // A batched loading state change may not retrigger the list sentinel.
         const readUntilVisible = async (start: FeedCursor) => {
             let pageCursor = start;
             const visited = new Set<string>();
@@ -660,6 +669,10 @@ export function useFeedRows({
                 const pageRows = await feedRepository.queryFeedPage({
                     userId: currentUserId,
                     filters: activeFilters,
+                    search: deferredSearchQuery,
+                    scopedUserIds,
+                    dateFrom: toIsoRangeStart(dateFrom),
+                    dateTo: toIsoRangeEnd(dateTo),
                     excludedFavoriteUserIds: hiddenExcludedUserIds,
                     locationHiddenUserIds: hiddenUserIds,
                     favoriteUserIds,
@@ -679,6 +692,15 @@ export function useFeedRows({
                     !more ||
                     filterAvatarRows(pageRows, avatarVisibility).length
                 ) {
+                    if (searchMode) {
+                        const rows = appendUniqueFeedRows(
+                            rowsRef.current,
+                            filterAvatarRows(pageRows, avatarVisibility)
+                        );
+                        rowsRef.current = rows;
+                        setRows(rows);
+                        return;
+                    }
                     commitRowsToWindow(
                         appendUniqueFeedRows(rowsRef.current, pageRows),
                         'oldest'
@@ -705,6 +727,9 @@ export function useFeedRows({
         avatarVisibility,
         commitRowsToWindow,
         currentUserId,
+        dateFrom,
+        dateTo,
+        deferredSearchQuery,
         favoriteUserIds,
         favoritesOnly,
         feedPersistenceDisabled,
@@ -713,6 +738,7 @@ export function useFeedRows({
         hiddenUserIds,
         loadingOlder,
         loadStatus,
+        scopedUserIds,
         searchMode
     ]);
 

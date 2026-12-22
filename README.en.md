@@ -54,6 +54,17 @@ The standalone Sakura build disables anonymous usage reporting, including instal
 
 High-resolution previews are available from `2.37.0-sakura.9`. Creating a preview requires reading the original once, which can take time on network storage. Sakura keeps the original intact and saves a local copy with the same aspect ratio and a maximum long edge of 2048 pixels. When the preview cache exceeds 1 GiB, periodic cleanup removes the least recently used previews until about 800 MiB remain. Grid thumbnails have a separate budget.
 
+## Changes in 2.38.0-sakura.1
+
+This release includes features from [VRCX-0 2.38.0](https://github.com/Map1en/VRCX-0/releases/tag/v2.38.0). Check the Sakura release notes for installed builds.
+
+- Friend Log shows the earliest of consecutive synced friend additions. Adding someone again after removal still appears. Original records are preserved.
+- Boop now previews custom animated emoji at their configured frame rate. New recent entries retain animation settings. Select older entries again from Custom if they lack frame data.
+- In Tools → Screenshots, use Fill in missing players in the title bar to match capture times against local game history. You can cancel the scan. Confirmation writes metadata to the image files. Back up originals first, as inferred lists may be incomplete.
+- Choose Pulsoid in the Chatbox heart rate settings and authorize in your browser. Sakura reads your heart rate from Pulsoid and can share it with VRChat when Chatbox output is enabled.
+- Sidebar and page searches recognize stylized names. Queue-ready sounds follow notification sound settings by default. Group instance options reflect your creation permissions.
+- macOS adds Obelisk game logs, launching and screenshots, plus Chatbox media and GPU information. The VR overlay remains unavailable.
+
 ## Download and updates
 
 [Sakura Releases](https://github.com/SakuraChiyo0v0/VRCX-Sakura/releases/latest) provide a Windows x64 installer.

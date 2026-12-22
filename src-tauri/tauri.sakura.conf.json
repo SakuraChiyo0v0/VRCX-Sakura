@@ -1,6 +1,6 @@
 {
     "productName": "VRCX-Sakura",
-    "version": "2.37.0-sakura.27",
+    "version": "2.38.0-sakura.1",
     "mainBinaryName": "vrcx-sakura",
     "identifier": "com.sakurachiyo.vrcx-sakura",
     "app": {
@@ -20,6 +20,7 @@
         ],
         "trayIcon": {
             "iconPath": "icons/sakura/icon.png",
+            "iconIsTemplate": false,
             "tooltip": "VRCX-Sakura"
         }
     },

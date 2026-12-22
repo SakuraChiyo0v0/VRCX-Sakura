@@ -997,6 +997,7 @@
         "confirm": "Activar",
         "close": "Cerrar",
         "turn_off": "Desactivar aislamiento del juego",
+        "switch_to_account": "Cambiar a {name}",
         "toast_on": "Aislamiento del juego activado",
         "toast_off": "Aislamiento del juego desactivado",
         "toast_off_running": "Aislamiento del juego desactivado · El registro se reanuda en la siguiente sala",
@@ -1516,6 +1517,7 @@
         "notification_center": {
             "title": "Centro de notificaciones",
             "view_more": "Ver más",
+            "view_history": "Ver historial de notificaciones",
             "mark_all_read": "Marcar todo como leído",
             "marking_all_read": "Marcando como leídas…",
             "mark_read_failed": "No se sincronizó con VRChat",
@@ -1861,7 +1863,8 @@
                 "self": "Yo",
                 "date_range": "Rango de fechas",
                 "start": "Inicio",
-                "end": "Fin"
+                "end": "Fin",
+                "last_seen": "Visto por última vez el {date}"
             },
             "action": {
                 "open_full": "Abrir historial completo de instancias"
@@ -3237,6 +3240,9 @@
                 "heart_rate": {
                     "title": "Frecuencia cardíaca",
                     "connect": "Conectar",
+                    "source": "Fuente",
+                    "source_bluetooth": "Bluetooth",
+                    "source_pulsoid": "Pulsoid",
                     "off": "Sin conectar",
                     "unavailable": "No se encontró Bluetooth o está desactivado",
                     "waiting": "Esperando a {device}…",
@@ -3245,12 +3251,25 @@
                     "no_reading": "Conectado a {device} · sin lectura",
                     "incompatible": "Ese dispositivo no ofrece frecuencia cardíaca. Vuelve a conectar para elegir otro.",
                     "permission_denied": "El acceso a Bluetooth está bloqueado. Permítelo en la configuración del sistema y vuelve a conectar.",
+                    "pulsoid_unauthorized": "Tu sesión de Pulsoid ya no es válida. Vuelve a iniciar sesión.",
                     "device": "dispositivo de frecuencia cardíaca",
                     "hint": "Para mostrarla en el Chatbox, inserta {variable} en una línea de estado.",
                     "save_failed": "No se pudo guardar la configuración de frecuencia cardíaca.",
                     "send_parameters": "Enviar a parámetros del avatar",
                     "send_parameters_hint": "Por defecto se envían HR e isHRBeat (Pulsoid y muchos prefabs de Booth) y VRCOSC/Heartrate de VRCOSC. Solo mientras «Enviar a VRChat» esté activado.",
                     "devices": "Compatible con dispositivos Bluetooth estándar de frecuencia cardíaca: bandas de pecho y brazaletes, Garmin, COROS, Huawei, Amazfit, Xiaomi Smart Band 10 y más. Activa la transmisión de frecuencia cardíaca en el dispositivo. Algunos dispositivos solo se conectan a un aparato a la vez, así que la app del móvil puede desconectarse.",
+                    "pulsoid_devices": "Lee tu frecuencia cardíaca desde Pulsoid, así que funcionan los dispositivos compatibles con la app de Pulsoid, como Apple Watch y Galaxy Watch. Mantén Pulsoid abierto y enviando tu frecuencia cardíaca.",
+                    "pulsoid_account": "Cuenta de Pulsoid",
+                    "pulsoid_sign_in": "Iniciar sesión en Pulsoid",
+                    "pulsoid_sign_in_again": "Volver a iniciar sesión",
+                    "pulsoid_sign_in_hint": "Inicia sesión y permite el acceso en el navegador. Después la frecuencia cardíaca se conecta sola.",
+                    "pulsoid_signed_in_hint": "Sesión iniciada. Vuelve a iniciar sesión para cambiar de cuenta.",
+                    "pulsoid_signing_in": "Permite el acceso en la página de Pulsoid de tu navegador…",
+                    "pulsoid_sign_in_denied": "No se permitió el acceso a Pulsoid.",
+                    "pulsoid_sign_in_expired": "El inicio de sesión en Pulsoid caducó. Inténtalo de nuevo.",
+                    "pulsoid_sign_in_failed": "No se pudo iniciar sesión en Pulsoid.",
+                    "pulsoid_open_again": "Volver a abrir la página",
+                    "pulsoid_sign_out": "Cerrar sesión",
                     "parameters": {
                         "title": "Parámetros del avatar",
                         "description": "Elige a qué parámetros del avatar se envía la frecuencia cardíaca. Separa varios nombres con comas; los campos vacíos no se envían.",
@@ -4982,6 +5001,7 @@
             "run_error_failed": "No se pudo iniciar la aplicación.",
             "stop_locked_steam": "La inicia Steam; VRCX-0 no puede cerrarla.",
             "stop_locked_admin": "Se ejecuta como administrador; VRCX-0 no puede cerrarla.",
+            "stop_locked_macos_app": "La abre macOS; VRCX-0 no puede cerrarla.",
             "remove_app": "Quitar app",
             "remove_confirm": "¿Quitar {name} del lanzador de apps?",
             "name_required": "El nombre es obligatorio",
@@ -6262,6 +6282,8 @@
             "pronouns_placeholder": "Por favor, introduce tus pronombres"
         },
         "new_instance": {
+            "details": "Detalles de la instancia",
+            "details_empty": "Sin configurar",
             "header": "Nueva instancia",
             "access_type": "Tipo de acceso",
             "access_type_public": "Público",
@@ -7664,7 +7686,7 @@
             "message_updated": "Mensaje de invitación actualizado"
         },
         "launch": {
-            "invalid_path": "Ruta no válida. Selecciona la carpeta de instalación de VRChat o su archivo launch.exe."
+            "invalid_path": "Ruta no válida. Selecciona {{file}} o la carpeta que lo contiene."
         },
         "gallery": {
             "uploaded": "Imagen de la galería subida",

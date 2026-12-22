@@ -114,6 +114,48 @@ describe('BoopEmojiDialog', () => {
 
     afterEach(cleanup);
 
+    it('plays custom sprite sheets while keeping static emoji and send IDs intact', async () => {
+        const onSend = vi.fn();
+        vi.mocked(vrchatMediaRepository.getFileList).mockResolvedValue({
+            json: [
+                {
+                    id: 'file_anim',
+                    imageUrl: 'https://example.com/anim.png',
+                    frames: 16,
+                    framesOverTime: 8,
+                    loopStyle: 'pingpong'
+                },
+                { id: 'file_static', imageUrl: 'https://example.com/still.png' }
+            ]
+        });
+        render(
+            <BoopEmojiDialog
+                open
+                isLocalUserVrcPlusSupporter
+                onOpenChange={vi.fn()}
+                onSend={onSend}
+            />
+        );
+        fireEvent.click(screen.getByText('dialog.inventory.custom'));
+        const sprite = await screen.findByRole('img', {
+            name: 'dialog.gallery_icons.emoji'
+        });
+        const layer = sprite.firstElementChild as HTMLElement;
+        expect(layer.style.backgroundSize).toBe('400% 400%');
+        expect(layer.style.animation).toContain('2000ms');
+        expect(layer.style.animation).toContain('alternate');
+        expect(document.querySelector('img[src*="still.png"]')).toBeTruthy();
+        fireEvent.click(sprite);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'dialog.boop_dialog.send' })
+        );
+        await waitFor(() =>
+            expect(onSend).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'file_anim', kind: 'file' })
+            )
+        );
+    });
+
     it('sends a boop without an emoji when nothing is selected', async () => {
         const onSend = vi.fn();
         const html = renderToStaticMarkup(

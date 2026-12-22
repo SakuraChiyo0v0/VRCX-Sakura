@@ -40,6 +40,7 @@ afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     usePreferencesStore.getState().patchPreferences({
         reducedMotionAndBlur: false
     });
@@ -80,6 +81,20 @@ describe('useDecorationHover', () => {
         movePointerTo(document.body);
 
         expect(row.dataset.active).toBe('false');
+    });
+});
+
+describe('useDecorationHover re-entry', () => {
+    it('reactivates when the pointer comes back from a portaled popup without a new pointerenter', () => {
+        render(<HoverProbe />);
+        const row = screen.getByTestId('row');
+
+        fireEvent.pointerEnter(row);
+        movePointerTo(document.body);
+        expect(row.dataset.active).toBe('false');
+
+        fireEvent.pointerMove(screen.getByTestId('inner'));
+        expect(row.dataset.active).toBe('true');
     });
 });
 
@@ -165,6 +180,26 @@ describe('ProfileAvatarFrame', () => {
         expect(frame.animationState()).toBe('on');
     });
 
+    it('stops the animation while the window is unfocused and resumes on focus', () => {
+        vi.useFakeTimers();
+        const frame = renderFrame(true);
+
+        vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+        act(() => {
+            window.dispatchEvent(new Event('blur'));
+        });
+        act(() => {
+            vi.advanceTimersByTime(500);
+        });
+        expect(frame.animationState()).toBeNull();
+
+        vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+        act(() => {
+            window.dispatchEvent(new Event('focus'));
+        });
+        expect(frame.animationState()).toBe('on');
+    });
+
     it('does not show the animation while inactive', () => {
         expect(renderFrame(false).animationState()).toBeNull();
     });
@@ -178,6 +213,29 @@ describe('ProfileAvatarFrame', () => {
 
         frame.setActive(false);
         expect(frame.animationState()).toBeNull();
+    });
+
+    it('requests a 128px static frame image instead of the full-size file', () => {
+        const queryClient = new QueryClient();
+        queryClient.setQueryData(['profileDecoration', 'iconFrame', 'vrc'], {
+            metadata: {
+                assets: [
+                    {
+                        type: 'base',
+                        url: 'https://api.vrchat.cloud/api/1/file/file_0a1b-2c3d/3/file'
+                    }
+                ]
+            }
+        });
+        const { container } = render(
+            <QueryClientProvider client={queryClient}>
+                <ProfileAvatarFrame templateId="vrc" active={false} />
+            </QueryClientProvider>
+        );
+
+        expect(container.querySelector('img')?.getAttribute('src')).toBe(
+            'https://api.vrchat.cloud/api/1/image/file_0a1b-2c3d/3/128'
+        );
     });
 
     it('skips the animation when the system prefers reduced motion', () => {

@@ -23,13 +23,10 @@ import { useVrchatConfigStore } from '@/state/vrchatConfigStore';
 
 import {
     defaultWorldSideData,
-    groupOptionId,
+    instanceGroupOptions,
     worldLoadErrorDescription
 } from './worldDialogHelpers';
-
-type WorldDialogNewInstanceGroups = Awaited<
-    ReturnType<typeof groupProfileRepository.getUserGroups>
->;
+import type { InstanceGroupOption } from './worldNewInstanceTypes';
 
 export type WorldPreviousInstances = Awaited<
     ReturnType<typeof gameLogRepository.getPreviousInstancesByWorldId>
@@ -83,8 +80,9 @@ export function useWorldDialogData({
     const [worldSideData, setWorldSideData] = useState<WorldWorldSideData>(() =>
         defaultWorldSideData()
     );
-    const [newInstanceGroups, setNewInstanceGroups] =
-        useState<WorldDialogNewInstanceGroups>([]);
+    const [newInstanceGroups, setNewInstanceGroups] = useState<
+        InstanceGroupOption[]
+    >([]);
     const newInstanceGroupsLoadGenerationRef = useRef(0);
     const worldAssetUrl =
         typeof world?.assetUrl === 'string' ? world.assetUrl : undefined;
@@ -120,16 +118,12 @@ export function useWorldDialogData({
         }
 
         try {
-            const groups = await groupProfileRepository.getUserGroups({
-                userId: currentUserId
-            });
-            const nextGroups = (Array.isArray(groups) ? groups : [])
-                .filter((group) => groupOptionId(group))
-                .sort((left, right) =>
-                    normalizeString(left?.name).localeCompare(
-                        normalizeString(right?.name)
-                    )
-                );
+            const nextGroups = instanceGroupOptions(
+                await groupProfileRepository.getUserGroupsOverview({
+                    userId: currentUserId,
+                    endpoint: currentEndpoint
+                })
+            );
             if (newInstanceGroupsLoadGenerationRef.current !== generation) {
                 return [];
             }
@@ -141,7 +135,7 @@ export function useWorldDialogData({
             }
             return [];
         }
-    }, [currentUserId]);
+    }, [currentEndpoint, currentUserId]);
 
     useEffect(() => {
         let active = true;

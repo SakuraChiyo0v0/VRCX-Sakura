@@ -149,9 +149,10 @@ pub use prints::{
 };
 pub use profile_bio::{
     observe_profile_bio, observe_profile_response, represented_group_field, scan_next_profile_bio,
-    ProfileBioObservation, ProfileBioOutcome, ProfileBioRecord, ProfileBioScanDeps,
-    ProfileBioScanOutcome, ProfileBioScanPacer, ProfileBioStore, PROFILE_BIO_SCAN_CONFIG_KEY,
-    PROFILE_BIO_SCAN_INTERVAL, PROFILE_BIO_SCAN_MIN_AGE, PROFILE_BIO_SCAN_PAUSE,
+    FriendProfileBioBulkLoader, ProfileBioObservation, ProfileBioOutcome, ProfileBioRecord,
+    ProfileBioScanDeps, ProfileBioScanOutcome, ProfileBioScanPacer, ProfileBioStore,
+    PROFILE_BIO_SCAN_CONFIG_KEY, PROFILE_BIO_SCAN_INTERVAL, PROFILE_BIO_SCAN_MIN_AGE,
+    PROFILE_BIO_SCAN_PAUSE,
 };
 pub use quick_search_catalog::{
     QuickSearchDetailStore, QuickSearchEntityType, QuickSearchMatchedField, QuickSearchQueryInput,

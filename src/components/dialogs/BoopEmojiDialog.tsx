@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router';
 import { FadeInImage } from '@/components/media/FadeInImage';
 import { TileShell } from '@/components/tile/TileShell';
 import {
+    boopAnimation,
     isSameBoopEmoji,
     type BoopEmojiChoice
 } from '@/domain/entities/boopEmoji';
@@ -20,6 +21,7 @@ import {
     resolveInventoryImageUrl,
     resolveInventoryName
 } from '@/domain/entities/inventory';
+import { GalleryEmojiImage } from '@/features/tools/components/GalleryEmojiImage';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
 import { cn } from '@/lib/utils';
 import { isTauri } from '@/platform/tauri/assets';
@@ -97,7 +99,9 @@ function getFileImageUrl(file: Record<string, unknown>): string {
         getString(versionFile, 'url') ||
         getString(file, 'url') ||
         getString(file, 'imageUrl');
-    return url ? convertFileUrlToImageUrl(url, 128) : '';
+    return url
+        ? convertFileUrlToImageUrl(url, boopAnimation(file) ? 1024 : 128)
+        : '';
 }
 
 function normalizeCustomEmoji(
@@ -108,7 +112,14 @@ function normalizeCustomEmoji(
     if (!id || !imageUrl) {
         return null;
     }
-    return { kind: 'file', id, imageUrl, name: '' };
+    const animation = boopAnimation(file);
+    return {
+        kind: 'file',
+        id,
+        imageUrl,
+        name: '',
+        ...(animation ? { animation } : {})
+    };
 }
 
 function normalizeInventoryEmoji(
@@ -118,10 +129,12 @@ function normalizeInventoryEmoji(
     if (!item.id || !imageUrl || !item.metadata?.fileId) {
         return null;
     }
+    const animation = boopAnimation(item.metadata);
     return {
+        ...(animation ? { animation } : {}),
         kind: 'inventory',
         id: item.id,
-        imageUrl: convertFileUrlToImageUrl(imageUrl, 128),
+        imageUrl: convertFileUrlToImageUrl(imageUrl, animation ? 1024 : 128),
         name: resolveInventoryName(item)
     };
 }
@@ -200,6 +213,7 @@ function useEmojiRows(
 }
 
 function EmojiChoice({
+    animation,
     imageUrl,
     ugcKey,
     icon,
@@ -209,6 +223,7 @@ function EmojiChoice({
     disabled,
     onClick
 }: {
+    animation?: BoopEmojiChoice['animation'];
     imageUrl?: string;
     ugcKey?: string;
     icon?: ReactNode;
@@ -247,28 +262,36 @@ function EmojiChoice({
                     imageOnly ? 'size-full' : 'size-16'
                 )}
             >
-                {icon ?? (
-                    <FadeInImage
-                        key={ugcKey || imageUrl}
-                        src={imageUrl}
-                        ugcThumbnail={ugcKey ? { key: ugcKey } : undefined}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        className={cn(
-                            'object-contain',
-                            imageOnly
-                                ? 'max-h-full max-w-full'
-                                : 'max-h-16 max-w-16'
-                        )}
-                        fallback={
-                            <ImageIcon
-                                className="text-muted-foreground size-8"
-                                aria-hidden="true"
-                            />
-                        }
-                    />
-                )}
+                {icon ??
+                    (animation && imageUrl ? (
+                        <GalleryEmojiImage
+                            file={animation}
+                            imageUrl={imageUrl}
+                            alt={label}
+                            className="size-full bg-transparent"
+                        />
+                    ) : (
+                        <FadeInImage
+                            key={ugcKey || imageUrl}
+                            src={imageUrl}
+                            ugcThumbnail={ugcKey ? { key: ugcKey } : undefined}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className={cn(
+                                'object-contain',
+                                imageOnly
+                                    ? 'max-h-full max-w-full'
+                                    : 'max-h-16 max-w-16'
+                            )}
+                            fallback={
+                                <ImageIcon
+                                    className="text-muted-foreground size-8"
+                                    aria-hidden="true"
+                                />
+                            }
+                        />
+                    ))}
             </span>
             {imageOnly ? null : (
                 <span className="w-full truncate text-xs font-medium">
@@ -333,6 +356,7 @@ function EmojiChoiceGrid({
                     {rows.map((choice) => (
                         <EmojiChoice
                             key={`${choice.kind}:${choice.id}`}
+                            animation={choice.animation}
                             imageUrl={emojiPreviewSrc(choice, previewRetry)}
                             ugcKey={
                                 choice.kind === 'default'

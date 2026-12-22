@@ -26,7 +26,7 @@ export function VoiceDeviceField({
     const id = useId();
     const devices = useQuery({
         queryKey: ['voice-chatbox', 'devices'],
-        queryFn: commands.appVoiceChatboxDevices,
+        queryFn: () => commands.appVoiceChatboxDevices(),
         networkMode: 'always',
         retry: false,
         staleTime: 5_000,
