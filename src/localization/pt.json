@@ -7673,6 +7673,7 @@
             "loading": "Carregando imagem",
             "load_failed": "Falha ao carregar imagem",
             "copy": "Copiar imagem",
+            "export_gif": "Exportar como GIF",
             "download": "Baixar imagem",
             "downloaded": "Imagem salva",
             "zoom_out": "Reduzir zoom",

@@ -267,7 +267,17 @@ impl DatasetStore {
                     None
                 }
             });
-            let outcome = if let Some(key) = matched {
+            let roster_match = match &writer {
+                collection::Writer::Recovery(scope) if prior.is_none() && matched.is_none() => {
+                    events::recovered_roster_add(&mut tx, change, &prepared, &scope.device).await?
+                }
+                _ => None,
+            };
+            let outcome = if let Some(record) = roster_match {
+                // Receipt only. A roster refresh is not another timed observation
+                // and must not extend the normal two-second matching window.
+                DatasetPushResult::Coalesced(record)
+            } else if let Some(key) = matched {
                 let record = latest.get_mut(&key).ok_or(StoreError::DatasetIntegrity)?;
                 if let Some(merged) =
                     longer_duration(&record.row, &change.mutation.row).filter(|_| !recovery)

@@ -54,12 +54,19 @@ The standalone Sakura build disables anonymous usage reporting, including instal
 
 High-resolution previews are available from `2.37.0-sakura.9`. Creating a preview requires reading the original once, which can take time on network storage. Sakura keeps the original intact and saves a local copy with the same aspect ratio and a maximum long edge of 2048 pixels. When the preview cache exceeds 1 GiB, periodic cleanup removes the least recently used previews until about 800 MiB remain. Grid thumbnails have a separate budget.
 
+## Changes in 2.38.0-sakura.2
+
+- Animated emoji play in Boop (Recent, Custom and Inventory), emoji management and boop notifications. Recent entries recover missing frame settings by ID from current lists. Recent, Inventory and notifications can request missing file metadata from VRChat. The original image remains available when the frame count is unknown.
+- Open an animated emoji from Inventory or a notification to view the original sprite sheet. Download Image saves that sheet. The adjacent GIF button encodes the occupied frames locally into a looping animation. The uploaded resolution and timing are subject to GIF palette, transparency and timing limits.
+- During managed NAS recovery, the desktop checks additions inferred from a full roster against the collector's observations and keeps the collector's original time for an existing friendship. Friend Log shows individual records again. Previously stored duplicates may reappear. Upgrading leaves history and unmarked older queued events intact.
+- The local game log counter `gamelog_revision` no longer blocks sync setup as an unknown table. It stays on this device.
+
 ## Changes in 2.38.0-sakura.1
 
 This release includes features from [VRCX-0 2.38.0](https://github.com/Map1en/VRCX-0/releases/tag/v2.38.0). Check the Sakura release notes for installed builds.
 
-- Friend Log shows the earliest of consecutive synced friend additions. Adding someone again after removal still appears. Original records are preserved.
-- Boop now previews custom animated emoji at their configured frame rate. New recent entries retain animation settings. Select older entries again from Custom if they lack frame data.
+- In this version only, Friend Log shows the earliest of consecutive synced friend additions. Adding someone again after removal still appears. Original records are preserved.
+- Boop now previews custom animated emoji at their configured frame rate. New recent entries retain animation settings. Starting in 2.38.0-sakura.2, Sakura tries to recover missing frame data automatically.
 - In Tools → Screenshots, use Fill in missing players in the title bar to match capture times against local game history. You can cancel the scan. Confirmation writes metadata to the image files. Back up originals first, as inferred lists may be incomplete.
 - Choose Pulsoid in the Chatbox heart rate settings and authorize in your browser. Sakura reads your heart rate from Pulsoid and can share it with VRChat when Chatbox output is enabled.
 - Sidebar and page searches recognize stylized names. Queue-ready sounds follow notification sound settings by default. Group instance options reflect your creation permissions.

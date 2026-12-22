@@ -10,7 +10,9 @@ use std::sync::atomic::Ordering;
 use vrcx_0_application_core::RuntimeOperationStatus;
 use vrcx_0_sync_postgres::dataset::collection::Control;
 use vrcx_0_sync_protocol::dataset::{
-    collection::StandbyScope, event::valid_coalescence, DatasetPushResult,
+    collection::StandbyScope,
+    event::{valid_coalescence, valid_roster_recovery},
+    DatasetPushResult,
 };
 
 fn timestamp(value: &str) -> Result<i64> {
@@ -188,7 +190,10 @@ impl DatasetSyncRuntime {
                         {
                             (r.revision, true)
                         }
-                        DatasetPushResult::Coalesced(r) if valid_coalescence(mutation, &r) => {
+                        DatasetPushResult::Coalesced(r)
+                            if valid_coalescence(mutation, &r)
+                                || valid_roster_recovery(mutation, &r) =>
+                        {
                             (r.revision, false)
                         }
                         // The identity includes the event time and transition.

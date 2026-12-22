@@ -135,6 +135,7 @@ pub(super) fn classify(table: &str) -> TableClass<'_> {
         }
         "assistant_session" => TablePolicy::new(Assistant, &["id"]).owner(),
         "assistant_message" => TablePolicy::new(Assistant, &["id"]),
+        "gamelog_revision" => return LocalOnly("本机游戏日志变更计数，由 SQLite 触发器维护"),
         "gamelog_event" => game(&["created_at", "data"]),
         "gamelog_external" => game(&["created_at", "message"]),
         "gamelog_join_leave" => game(&["created_at", "type", "display_name"]),

@@ -93,6 +93,20 @@ impl DesktopMediaRuntime {
         Ok(vrcx_0_media::image_processing::resize_image_to_fit_limits_base64(base64_data)?)
     }
 
+    pub fn emoji_spritesheet_to_gif(
+        &self,
+        data: &str,
+        frames: u32,
+        fps: u32,
+        ping_pong: bool,
+    ) -> Result<String> {
+        Ok(
+            vrcx_0_media::image_processing::emoji_spritesheet_to_gif_base64(
+                data, frames, fps, ping_pong,
+            )?,
+        )
+    }
+
     pub fn gif_to_emoji_spritesheet(
         &self,
         base64_data: &str,

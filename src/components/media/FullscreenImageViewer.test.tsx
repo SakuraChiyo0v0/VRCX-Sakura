@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import {
+    act,
+    cleanup,
+    render,
+    screen,
+    fireEvent,
+    waitFor
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const transform = vi.hoisted(() => ({
@@ -24,6 +31,9 @@ vi.mock('./useFullscreenImageTransform', () => ({
     })
 }));
 
+import { commands } from '@/platform/tauri/bindings';
+
+import * as download from './fullscreenImageDownload';
 import { FullscreenImageViewer } from './FullscreenImageViewer';
 import * as imageCache from './imageDecodeCache';
 
@@ -239,4 +249,48 @@ it('opens immediately, skips intermediate originals during rapid paging and canc
         vi.advanceTimersByTime(200);
     });
     expect(decode.mock.calls).toEqual([['a.png'], ['c.png']]);
+});
+
+it('exports an animated emoji alongside the original download', async () => {
+    const read = vi
+        .spyOn(download, 'getDownloadImageBase64')
+        .mockResolvedValue('sheet');
+    const encode = vi
+        .spyOn(commands, 'appEmojiSpritesheetToGif')
+        .mockResolvedValue('encoded');
+    const save = vi
+        .spyOn(commands, 'appSaveImageFile')
+        .mockResolvedValue('emoji.gif');
+    const props = {
+        open: true,
+        url: 'https://example.test/image/file_anim/1/128',
+        onClose: vi.fn()
+    };
+    const { rerender } = render(<FullscreenImageViewer {...props} />);
+    expect(screen.queryByLabelText('message.image.export_gif')).toBeNull();
+    rerender(
+        <FullscreenImageViewer
+            {...props}
+            emojiAnimation={{
+                frames: 19,
+                framesOverTime: 12,
+                loopStyle: 'pingpong'
+            }}
+        />
+    );
+    fireEvent.click(screen.getByLabelText('message.image.export_gif'));
+    await waitFor(() =>
+        expect(save).toHaveBeenCalledWith('file_anim.gif', 'encoded')
+    );
+    expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({
+            url: 'https://example.test/file/file_anim/1/file'
+        })
+    );
+    expect(encode).toHaveBeenCalledWith('sheet', 19, 12, true);
+    fireEvent.click(screen.getByLabelText('message.image.download'));
+    await waitFor(() =>
+        expect(save).toHaveBeenCalledWith('file_anim.png', 'sheet')
+    );
+    expect(encode).toHaveBeenCalledTimes(1);
 });

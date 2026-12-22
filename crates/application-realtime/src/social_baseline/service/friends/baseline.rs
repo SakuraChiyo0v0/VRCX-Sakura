@@ -446,7 +446,10 @@ pub(crate) fn reconcile_friend_roster_records(
     let expected_set: HashSet<&str> = friends_by_id.keys().map(String::as_str).collect();
 
     let created_at = chrono::Utc::now().to_rfc3339();
-    let mut batch = RealtimePersistenceBatch::default();
+    let mut batch = RealtimePersistenceBatch {
+        roster_reconciliation: true,
+        ..Default::default()
+    };
 
     for (friend_id, entry) in friends_by_id {
         if friend_id == user_id {

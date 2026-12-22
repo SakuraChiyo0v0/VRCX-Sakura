@@ -312,6 +312,20 @@ fn backup_sanitizes_device_data_without_editing_the_source_or_discarding_history
 }
 
 #[test]
+fn game_log_revision_is_a_local_counter_and_never_an_unknown_table() {
+    let temp = TempProfile::new();
+    let db = temp.db("revision.sqlite3");
+    ensure_required_database_schema(&db).unwrap();
+    assert!(!read_row(&db, "SELECT value FROM gamelog_revision").is_empty());
+    let snapshot = scan(&db).unwrap();
+    assert!(snapshot.unrecognized_tables.is_empty());
+    assert!(!snapshot
+        .rows
+        .iter()
+        .any(|r| r.key.table == "gamelog_revision"));
+}
+
+#[test]
 fn unknown_tables_are_reported_instead_of_reading_their_contents() {
     let temp = TempProfile::new();
     let db = temp.db("unknown.sqlite3");

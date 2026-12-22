@@ -86,6 +86,24 @@ pub async fn app__resize_image_to_fit_limits(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn app__emoji_spritesheet_to_gif(
+    state: State<'_, AppState>,
+    data: String,
+    frames: u32,
+    fps: u32,
+    ping_pong: bool,
+) -> Result<String, AppError> {
+    let media = state.runtime_host().media().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        media.emoji_spritesheet_to_gif(&data, frames, fps, ping_pong)
+    })
+    .await
+    .map_err(|error| AppError::Custom(format!("GIF export failed: {error}")))?
+    .map_err(AppError::from)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn app__gif_to_emoji_spritesheet(
     state: State<'_, AppState>,
     base64data: String,

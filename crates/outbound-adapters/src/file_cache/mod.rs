@@ -91,8 +91,12 @@ impl FileCache {
             self.failures.insert(file_id.to_string(), ());
             return None;
         };
-        if let Err(error) = file_cache_upsert(self.db.as_ref(), &file) {
-            tracing::warn!(%error, file_id = %file.id, "failed to persist file metadata");
+        // The legacy disk cache stores only name and owner. Keep animated
+        // emoji in the shared memory cache so a restart re-fetches frame data.
+        if file.frames.is_none() {
+            if let Err(error) = file_cache_upsert(self.db.as_ref(), &file) {
+                tracing::warn!(%error, file_id = %file.id, "failed to persist file metadata");
+            }
         }
         self.working.insert(file.id.clone(), file.clone());
         Some(file)

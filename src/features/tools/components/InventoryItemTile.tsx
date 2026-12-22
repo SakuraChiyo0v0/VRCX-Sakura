@@ -1,5 +1,7 @@
 import { PackageIcon } from 'lucide-react';
 
+import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
+
 import { MediaAssetTile } from './MediaAssetTile';
 import type {
     MediaAssetAction,
@@ -13,6 +15,7 @@ export function InventoryItemTile({
     timestamp,
     badges,
     imageUrl,
+    emojiAnimation,
     alt,
     isCurrent,
     currentLabel,
@@ -26,6 +29,7 @@ export function InventoryItemTile({
     timestamp?: string;
     badges?: Array<MediaAssetBadge | null>;
     imageUrl?: string;
+    emojiAnimation?: MediaPreviewOptions['emojiAnimation'];
     alt?: string;
     isCurrent?: boolean;
     currentLabel?: string;
@@ -56,6 +60,18 @@ export function InventoryItemTile({
             meta={meta}
             badges={badges}
             imageUrl={imageUrl}
+            renderMedia={
+                emojiAnimation && imageUrl
+                    ? ({ className }) => (
+                          <GalleryEmojiImage
+                              file={emojiAnimation}
+                              imageUrl={imageUrl}
+                              className={className}
+                              alt={alt ?? title}
+                          />
+                      )
+                    : null
+            }
             alt={alt}
             isCurrent={isCurrent}
             currentLabel={currentLabel}

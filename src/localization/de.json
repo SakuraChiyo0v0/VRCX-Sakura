@@ -7671,6 +7671,7 @@
             "loading": "Bild wird geladen",
             "load_failed": "Bild konnte nicht geladen werden",
             "copy": "Bild kopieren",
+            "export_gif": "Als GIF exportieren",
             "download": "Bild herunterladen",
             "downloaded": "Bild gespeichert",
             "zoom_out": "Verkleinern",

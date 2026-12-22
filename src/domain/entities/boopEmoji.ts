@@ -5,24 +5,35 @@ const BOOP_EMOJI_KINDS = ['default', 'file', 'inventory'] as const;
 
 type BoopEmojiKind = (typeof BOOP_EMOJI_KINDS)[number];
 
+export type EmojiAnimation = {
+    frames: number;
+    framesOverTime: number;
+    loopStyle: string;
+};
+
 export interface BoopEmojiChoice {
     kind: BoopEmojiKind;
     id: string;
     imageUrl: string;
     name: string;
-    animation?: { frames: number; framesOverTime: number; loopStyle: string };
+    animation?: EmojiAnimation;
 }
 
 export function boopAnimation(value: unknown): BoopEmojiChoice['animation'] {
     if (!isRecord(value)) return;
-    const frames = Number(value.frames);
+    const frames = Number(value.frames ?? value.frameCount);
     if (!Number.isInteger(frames) || frames < 2 || frames > 64) return;
     const fps = Number(value.framesOverTime ?? value.framesPerSecond);
     return {
         frames,
         framesOverTime:
-            Number.isFinite(fps) && fps > 0 ? Math.min(64, fps) : 15,
-        loopStyle: value.loopStyle === 'pingpong' ? 'pingpong' : 'loop'
+            Number.isFinite(fps) && fps > 0
+                ? Math.min(64, Math.max(1, Math.round(fps)))
+                : 15,
+        loopStyle:
+            String(value.loopStyle).toLowerCase() === 'pingpong'
+                ? 'pingpong'
+                : 'loop'
     };
 }
 

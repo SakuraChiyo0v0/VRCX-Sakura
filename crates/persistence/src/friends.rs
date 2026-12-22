@@ -96,14 +96,6 @@ pub fn friend_log_history_query(
     let user_prefix = normalize_user_table_prefix(&user_id)?;
     ensure_realtime_tables(db, &user_prefix)?;
     let mut clauses = vec!["TRIM(user_id) <> ''".to_string()];
-    // Replicas can observe one add at different times. Resolve the preceding
-    // relationship before applying filters or a page cursor, even for late arrivals.
-    clauses.push(format!(
-        "(h.type <> 'Friend' OR (SELECT p.type FROM {user_prefix}_friend_log_history p
-          WHERE p.user_id=h.user_id AND p.type IN ('Friend','Unfriend')
-            AND (julianday(p.created_at),p.id) < (julianday(h.created_at),h.id)
-          ORDER BY julianday(p.created_at) DESC,p.id DESC LIMIT 1) IS NOT 'Friend')"
-    ));
     let mut db_params = HashMap::new();
     let target_user_id = normalize_text(query.target_user_id);
     if !target_user_id.is_empty() {
@@ -159,7 +151,7 @@ pub fn friend_log_history_query(
     let where_sql = format!(" WHERE {}", clauses.join(" AND "));
     Ok(db
         .execute(
-            &format!("SELECT id, created_at, type, user_id, display_name, previous_display_name, trust_level, previous_trust_level, friend_number FROM {user_prefix}_friend_log_history AS h{where_sql} ORDER BY {order_sql}{limit_sql}"),
+            &format!("SELECT id, created_at, type, user_id, display_name, previous_display_name, trust_level, previous_trust_level, friend_number FROM {user_prefix}_friend_log_history{where_sql} ORDER BY {order_sql}{limit_sql}"),
             &db_params,
         )?
         .into_iter()
@@ -456,6 +448,7 @@ fn add_friend_log_history_entry(
         tx,
         user_prefix,
         &FriendLogHistoryEntry {
+            roster_reconciliation: false,
             created_at: &entry.created_at,
             entry_type: &entry.r#type,
             user_id: &normalize_text(&entry.user_id),
@@ -478,6 +471,7 @@ pub(crate) fn current_friend_trust_level(entry: &FriendLogCurrentEntryInput) -> 
 }
 
 struct FriendLogHistoryEntry<'a> {
+    roster_reconciliation: bool,
     created_at: &'a str,
     entry_type: &'a str,
     user_id: &'a str,
@@ -564,6 +558,7 @@ pub(crate) fn upsert_friend_log_current(
     user_prefix: &str,
     entry: &FriendLogUpsert,
     record_history: bool,
+    roster_reconciliation: bool,
 ) -> Result<u64, Error> {
     let Some(WrittenFriendLogCurrent {
         plan, mut affected, ..
@@ -587,6 +582,7 @@ pub(crate) fn upsert_friend_log_current(
             tx,
             user_prefix,
             &FriendLogHistoryEntry {
+                roster_reconciliation,
                 created_at: &entry.created_at,
                 entry_type: history.entry_type,
                 user_id: &plan.user_id,
@@ -635,6 +631,7 @@ pub(crate) fn delete_friend_log_current(
             tx,
             user_prefix,
             &FriendLogHistoryEntry {
+                roster_reconciliation: false,
                 created_at: &entry.created_at,
                 entry_type: "Unfriend",
                 user_id: &existing.user_id,
@@ -669,30 +666,10 @@ fn write_relationship(
         .set("friend_number", entry.friend_number)
         .build();
     if !record_history {
-        return crate::dataset::standby::capture(tx, user_prefix, "friend_log_history", &args);
-    }
-    // Keep the standby stream intact. Only suppress a redundant local observation.
-    if entry.entry_type == "Friend" && !ignore_duplicate {
-        let previous = tx.execute(
-            &format!(
-                "SELECT type FROM {user_prefix}_friend_log_history
-              WHERE user_id=@user_id AND type IN ('Friend','Unfriend')
-                AND julianday(created_at)<=julianday(@created_at)
-              ORDER BY julianday(created_at) DESC,id DESC LIMIT 1"
-            ),
-            &ParamsBuilder::new()
-                .set("user_id", entry.user_id)
-                .set("created_at", entry.created_at)
-                .build(),
-        )?;
-        if previous
-            .first()
-            .and_then(|row| row.first())
-            .and_then(Value::as_str)
-            == Some("Friend")
-        {
-            return Ok(0);
+        if entry.roster_reconciliation && entry.entry_type == "Friend" {
+            return crate::dataset::standby::capture_roster_add(tx, user_prefix, &args);
         }
+        return crate::dataset::standby::capture(tx, user_prefix, "friend_log_history", &args);
     }
     let insert = if ignore_duplicate {
         "INSERT OR IGNORE"

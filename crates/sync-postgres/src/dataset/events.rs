@@ -20,6 +20,58 @@ pub(super) async fn ensure_schema(conn: &mut PgConnection) -> Result<(), StoreEr
     Ok(())
 }
 
+/// The workspace write lock serializes this lookup with collector uploads.
+/// A different action (including a tied one), tombstone, or another source
+/// cannot establish that this collector already saw the current friendship.
+pub(super) async fn recovered_roster_add(
+    conn: &mut PgConnection,
+    change: &PreparedMutation<'_>,
+    batch: &[PreparedMutation<'_>],
+    device: &str,
+) -> Result<Option<DatasetRecord>, StoreError> {
+    use vrcx_0_sync_protocol::dataset::event::{observation, roster_add, valid_roster_recovery};
+    let Some(event) = change
+        .event
+        .as_ref()
+        .filter(|_| roster_add(change.mutation))
+    else {
+        return Ok(None);
+    };
+    let row = sqlx::query(
+        "SELECT o.source_id, h.revision, h.table_name, h.row_identity, h.row_json
+         FROM vrcx_sakura_dataset.event_observations o
+         JOIN vrcx_sakura_dataset.records r ON r.key_sha256=o.canonical_key
+         JOIN vrcx_sakura_dataset.changes h ON h.revision=r.revision
+         WHERE o.subject=$1 AND o.observed_at_ns <= $2
+         ORDER BY o.observed_at_ns DESC, (o.signature=$3) ASC, (o.source_id=$4) DESC LIMIT 1",
+    )
+    .bind(event.subject.as_slice())
+    .bind(event.observed_at_ns)
+    .bind(event.signature.as_slice())
+    .bind(device)
+    .fetch_optional(conn)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    if row.try_get::<String, _>("source_id")? != device {
+        return Ok(None);
+    }
+    let record = super::read_record(&row)?;
+    if !valid_roster_recovery(change.mutation, &record) {
+        return Ok(None);
+    }
+    let start = observation(&record.row)
+        .ok_or(StoreError::DatasetIntegrity)?
+        .observed_at_ns;
+    if batch.iter().filter_map(|c| c.event.as_ref()).any(|other| {
+        other.subject == event.subject
+            && other.signature != event.signature
+            && (start..=event.observed_at_ns).contains(&other.observed_at_ns)
+    }) {
+        return Ok(None);
+    }
+    Ok(Some(record))
+}
+
 #[derive(Clone)]
 struct IndexedObservation {
     source_id: String,

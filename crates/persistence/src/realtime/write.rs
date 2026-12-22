@@ -55,6 +55,7 @@ pub fn write_realtime_batch(
                 &user_prefix,
                 entry,
                 record_history,
+                batch.roster_reconciliation,
             )?);
         }
         for entry in &batch.friend_log_deletes {

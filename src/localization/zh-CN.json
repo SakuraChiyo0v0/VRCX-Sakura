@@ -8081,6 +8081,7 @@
             "loading": "正在加载图片",
             "load_failed": "加载图片失败",
             "copy": "复制图片",
+            "export_gif": "导出为 GIF",
             "download": "下载图片",
             "downloaded": "图片已保存",
             "zoom_out": "缩小",

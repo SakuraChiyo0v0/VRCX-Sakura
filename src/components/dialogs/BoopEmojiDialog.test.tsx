@@ -141,9 +141,10 @@ describe('BoopEmojiDialog', () => {
             name: 'dialog.gallery_icons.emoji'
         });
         const layer = sprite.firstElementChild as HTMLElement;
-        expect(layer.style.backgroundSize).toBe('400% 400%');
-        expect(layer.style.animation).toContain('2000ms');
-        expect(layer.style.animation).toContain('alternate');
+        expect(layer.style.width).toBe('400%');
+        expect(layer.style.height).toBe('400%');
+        expect(layer.style.animation).toContain('3750ms');
+        expect(layer.style.animation).toContain('animated-emoji-16-bounce');
         expect(document.querySelector('img[src*="still.png"]')).toBeTruthy();
         fireEvent.click(sprite);
         fireEvent.click(
@@ -152,6 +153,55 @@ describe('BoopEmojiDialog', () => {
         await waitFor(() =>
             expect(onSend).toHaveBeenCalledWith(
                 expect.objectContaining({ id: 'file_anim', kind: 'file' })
+            )
+        );
+    });
+
+    it('hydrates legacy recent sheets and sends the refreshed animation', async () => {
+        vi.mocked(getRecentBoopEmojis).mockResolvedValue([
+            {
+                id: 'file_anim',
+                kind: 'file',
+                name: '',
+                imageUrl: 'https://example.test/old.png'
+            }
+        ]);
+        vi.mocked(vrchatMediaRepository.getFileList).mockResolvedValue({
+            json: [
+                {
+                    id: 'file_anim',
+                    frames: 19,
+                    framesOverTime: 10,
+                    imageUrl: 'https://example.test/image/file_anim/1/128'
+                }
+            ]
+        });
+        const onSend = vi.fn();
+        render(
+            <BoopEmojiDialog
+                open
+                isLocalUserVrcPlusSupporter
+                onSend={onSend}
+                onOpenChange={vi.fn()}
+            />
+        );
+        const sprite = await screen.findByRole('img', {
+            name: 'dialog.gallery_icons.emoji'
+        });
+        const layer = sprite.firstElementChild as HTMLImageElement;
+        expect(layer.src).toBe('https://example.test/file/file_anim/1/file');
+        expect(layer.style.width).toBe('800%');
+        expect(layer.style.animation).toContain('1900ms');
+        fireEvent.click(sprite);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'dialog.boop_dialog.send' })
+        );
+        await waitFor(() =>
+            expect(onSend).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    id: 'file_anim',
+                    animation: expect.objectContaining({ frames: 19 })
+                })
             )
         );
     });

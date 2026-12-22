@@ -6927,6 +6927,7 @@
             "loading": "Chargement de l'image...",
             "load_failed": "Échec du chargement de l'image",
             "copy": "Copier l'image",
+            "export_gif": "Exporter au format GIF",
             "download": "Télécharger l'image",
             "downloaded": "Image enregistrée",
             "zoom_out": "Dézoomer",

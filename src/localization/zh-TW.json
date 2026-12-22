@@ -8066,6 +8066,7 @@
             "loading": "正在載入圖片",
             "load_failed": "載入圖片失敗",
             "copy": "複製圖片",
+            "export_gif": "匯出為 GIF",
             "download": "下載圖片",
             "downloaded": "圖片已儲存",
             "zoom_out": "縮小",

@@ -1,27 +1,28 @@
-import { useEffect, useRef } from 'react';
+import { useInsertionEffect } from 'react';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
-import { useUgcThumbnailSource } from '@/components/media/useUgcThumbnailSource';
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import { cn } from '@/lib/utils';
-import type { MediaFileRecord } from '@/repositories/vrchatMediaRepository';
 import {
     buildEmojiKeyframes,
     getEmojiAnimationName,
     getEmojiFrameLayout
 } from '@/shared/utils/gallery';
 
-function ensureEmojiKeyframes(frameCount: number) {
+import { toFullSizeImageUrl } from './fullscreenImageViewerUtils';
+
+function ensureEmojiKeyframes(frameCount: number, pingPong: boolean) {
     if (typeof document === 'undefined') {
         return;
     }
-    const animationName = getEmojiAnimationName(frameCount);
+    const animationName = getEmojiAnimationName(frameCount, pingPong);
     const styleId = `vrcx-${animationName}`;
     if (document.getElementById(styleId)) {
         return;
     }
     const style = document.createElement('style');
     style.id = styleId;
-    style.textContent = `@keyframes ${animationName}{${buildEmojiKeyframes(frameCount)}}`;
+    style.textContent = `@keyframes ${animationName}{${buildEmojiKeyframes(frameCount, pingPong)}}`;
     document.head.appendChild(style);
 }
 
@@ -33,10 +34,7 @@ export function GalleryEmojiImage({
     alt,
     className
 }: {
-    file: Pick<
-        MediaFileRecord,
-        'frames' | 'framesOverTime' | 'loopStyle'
-    > | null;
+    file: EmojiAnimation | null;
     fadeIn?: boolean;
     imageUrl: string;
     ugcKey?: string;
@@ -46,19 +44,10 @@ export function GalleryEmojiImage({
     const frameCount = file?.frames ?? 0;
     const isAnimated =
         imageUrl && Number.isFinite(frameCount) && frameCount > 1;
-    const animationRef = useRef<HTMLDivElement>(null);
-    const animationPreview = useUgcThumbnailSource(
-        imageUrl,
-        isAnimated && ugcKey ? { key: ugcKey } : undefined,
-        true,
-        animationRef
-    );
-
-    useEffect(() => {
-        if (isAnimated) {
-            ensureEmojiKeyframes(frameCount);
-        }
-    }, [frameCount, isAnimated]);
+    const pingPong = file?.loopStyle === 'pingpong';
+    useInsertionEffect(() => {
+        if (isAnimated) ensureEmojiKeyframes(frameCount, pingPong);
+    }, [frameCount, isAnimated, pingPong]);
 
     if (!isAnimated) {
         return (
@@ -76,28 +65,31 @@ export function GalleryEmojiImage({
     const { frameCount: normalizedFrameCount, framesPerLine } =
         getEmojiFrameLayout(frameCount);
     const fps = Math.min(64, Math.max(1, file?.framesOverTime || 15));
-    const durationMs = (1000 / fps) * normalizedFrameCount;
-    const animationName = getEmojiAnimationName(normalizedFrameCount);
-    const animationDirection =
-        file?.loopStyle === 'pingpong' ? 'alternate' : 'normal';
-
+    const length = pingPong
+        ? normalizedFrameCount * 2 - 2
+        : normalizedFrameCount;
+    const animationName = getEmojiAnimationName(normalizedFrameCount, pingPong);
+    // A thumbnail can be cropped or resized independently of the sheet grid.
+    // Translate one decoded original, clipping only at the fixed cell boundary.
     return (
-        <div
-            ref={animationRef}
-            className={cn('bg-muted relative overflow-hidden', className)}
+        <span
+            className={cn('relative block overflow-hidden', className)}
             role="img"
             aria-label={alt}
         >
-            <div
-                className="absolute inset-0 bg-no-repeat"
+            <img
+                key={imageUrl}
+                alt=""
+                draggable={false}
+                loading="lazy"
+                src={toFullSizeImageUrl(imageUrl)}
+                className="absolute top-0 left-0 max-h-none max-w-none"
                 style={{
-                    animation: `${durationMs}ms steps(1) 0s infinite ${animationDirection} running ${animationName}`,
-                    backgroundImage: animationPreview.src
-                        ? `url(${JSON.stringify(animationPreview.src)})`
-                        : undefined,
-                    backgroundSize: `${framesPerLine * 100}% ${framesPerLine * 100}%`
+                    width: `${framesPerLine * 100}%`,
+                    height: `${framesPerLine * 100}%`,
+                    animation: `${(1000 * length) / fps}ms steps(1,end) infinite ${animationName}`
                 }}
             />
-        </div>
+        </span>
     );
 }

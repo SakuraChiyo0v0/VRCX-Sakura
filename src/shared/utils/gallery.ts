@@ -20,22 +20,20 @@ function getEmojiFrameLayout(frameCount: number): EmojiFrameLayout {
     };
 }
 
-function getEmojiAnimationName(frameCount: number): string {
-    return `animated-emoji-${getEmojiFrameLayout(frameCount).frameCount}`;
+function getEmojiAnimationName(frameCount: number, pingPong = false) {
+    return `animated-emoji-${getEmojiFrameLayout(frameCount).frameCount}${pingPong ? '-bounce' : ''}`;
 }
 
-function buildEmojiKeyframes(frameCount: number): string {
-    const { frameCount: normalizedFrameCount, framesPerLine } =
+function buildEmojiKeyframes(frameCount: number, pingPong = false) {
+    const { frameCount: count, framesPerLine: grid } =
         getEmojiFrameLayout(frameCount);
-    const maxFrameIndex = framesPerLine - 1;
-    const rules: string[] = [];
-    for (let index = 0; index < normalizedFrameCount; index += 1) {
-        const percent = (index / normalizedFrameCount) * 100;
-        const column = index % framesPerLine;
-        const row = Math.floor(index / framesPerLine);
-        const x = maxFrameIndex > 0 ? (column / maxFrameIndex) * 100 : 0;
-        const y = maxFrameIndex > 0 ? (row / maxFrameIndex) * 100 : 0;
-        rules.push(`${percent}%{background-position:${x}% ${y}%;}`);
+    const length = pingPong && count > 1 ? count * 2 - 2 : count;
+    const rules = [];
+    for (let i = 0; i <= length; i++) {
+        const frame = i < count ? i : length - i;
+        const x = (-100 * (frame % grid)) / grid;
+        const y = (-100 * Math.floor(frame / grid)) / grid;
+        rules.push(`${(100 * i) / length}%{transform:translate(${x}%,${y}%)}`);
     }
     return rules.join('');
 }

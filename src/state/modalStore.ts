@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import type { BoopEmojiChoice } from '@/domain/entities/boopEmoji';
 
 type AlertMode = 'alert' | 'confirm';
@@ -45,6 +46,7 @@ type OtpDialogState = {
     dismissible: boolean;
 };
 type ImageDialogState = {
+    emojiAnimation?: EmojiAnimation;
     open: boolean;
     url: string;
     title: string;

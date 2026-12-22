@@ -2,6 +2,8 @@ import { SmileIcon, UserIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
+import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import { cn } from '@/lib/utils';
 import type { NotificationRow } from '@/repositories/notificationPersistenceRepository';
 import { Avatar, AvatarFallback, AvatarImage } from '@/ui/shadcn/avatar';
@@ -18,10 +20,10 @@ export function NotificationEmojiPreview({
 }: {
     className?: string;
     emoji: NotificationViewModelEmoji;
-    onClick?: (imageUrl: string) => void;
+    onClick?: (imageUrl: string, animation?: EmojiAnimation) => void;
 }) {
     const { t } = useTranslation();
-    const imageUrl = useNotificationEmojiImage(emoji);
+    const { imageUrl, animation } = useNotificationEmojiImage(emoji);
     const fallback = (
         <span
             className={cn(
@@ -33,16 +35,24 @@ export function NotificationEmojiPreview({
             <SmileIcon className="size-4" />
         </span>
     );
-    const preview = imageUrl ? (
-        <FadeInImage
-            src={imageUrl}
-            alt={emoji.name}
-            className={cn('shrink-0 rounded-md object-contain', className)}
-            fallback={fallback}
-        />
-    ) : (
-        fallback
-    );
+    const preview =
+        imageUrl && animation ? (
+            <GalleryEmojiImage
+                file={animation}
+                imageUrl={imageUrl}
+                alt={emoji.name}
+                className={cn('shrink-0 rounded-md', className)}
+            />
+        ) : imageUrl ? (
+            <FadeInImage
+                src={imageUrl}
+                alt={emoji.name}
+                className={cn('shrink-0 rounded-md object-contain', className)}
+                fallback={fallback}
+            />
+        ) : (
+            fallback
+        );
     if (!onClick || !imageUrl) {
         return preview;
     }
@@ -51,7 +61,7 @@ export function NotificationEmojiPreview({
             type="button"
             className="shrink-0 transition-transform ease-out active:scale-[0.97] motion-safe:duration-150"
             aria-label={emoji.name || t('view.notification.filters.boop')}
-            onClick={() => onClick(imageUrl)}
+            onClick={() => onClick(imageUrl, animation)}
         >
             {preview}
         </button>

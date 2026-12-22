@@ -56,6 +56,70 @@ pub fn gif_to_png_base64(base64data: &str) -> Result<String, Error> {
     Ok(B64.encode(encode_png(&img)?))
 }
 
+fn emoji_grid(frames: u32) -> u32 {
+    match frames {
+        0..=4 => 2,
+        5..=16 => 4,
+        _ => 8,
+    }
+}
+
+/// Only encode occupied cells. Round cumulative delays so non-integral frame
+/// intervals do not accumulate drift in GIF's centisecond clock.
+pub fn emoji_spritesheet_to_gif_base64(
+    data: &str,
+    frames: u32,
+    fps: u32,
+    ping_pong: bool,
+) -> Result<String, Error> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    if !(2..=64).contains(&frames) || !(1..=64).contains(&fps) || data.len() > 16_000_000 {
+        return Err(Error::Custom("Invalid emoji animation parameters".into()));
+    }
+    let bytes = decode_base64_image(data)?;
+    let reader = image::ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|e| Error::Custom(e.to_string()))?;
+    let (w, h) = reader
+        .into_dimensions()
+        .map_err(|e| Error::Custom(e.to_string()))?;
+    let grid = emoji_grid(frames);
+    if w != h || w > EMOJI_SPRITESHEET_SIZE || w < grid || w % grid != 0 {
+        return Err(Error::Custom(
+            "Invalid emoji sprite sheet dimensions".into(),
+        ));
+    }
+    let sheet = image::load_from_memory(&bytes)
+        .map_err(|e| Error::Custom(e.to_string()))?
+        .into_rgba8();
+    let side = w / grid;
+    let mut out = Vec::new();
+    {
+        let mut encoder = GifEncoder::new_with_speed(&mut out, 10);
+        encoder
+            .set_repeat(Repeat::Infinite)
+            .map_err(|e| Error::Custom(e.to_string()))?;
+        let count = if ping_pong { frames * 2 - 2 } else { frames };
+        let tick = |i: u32| (i * 100 + fps / 2) / fps;
+        for i in 0..count {
+            let cell = if i < frames { i } else { count - i };
+            let pixels = image::imageops::crop_imm(
+                &sheet,
+                cell % grid * side,
+                cell / grid * side,
+                side,
+                side,
+            )
+            .to_image();
+            let delay = image::Delay::from_numer_denom_ms(10 * (tick(i + 1) - tick(i)), 1);
+            encoder
+                .encode_frame(image::Frame::from_parts(pixels, 0, 0, delay))
+                .map_err(|e| Error::Custom(e.to_string()))?;
+        }
+    }
+    Ok(B64.encode(out))
+}
+
 /// Samples a GIF onto a 1024x1024 RGBA sprite sheet in 2x2, 4x4, or 8x8 cells.
 pub fn gif_to_emoji_spritesheet_base64(
     base64data: &str,
@@ -89,13 +153,7 @@ pub fn gif_to_emoji_spritesheet_base64(
         decoded.push(frame.into_buffer());
         elapsed_ms += delay_ms.max(1.0);
     }
-    let grid_size: u32 = if frames <= 4 {
-        2
-    } else if frames <= 16 {
-        4
-    } else {
-        8
-    };
+    let grid_size = emoji_grid(frames);
     let cell_size = EMOJI_SPRITESHEET_SIZE / grid_size;
     let mut sheet = image::RgbaImage::new(EMOJI_SPRITESHEET_SIZE, EMOJI_SPRITESHEET_SIZE);
     for output_index in 0..frames {

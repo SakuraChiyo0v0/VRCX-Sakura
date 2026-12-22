@@ -12,6 +12,7 @@ import { DeferredDropdownMenu } from '@/components/DeferredDropdownMenu';
 import { FadeInImage } from '@/components/media/FadeInImage';
 import { TileLockOverlay } from '@/components/tile/TileLockOverlay';
 import { TileShell } from '@/components/tile/TileShell';
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import { cn } from '@/lib/utils';
 import {
     TILE_CHECK,
@@ -58,6 +59,7 @@ export type MediaAssetMeta = {
 };
 
 export type MediaPreviewOptions = {
+    emojiAnimation?: EmojiAnimation;
     id?: string;
     url: string;
     title: string;

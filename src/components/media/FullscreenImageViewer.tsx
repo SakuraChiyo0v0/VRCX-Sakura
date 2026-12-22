@@ -19,6 +19,7 @@ import {
     isImeComposing,
     isTextEntryTarget
 } from '@/components/keyboard/keyboardShortcutGuards';
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import { cn } from '@/lib/utils';
 import { commands } from '@/platform/tauri/bindings';
 import { toast } from '@/services/toastService';
@@ -79,6 +80,7 @@ export function FullscreenImageViewer({
     fileName,
     sourcePath,
     navigation,
+    emojiAnimation,
     onClose
 }: {
     open: boolean;
@@ -89,6 +91,7 @@ export function FullscreenImageViewer({
     fileName?: string | null;
     sourcePath?: string | null;
     navigation?: FullscreenImageNavigation;
+    emojiAnimation?: EmojiAnimation;
     onClose(): void;
 }) {
     const { t } = useTranslation();
@@ -186,7 +189,7 @@ export function FullscreenImageViewer({
         }
     }
 
-    async function downloadImage() {
+    async function downloadImage(asGif = false) {
         if ((!url && !sourcePath) || downloading) {
             return;
         }
@@ -202,9 +205,20 @@ export function FullscreenImageViewer({
                 sourcePath: sourcePath ?? undefined,
                 url: fullSizeUrl
             });
+            const gif =
+                asGif && emojiAnimation
+                    ? await commands.appEmojiSpritesheetToGif(
+                          base64Data,
+                          emojiAnimation.frames,
+                          emojiAnimation.framesOverTime,
+                          emojiAnimation.loopStyle === 'pingpong'
+                      )
+                    : null;
             const savedPath = await commands.appSaveImageFile(
-                resolvedFileName,
-                base64Data
+                gif
+                    ? resolvedFileName.replace(/(\.[^.]*)?$/, '.gif')
+                    : resolvedFileName,
+                gif ?? base64Data
             );
             if (savedPath) {
                 toast.add({
@@ -389,6 +403,31 @@ export function FullscreenImageViewer({
                                 {t('message.image.download')}
                             </TooltipContent>
                         </Tooltip>
+                        {emojiAnimation && url && (
+                            <Tooltip>
+                                <TooltipTrigger
+                                    render={
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            disabled={downloading}
+                                            aria-label={t(
+                                                'message.image.export_gif'
+                                            )}
+                                            onClick={() =>
+                                                void downloadImage(true)
+                                            }
+                                        >
+                                            GIF
+                                        </Button>
+                                    }
+                                />
+                                <TooltipContent>
+                                    {t('message.image.export_gif')}
+                                </TooltipContent>
+                            </Tooltip>
+                        )}
                         <Separator
                             orientation="vertical"
                             className="mx-1 h-5 data-vertical:self-center"

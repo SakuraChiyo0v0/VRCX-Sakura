@@ -23,6 +23,8 @@ import { ToolbarRefreshButton } from '@/components/layout/ToolbarControls';
 import { ToolPageHeader } from '@/components/layout/ToolPageHeader';
 import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
 import { ImageCropDialog } from '@/components/media/ImageCropDialog';
+import { useEmojiPreview } from '@/components/media/useEmojiPreview';
+import { boopAnimation } from '@/domain/entities/boopEmoji';
 import {
     isArchivedInventoryItem,
     isEquippedProfileDecoration,
@@ -100,6 +102,8 @@ function InventoryFileCard({
 }) {
     const { t } = useTranslation();
     const imageUrl = getLatestFileUrl(file);
+    const emojiAnimation =
+        category === 'emojis' ? boopAnimation(file) : undefined;
     const displayName = getUsefulDisplayName(file);
     const isMutating = mutatingKey === `file:${file.id}`;
     const hideFileName = category === 'emojis' || category === 'stickers';
@@ -141,7 +145,7 @@ function InventoryFileCard({
                 category === 'emojis' && imageUrl
                     ? ({ className }: { className: string }) => (
                           <GalleryEmojiImage
-                              file={category === 'emojis' ? file : null}
+                              file={emojiAnimation ?? null}
                               imageUrl={imageUrl}
                               ugcKey={`file:${file.id}`}
                               alt={displayName || file.id}
@@ -153,6 +157,7 @@ function InventoryFileCard({
             onPreview={() =>
                 onPreview({
                     id: file.id,
+                    emojiAnimation,
                     title: displayName || file.id,
                     url: imageUrl
                 })
@@ -192,10 +197,15 @@ export function InventoryItemCard({
     onSetProfileDecorationEquipped: (item: InventoryItemRecord) => void;
 }) {
     const { t } = useTranslation();
-    const imageUrl = resolveInventoryImageUrl(item);
+    const originalImageUrl = resolveInventoryImageUrl(item);
     const name = resolveInventoryName(item);
     const description = resolveInventoryDescription(item);
     const itemType = resolveInventoryType(item);
+    const { imageUrl, animation: emojiAnimation } = useEmojiPreview(
+        originalImageUrl,
+        itemType === 'emoji' ? boopAnimation(item.metadata) : undefined,
+        itemType === 'emoji'
+    );
     const archived = isArchivedInventoryItem(item);
     const profileDecorationTypeLabelKey =
         resolveProfileDecorationTypeLabelKey(itemType);
@@ -257,6 +267,7 @@ export function InventoryItemCard({
             description={description}
             timestamp={timestamp}
             badges={badges}
+            emojiAnimation={emojiAnimation}
             imageUrl={imageUrl}
             alt={name || item.id}
             isCurrent={isEquippedProfileDecoration(item)}
@@ -264,6 +275,7 @@ export function InventoryItemCard({
             onPreview={() =>
                 onPreview({
                     id: item.id,
+                    emojiAnimation,
                     url: previewUrl,
                     title: name || item.id
                 })

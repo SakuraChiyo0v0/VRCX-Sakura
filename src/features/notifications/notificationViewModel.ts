@@ -1,6 +1,10 @@
 import type { TFunction } from 'i18next';
 
 import {
+    boopAnimation,
+    type EmojiAnimation
+} from '@/domain/entities/boopEmoji';
+import {
     NOTIFICATION_TYPES,
     type NotificationRow
 } from '@/repositories/notificationPersistenceRepository';
@@ -11,6 +15,7 @@ import {
     findDefaultEmoji
 } from '@/shared/constants/vrchatDefaultEmojis';
 import { hasGroupIdPrefix } from '@/shared/constants/vrchatIds';
+import { extractFileId } from '@/shared/utils/fileUtils';
 import {
     isNotificationExpired,
     isUnseenNotification
@@ -51,6 +56,7 @@ export type NotificationViewModelEmoji =
           id: string;
           imageUrl: string;
           kind: 'custom' | 'default';
+          animation?: EmojiAnimation;
           name: string;
       }
     | {
@@ -273,7 +279,9 @@ function boopEmoji(
         explicitId,
         defaultBoopId(rawImage),
         rawImage.startsWith('default_') ? rawImage : '',
-        !inventoryItemId ? defaultBoopId(legacyName) : ''
+        !inventoryItemId
+            ? defaultBoopId(legacyName) || extractFileId(rawImage)
+            : ''
     );
     if (inventoryItemId && (!id || (!rawImage && !id.startsWith('default_')))) {
         return {
@@ -299,6 +307,7 @@ function boopEmoji(
     return {
         id,
         imageUrl: thumbnailUrl(rawImage),
+        animation: boopAnimation(notification.details),
         kind: 'custom',
         name: id
     };

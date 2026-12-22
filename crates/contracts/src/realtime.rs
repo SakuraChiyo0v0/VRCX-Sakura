@@ -53,6 +53,9 @@ pub struct SelfProfileObservation {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RealtimePersistenceBatch {
+    /// Inserts inferred from a full roster have no authoritative event time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub roster_reconciliation: bool,
     #[serde(default)]
     pub friend_log_upserts: Vec<FriendLogUpsert>,
     #[serde(default)]

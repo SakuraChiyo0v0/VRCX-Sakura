@@ -28,8 +28,10 @@ vi.mock('./useNotificationActorImage', () => ({
 }));
 
 vi.mock('./useNotificationEmojiImage', () => ({
-    useNotificationEmojiImage: (emoji: NotificationViewModelEmoji) =>
-        emoji.imageUrl
+    useNotificationEmojiImage: (emoji: NotificationViewModelEmoji) => ({
+        imageUrl: emoji.imageUrl,
+        animation: emoji.kind === 'custom' ? emoji.animation : undefined
+    })
 }));
 
 vi.mock('@/services/dialogService', () => ({
@@ -112,6 +114,40 @@ function renderTextNotification(
         )
     );
 }
+
+it('passes animated notification frames to the full image viewer', () => {
+    const onOpenImagePreview = vi.fn();
+    const animation = { frames: 19, framesOverTime: 12, loopStyle: 'pingpong' };
+    const notification: NotificationRecord = {
+        id: 'not_animated',
+        type: 'boop',
+        senderUserId: 'usr_test',
+        message: 'Boop!',
+        imageUrl: 'https://api.vrchat.cloud/api/1/file/file_anim/1/file',
+        details: { emojiId: 'file_anim', ...animation }
+    };
+    render(
+        <NotificationRow
+            notification={notification}
+            canInviteFromCurrentLocation={false}
+            handlers={{
+                ...actionHandlers(),
+                onDeleteNotification: vi.fn(),
+                onOpenImagePreview,
+                onOpenLink: vi.fn()
+            }}
+        />
+    );
+    const preview = screen.getByRole('img', { name: 'file_anim' });
+    expect(preview.firstElementChild?.getAttribute('style')).toContain(
+        'animated-emoji-19-bounce'
+    );
+    fireEvent.click(preview);
+    expect(onOpenImagePreview).toHaveBeenCalledWith(
+        notification,
+        expect.objectContaining({ emojiAnimation: animation })
+    );
+});
 
 it('opens a received default emoji from the full notification list', () => {
     const onOpenImagePreview = vi.fn();

@@ -844,7 +844,7 @@ fn friend_log_history_cursor_orders_actual_times_across_legacy_formats() {
 }
 
 #[test]
-fn synced_adds_keep_earliest_observation_and_real_refriends() {
+fn history_queries_keep_distinct_raw_additions_and_real_refriends() {
     let (_dir, db) = test_db("history-replica-observations");
     let event = |kind: &str, hour: u8| {
         let mut e = history_entry("usr_alice", kind);
@@ -876,14 +876,16 @@ fn synced_adds_keep_earliest_observation_and_real_refriends() {
             .collect::<Vec<_>>(),
         vec![
             event("Friend", 12).created_at,
-            event("Friend", 1).created_at
+            event("Friend", 10).created_at
         ]
     );
-    assert_eq!(all_history(&db).len(), 4);
+    assert_eq!(all_history(&db).len(), 5);
     let range = FriendLogHistoryQueryInput {
         date_from: event("Friend", 2).created_at,
         date_to: event("Friend", 10).created_at,
         ..query
     };
-    assert!(friend_log_history_query(&db, range).unwrap().is_empty());
+    let rows = friend_log_history_query(&db, range).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].created_at, event("Friend", 10).created_at);
 }

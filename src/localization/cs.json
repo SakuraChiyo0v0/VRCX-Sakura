@@ -7711,6 +7711,7 @@
             "loading": "Načítání obrázku",
             "load_failed": "Načtení obrázku se nezdařilo",
             "copy": "Kopírovat obrázek",
+            "export_gif": "Exportovat jako GIF",
             "download": "Stáhnout obrázek",
             "downloaded": "Obrázek uložen",
             "zoom_out": "Oddálit",

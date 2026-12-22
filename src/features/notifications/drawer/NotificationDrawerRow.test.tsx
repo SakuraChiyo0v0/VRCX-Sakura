@@ -14,7 +14,9 @@ vi.mock('../useNotificationActorImage', () => ({
 }));
 
 vi.mock('../useNotificationEmojiImage', () => ({
-    useNotificationEmojiImage: (emoji: { imageUrl: string }) => emoji.imageUrl
+    useNotificationEmojiImage: (emoji: { imageUrl: string }) => ({
+        imageUrl: emoji.imageUrl
+    })
 }));
 
 vi.mock('../notificationCenterUtils', async (importOriginal) => {

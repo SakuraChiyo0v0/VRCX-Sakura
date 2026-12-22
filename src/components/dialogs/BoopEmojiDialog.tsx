@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
 import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
+import { useEmojiPreview } from '@/components/media/useEmojiPreview';
 import { TileShell } from '@/components/tile/TileShell';
 import {
     boopAnimation,
@@ -213,8 +214,9 @@ function useEmojiRows(
 }
 
 function EmojiChoice({
-    animation,
-    imageUrl,
+    animation: knownAnimation,
+    imageUrl: sourceUrl,
+    lookup = false,
     ugcKey,
     icon,
     label,
@@ -224,6 +226,7 @@ function EmojiChoice({
     onClick
 }: {
     animation?: BoopEmojiChoice['animation'];
+    lookup?: boolean;
     imageUrl?: string;
     ugcKey?: string;
     icon?: ReactNode;
@@ -231,8 +234,13 @@ function EmojiChoice({
     imageOnly?: boolean;
     selected: boolean;
     disabled: boolean;
-    onClick: () => void;
+    onClick: (animation?: BoopEmojiChoice['animation']) => void;
 }) {
+    const { imageUrl, animation } = useEmojiPreview(
+        sourceUrl ?? '',
+        knownAnimation,
+        lookup
+    );
     return (
         <TileShell
             selected={selected}
@@ -247,7 +255,7 @@ function EmojiChoice({
                     aria-label={label}
                     aria-pressed={selected}
                     disabled={disabled}
-                    onClick={onClick}
+                    onClick={() => onClick(animation)}
                 />
             }
         >
@@ -357,6 +365,10 @@ function EmojiChoiceGrid({
                         <EmojiChoice
                             key={`${choice.kind}:${choice.id}`}
                             animation={choice.animation}
+                            lookup={
+                                choice.kind === 'inventory' ||
+                                (source === 'recent' && choice.kind === 'file')
+                            }
                             imageUrl={emojiPreviewSrc(choice, previewRetry)}
                             ugcKey={
                                 choice.kind === 'default'
@@ -369,7 +381,13 @@ function EmojiChoiceGrid({
                             imageOnly={!choice.name}
                             selected={isSameBoopEmoji(selected, choice)}
                             disabled={disabled}
-                            onClick={() => onSelect(choice)}
+                            onClick={(animation) =>
+                                onSelect(
+                                    animation
+                                        ? { ...choice, animation }
+                                        : choice
+                                )
+                            }
                         />
                     ))}
                 </div>
@@ -405,6 +423,17 @@ export function BoopEmojiDialog({
         open && isLocalUserVrcPlusSupporter
     );
     const inventory = useEmojiRows(fetchInventoryEmojis, open);
+    const recentChoices = recent.rows.map((saved) => {
+        if (saved.kind === 'default') return saved;
+        const source = saved.kind === 'file' ? custom : inventory;
+        const current = source.rows.find((row) => isSameBoopEmoji(row, saved));
+        if (current) return current;
+        // Old records lack frame metadata. Do not flash the whole sheet
+        // while the corresponding collection is still being loaded.
+        return source.loading && !saved.animation
+            ? { ...saved, imageUrl: '' }
+            : saved;
+    });
 
     useEffect(() => {
         if (open) {
@@ -550,7 +579,7 @@ export function BoopEmojiDialog({
                         {recent.rows.length ? (
                             <EmojiChoiceGrid
                                 source="recent"
-                                rows={recent.rows}
+                                rows={recentChoices}
                                 selected={choice}
                                 disabled={sending}
                                 previewRetry={previewRetry}

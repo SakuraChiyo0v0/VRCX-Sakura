@@ -120,6 +120,30 @@ pub(crate) fn capture(
     suffix: &str,
     args: &DbParams,
 ) -> Result<i64> {
+    capture_with_prefix(tx, account, suffix, args, "")
+}
+
+pub(crate) fn capture_roster_add(
+    tx: &DatabaseWriteTransaction<'_>,
+    account: &str,
+    args: &DbParams,
+) -> Result<i64> {
+    capture_with_prefix(
+        tx,
+        account,
+        "friend_log_history",
+        args,
+        vrcx_0_sync_protocol::dataset::event::ROSTER_ADD_PREFIX,
+    )
+}
+
+fn capture_with_prefix(
+    tx: &DatabaseWriteTransaction<'_>,
+    account: &str,
+    suffix: &str,
+    args: &DbParams,
+    op_prefix: &str,
+) -> Result<i64> {
     let user = args
         .get("@user_id")
         .and_then(Value::as_str)
@@ -150,10 +174,16 @@ pub(crate) fn capture(
     tx.sqlite()
         .execute(
             "INSERT INTO dataset_sync_standby_queue(source,op,captured,pending,table_name,payload)
-         SELECT id,lower(hex(randomblob(16))),unixepoch(),0,?3,?4
+         SELECT id,?5 || lower(hex(randomblob(16))),unixepoch(),0,?3,?4
          FROM dataset_sync_standby_source
          WHERE active=1 AND account_prefix=?1 AND owner<>?2",
-            params![account, user, format!("{account}_{suffix}"), payload],
+            params![
+                account,
+                user,
+                format!("{account}_{suffix}"),
+                payload,
+                op_prefix
+            ],
         )
         .map_err(Error::sqlite)?;
     Ok(0)

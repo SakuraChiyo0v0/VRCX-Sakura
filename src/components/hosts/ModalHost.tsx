@@ -370,6 +370,7 @@ export function ModalHost() {
                 title={imageDialog.title}
                 fileName={imageDialog.fileName}
                 sourcePath={imageDialog.sourcePath}
+                emojiAnimation={imageDialog.emojiAnimation}
                 onClose={closeImagePreview}
             />
         </>

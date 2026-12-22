@@ -78,6 +78,12 @@ pub struct FileMetadataOutput {
     pub name: String,
     pub owner_id: String,
     pub avatar_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_over_time: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_style: Option<String>,
 }
 
 impl FileMetadataOutput {
@@ -88,6 +94,7 @@ impl FileMetadataOutput {
             name,
             owner_id,
             avatar_name,
+            ..Default::default()
         }
     }
 
@@ -96,11 +103,20 @@ impl FileMetadataOutput {
         if !id.starts_with("file_") {
             return None;
         }
-        Some(Self::new(
+        let mut file = Self::new(
             id,
             value.trimmed_text("name"),
             value.trimmed_text("ownerId"),
-        ))
+        );
+        if let Some(count @ 2..=64) = value["frames"].as_u64() {
+            file.frames = Some(count as u32);
+            file.frames_over_time = value["framesOverTime"]
+                .as_u64()
+                .filter(|fps| (1..=64).contains(fps))
+                .map(|fps| fps as u32);
+            file.loop_style = value["loopStyle"].as_str().map(str::to_owned);
+        }
+        Some(file)
     }
 }
 
@@ -109,6 +125,18 @@ mod file_metadata_tests {
     use serde_json::json;
 
     use super::FileMetadataOutput;
+
+    #[test]
+    fn emoji_file_metadata_preserves_animation_for_notification_previews() {
+        let file = FileMetadataOutput::from_vrchat_file(
+            &json!({"id":"file_anim","frames":19,"framesOverTime":15,"loopStyle":"pingpong"}),
+        )
+        .unwrap();
+        let data = serde_json::to_value(file).unwrap();
+        assert_eq!(data["frames"], 19);
+        assert_eq!(data["framesOverTime"], 15);
+        assert_eq!(data["loopStyle"], "pingpong");
+    }
 
     #[test]
     fn parses_avatar_image_files_and_derives_the_avatar_name() {

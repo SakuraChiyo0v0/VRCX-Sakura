@@ -344,3 +344,32 @@ fn crop_print_file_preserves_itxt_chunks() -> Result<(), Error> {
     assert_eq!(metadata, "{\"source\":\"vrcx\"}");
     Ok(())
 }
+
+#[test]
+fn export_emoji_uses_only_occupied_cells_and_reverses_without_pauses() -> Result<(), Error> {
+    for (frames, grid, bounce) in [(3, 2, true), (12, 4, false), (19, 8, false)] {
+        let sheet = image::RgbaImage::from_fn(grid * 4, grid * 4, |x, y| {
+            let id = y / 4 * grid + x / 4;
+            image::Rgba([id as u8, 40, 80, if id < frames { 255 } else { 0 }])
+        });
+        let input = B64.encode(super::encode_png(&image::DynamicImage::ImageRgba8(sheet))?);
+        let gif = super::emoji_spritesheet_to_gif_base64(&input, frames, 15, bounce)?;
+        let decoded = super::decode_gif_frames(decode_b64(&gif)?)?;
+        let expected = if bounce {
+            vec![0, 1, 2, 1]
+        } else {
+            (0..frames as u8).collect()
+        };
+        assert_eq!(decoded.len(), expected.len());
+        for (frame, id) in decoded.iter().zip(expected) {
+            assert_eq!(frame.buffer().dimensions(), (4, 4));
+            assert!(frame.buffer().pixels().all(|px| px.0 == [id, 40, 80, 255]));
+        }
+        let duration: u32 = decoded.iter().map(|f| f.delay().numer_denom_ms().0).sum();
+        assert_eq!(duration, 10 * ((decoded.len() as u32 * 100 + 7) / 15));
+    }
+    let bad = encode_test_png(32, 16)?;
+    assert!(super::emoji_spritesheet_to_gif_base64(&bad, 19, 15, false).is_err());
+    assert!(super::emoji_spritesheet_to_gif_base64(&bad, 65, 0, false).is_err());
+    Ok(())
+}

@@ -4860,6 +4860,18 @@ export const commands = {
             { base64data },
             options
         ),
+    appEmojiSpritesheetToGif: (
+        data: string,
+        frames: number,
+        fps: number,
+        pingPong: boolean,
+        options?: InvokeOptions
+    ) =>
+        __TAURI_INVOKE<string>(
+            'app__emoji_spritesheet_to_gif',
+            { data, frames, fps, pingPong },
+            options
+        ),
     appGifToEmojiSpritesheet: (
         base64data: string,
         frames: number,
@@ -8009,6 +8021,9 @@ export type FileMetadataOutput = {
     name: string;
     ownerId: string;
     avatarName: string | null;
+    frames?: number | null;
+    framesOverTime?: number | null;
+    loopStyle?: string | null;
 };
 
 export type FriendLocationTime = {

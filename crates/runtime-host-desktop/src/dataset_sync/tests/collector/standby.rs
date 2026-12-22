@@ -553,3 +553,114 @@ async fn standby_drains_large_queue_without_reviving_deletions_or_folding_return
         .unwrap();
     assert_eq!(states, ["wrld_test:2", "wrld_test:1", "wrld_test:2"]);
 }
+
+#[tokio::test]
+#[ignore = "requires a fresh isolated PostgreSQL test database on localhost"]
+async fn roster_recovery_keeps_collector_time_and_preserves_real_transitions() {
+    let (url, store) = fresh_store();
+    let (dir, n) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (db, desktop) = new_profile(dir.path());
+    let (nas_db, _) = new_profile(n.path());
+    for source in [&db, &nas_db] {
+        vrcx_0_persistence::realtime::ensure_realtime_tables(source, "usrSyncfixture").unwrap();
+    }
+    enroll(&desktop, &url).await;
+    let workspace = store.probe().await.unwrap().unwrap();
+    let mut nas = CollectorSync::new(nas_db.clone(), n.path(), OWNER, &url, false).unwrap();
+    nas.tick(true, None).await.unwrap();
+    let status = desktop.collector_status(OWNER, false).await.unwrap();
+    desktop
+        .switch_collector(request(status, true), || true)
+        .await
+        .unwrap();
+    assert!(nas.tick(true, None).await.unwrap().active);
+    settle(&desktop).await;
+    let add = |db: &DatabaseService, id: &str, time: &str, roster: bool| {
+        write_realtime_batch(
+            db,
+            &OwnerId::new(OWNER),
+            &RealtimePersistenceBatch {
+                roster_reconciliation: roster,
+                friend_log_upserts: vec![vrcx_0_contracts::realtime::FriendLogUpsert {
+                    target_user_id: id.into(),
+                    display_name: "New".into(),
+                    trust_level: "Known".into(),
+                    created_at: time.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    };
+    let remove = |db: &DatabaseService, id: &str| {
+        write_realtime_batch(
+            db,
+            &OwnerId::new(OWNER),
+            &RealtimePersistenceBatch {
+                friend_log_deletes: vec![vrcx_0_contracts::realtime::FriendLogDelete {
+                    target_user_id: id.into(),
+                    created_at: "2026-12-22T01:00:00Z".into(),
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    };
+    let original = "2026-12-21T17:11:00Z";
+    let later = "2026-12-22T02:10:25Z";
+    for user in ["usr_duplicate", "usr_live", "usr_return", "usr_batch"] {
+        add(&nas_db, user, original, false);
+    }
+    remove(&nas_db, "usr_return");
+    nas.tick(true, None).await.unwrap();
+    let head = store.head(&workspace).await.unwrap();
+    // The desktop has not pulled the NAS history before reconciling its roster.
+    add(&db, "usr_batch", original, false);
+    remove(&db, "usr_batch");
+    for user in [
+        "usr_duplicate",
+        "usr_live",
+        "usr_return",
+        "usr_batch",
+        "usr_new",
+    ] {
+        add(&db, user, later, user != "usr_live");
+    }
+    nas.tick(
+        true,
+        Some("2026-12-22T02:00:49Z / 2026-12-22T02:01:09Z".into()),
+    )
+    .await
+    .unwrap();
+    settle(&desktop).await;
+    let rows = store.pull(&workspace, head, 128).await.unwrap();
+    let mut added: Vec<_> = rows
+        .iter()
+        .filter(|r| r.row.key.table.ends_with("_friend_log_history"))
+        .map(|r| serde_json::from_str::<serde_json::Value>(r.row.row.as_ref().unwrap()).unwrap())
+        .filter(|v| v["type"] == "Friend" && v["created_at"] == later)
+        .map(|v| v["user_id"].as_str().unwrap().to_string())
+        .collect();
+    added.sort();
+    assert_eq!(added, ["usr_batch", "usr_live", "usr_new", "usr_return"]);
+    let local = open(dir.path());
+    let sql =
+        "SELECT created_at FROM usrSyncfixture_friend_log_history WHERE user_id='usr_duplicate'";
+    let times: Vec<String> = local
+        .prepare(sql)
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(times, [original]);
+    assert_eq!(
+        desktop
+            .collector_status(OWNER, false)
+            .await
+            .unwrap()
+            .local_pending,
+        0
+    );
+}

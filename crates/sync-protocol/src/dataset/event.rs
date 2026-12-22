@@ -47,6 +47,40 @@ pub fn valid_coalescence(mutation: &DatasetMutation, record: &DatasetRecord) -> 
         })
 }
 
+/// Persist provenance across offline restarts without changing history identities
+/// or inferring it from timestamps. Older unmarked operations remain ordinary.
+pub const ROSTER_ADD_PREFIX: &str = "roster-add:";
+
+pub fn roster_add(mutation: &DatasetMutation) -> bool {
+    mutation.operation_id.starts_with(ROSTER_ADD_PREFIX)
+        && mutation.base_revision == 0
+        && mutation.source_id.is_some()
+        && mutation.row.key.table.ends_with("_friend_log_history")
+        && mutation
+            .row
+            .row
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .is_some_and(|v| v["type"] == "Friend")
+}
+
+/// Only accepted for managed recovery, never for normal desktop pushes.
+pub fn valid_roster_recovery(mutation: &DatasetMutation, record: &DatasetRecord) -> bool {
+    if !roster_add(mutation)
+        || record.revision <= 0
+        || mutation.row.key.table != record.row.key.table
+    {
+        return false;
+    }
+    observation(&mutation.row)
+        .zip(observation(&record.row))
+        .is_some_and(|(source, canonical)| {
+            source.subject == canonical.subject
+                && source.signature == canonical.signature
+                && canonical.observed_at_ns < source.observed_at_ns
+        })
+}
+
 pub fn observation(row: &DatasetRow) -> Option<EventObservation> {
     let table = row.key.table.as_str();
     let kind = if let Some(account) = table.strip_suffix("_friend_log_history") {

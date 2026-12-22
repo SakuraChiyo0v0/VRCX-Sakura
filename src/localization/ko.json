@@ -7688,6 +7688,7 @@
             "loading": "이미지 불러오는 중",
             "load_failed": "이미지를 불러오지 못했습니다.",
             "copy": "이미지 복사",
+            "export_gif": "GIF로 내보내기",
             "download": "이미지 다운로드",
             "downloaded": "이미지가 저장되었습니다",
             "zoom_out": "축소",

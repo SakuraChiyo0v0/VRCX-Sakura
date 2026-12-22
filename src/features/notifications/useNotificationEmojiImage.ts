@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { useEmojiPreview } from '@/components/media/useEmojiPreview';
+import { boopAnimation } from '@/domain/entities/boopEmoji';
 import { resolveInventoryImageUrl } from '@/domain/entities/inventory';
 import { entityQueryPolicies, queryKeys } from '@/lib/entityQueryCache';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
@@ -11,9 +13,7 @@ import { useRuntimeStore } from '@/state/runtimeStore';
 
 import type { NotificationViewModelEmoji } from './notificationViewModel';
 
-export function useNotificationEmojiImage(
-    emoji: NotificationViewModelEmoji
-): string {
+export function useNotificationEmojiImage(emoji: NotificationViewModelEmoji) {
     const endpoint = useRuntimeStore((state) => state.auth.currentUserEndpoint);
     const inventoryId = emoji.kind === 'inventory' ? emoji.id : '';
     const userId = emoji.kind === 'inventory' ? emoji.senderUserId : '';
@@ -26,16 +26,18 @@ export function useNotificationEmojiImage(
         ...entityQueryPolicies.boopEmojiLookup
     });
 
-    if (emoji.kind === 'default') {
-        return defaultBoopPreviewSrc(emoji.id, emoji.imageUrl);
-    }
-    if (emoji.kind === 'custom') {
-        return emoji.imageUrl;
-    }
-    return itemQuery.data
-        ? convertFileUrlToImageUrl(
-              resolveInventoryImageUrl(itemQuery.data.json),
-              64
-          )
-        : '';
+    const item = itemQuery.data?.json;
+    const imageUrl =
+        emoji.kind === 'default'
+            ? defaultBoopPreviewSrc(emoji.id, emoji.imageUrl)
+            : emoji.kind === 'custom'
+              ? emoji.imageUrl
+              : item
+                ? convertFileUrlToImageUrl(resolveInventoryImageUrl(item), 64)
+                : '';
+    const animation =
+        emoji.kind === 'inventory'
+            ? boopAnimation(item?.metadata)
+            : emoji.animation;
+    return useEmojiPreview(imageUrl, animation, emoji.kind !== 'default');
 }

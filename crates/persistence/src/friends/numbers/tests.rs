@@ -200,6 +200,7 @@ fn realtime_profile_changes_cannot_revert_restored_numbers() -> Result<()> {
                 force_history: false,
             },
             true,
+            false,
         )
     })?;
     let first = &friend_log_current_list(&db, "usr_self".into())?[0];

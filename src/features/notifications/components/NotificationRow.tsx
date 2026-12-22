@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { DeferredDropdownMenu } from '@/components/DeferredDropdownMenu';
 import { Location } from '@/components/Location';
 import { FadeInImage } from '@/components/media/FadeInImage';
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import {
     formatClock,
     formatDateFilter,
@@ -55,7 +56,11 @@ export type NotificationFeedHandlers = NotificationRowActionHandlers & {
     ): void | Promise<void>;
     onOpenImagePreview(
         notification: NotificationRecord,
-        emojiImage?: { url: string; title: string }
+        emojiImage?: {
+            url: string;
+            title: string;
+            emojiAnimation?: EmojiAnimation;
+        }
     ): void;
     onOpenLink(link: unknown): void;
 };
@@ -241,9 +246,12 @@ export const NotificationRow = memo(function NotificationRow({
                             <NotificationEmojiPreview
                                 emoji={view.emoji}
                                 className="size-10"
-                                onClick={(url) =>
+                                onClick={(url, emojiAnimation) =>
                                     handlers.onOpenImagePreview(notification, {
                                         url,
+                                        ...(emojiAnimation
+                                            ? { emojiAnimation }
+                                            : {}),
                                         title: view.emoji?.name || typeLabel
                                     })
                                 }

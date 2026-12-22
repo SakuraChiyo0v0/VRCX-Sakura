@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { EmojiAnimation } from '@/domain/entities/boopEmoji';
 import type { BoopEmojiChoice } from '@/domain/entities/boopEmoji';
 import type { InviteMessageType } from '@/platform/tauri/bindings';
 import notificationPersistenceRepository, {
@@ -173,7 +174,11 @@ export function useNotificationActions({
     const openNotificationImagePreview = useCallback(
         (
             notification: NotificationRow,
-            emojiImage?: { url: string; title: string }
+            emojiImage?: {
+                url: string;
+                title: string;
+                emojiAnimation?: EmojiAnimation;
+            }
         ) => {
             const imageUrl =
                 emojiImage?.url ||
@@ -190,6 +195,7 @@ export function useNotificationActions({
                     notification.message ||
                     notification.type ||
                     'Notification image',
+                emojiAnimation: emojiImage?.emojiAnimation,
                 url: convertFileUrlToImageUrl(imageUrl, 1024)
             });
         },

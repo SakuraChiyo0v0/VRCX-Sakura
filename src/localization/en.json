@@ -8098,6 +8098,7 @@
             "loading": "Loading image",
             "load_failed": "Failed to load image",
             "copy": "Copy image",
+            "export_gif": "Export as GIF",
             "download": "Download image",
             "downloaded": "Image saved",
             "zoom_out": "Zoom out",
