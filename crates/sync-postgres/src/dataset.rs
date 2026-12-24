@@ -18,7 +18,7 @@ use crate::StoreError;
 use events::Events;
 
 pub use backup::{DatasetBackupDownload, DatasetBackupUpload, DATASET_BACKUP_CHUNK_BYTES};
-pub use dedup::{DedupPair, DedupRemoteRow, DedupSnapshot, DEDUP_LIMIT};
+pub use dedup::{DedupPair, DedupRemoteRow, DedupSnapshot, NasEvidence, DEDUP_LIMIT};
 
 pub const DATASET_PUSH_LIMIT: usize = 128;
 pub const DATASET_PULL_LIMIT: u32 = 512;
@@ -226,14 +226,18 @@ impl DatasetStore {
         // before the entire batch has been committed.
         let mut revision = verify_workspace(&mut tx, workspace, WorkspaceLock::Write).await?;
         collection::authorize(&mut tx, workspace, &writer, mutations).await?;
-        let recovery = matches!(writer, collection::Writer::Recovery(_));
+        let recovery = matches!(writer, collection::Writer::Recovery(..));
+        let gap = match &writer {
+            collection::Writer::Recovery(_, gap) => *gap,
+            _ => None,
+        };
         events::ensure_schema(&mut tx).await?;
         let ids: Vec<_> = prepared
             .iter()
             .map(|change| change.operation_id())
             .collect();
         let mut receipts = load_receipts(&mut tx, &ids).await?;
-        let mut events = Events::load(&mut tx, &prepared).await?;
+        let mut events = Events::load(&mut tx, &prepared, gap).await?;
         let mut keys: Vec<_> = prepared
             .iter()
             .map(|change| change.key)
@@ -267,15 +271,21 @@ impl DatasetStore {
                     None
                 }
             });
-            let roster_match = match &writer {
-                collection::Writer::Recovery(scope) if prior.is_none() && matched.is_none() => {
-                    events::recovered_roster_add(&mut tx, change, &prepared, &scope.device).await?
+            let recovery_match = match &writer {
+                collection::Writer::Recovery(scope, _) if prior.is_none() && matched.is_none() => {
+                    if let Some(record) = gap.and_then(|window| {
+                        events.restart_snapshot(change, &latest, window, &scope.device)
+                    }) {
+                        Some(record.clone())
+                    } else {
+                        events::recovered_roster_add(&mut tx, change, &prepared, &scope.device)
+                            .await?
+                    }
                 }
                 _ => None,
             };
-            let outcome = if let Some(record) = roster_match {
-                // Receipt only. A roster refresh is not another timed observation
-                // and must not extend the normal two-second matching window.
+            let outcome = if let Some(record) = recovery_match {
+                // Receipt only. Never extend the normal matching window with a snapshot.
                 DatasetPushResult::Coalesced(record)
             } else if let Some(key) = matched {
                 let record = latest.get_mut(&key).ok_or(StoreError::DatasetIntegrity)?;

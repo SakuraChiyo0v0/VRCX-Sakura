@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use sqlx::{PgConnection, Row};
-use vrcx_0_sync_protocol::dataset::DatasetRecord;
+use vrcx_0_sync_protocol::dataset::{
+    event::{valid_restart_recovery, RecoveryGap},
+    DatasetRecord,
+};
 
 use super::{decode_hash, Hash, PreparedMutation};
 use crate::StoreError;
@@ -91,17 +94,23 @@ impl<'a> Events<'a> {
     pub(super) async fn load(
         conn: &mut PgConnection,
         changes: &[PreparedMutation<'a>],
+        gap: Option<&RecoveryGap>,
     ) -> Result<Self, StoreError> {
         let mut events = Self::default();
         let mut subjects = Vec::new();
         let mut starts = Vec::new();
         let mut ends = Vec::new();
-        for event in changes.iter().filter_map(|change| change.event.as_ref()) {
+        for change in changes {
+            let Some(event) = &change.event else { continue };
             subjects.push(event.subject.as_slice());
             // A nearby member can belong to a group extending one full window
             // beyond the search range. Load those members too before matching.
             starts.push(event.observed_at_ns.saturating_sub(2 * event.window_ns));
-            ends.push(event.observed_at_ns.saturating_add(2 * event.window_ns));
+            let end = event.observed_at_ns.saturating_add(2 * event.window_ns);
+            ends.push(match gap {
+                Some(window) if window.is_last(event, change.operation_id()) => end.max(window.end),
+                _ => end,
+            });
         }
         if subjects.is_empty() {
             return Ok(events);
@@ -154,6 +163,39 @@ impl<'a> Events<'a> {
                 && row.canonical_key != change.key)
                 .then_some(row.canonical_key)
         })
+    }
+
+    /// Only a single live, collector-owned snapshot may close a gap.
+    /// Intervening events (including tombstones) make the match ambiguous.
+    pub(super) fn restart_snapshot<'r>(
+        &self,
+        change: &PreparedMutation<'_>,
+        latest: &'r HashMap<Hash, DatasetRecord>,
+        gap: &RecoveryGap,
+        device: &str,
+    ) -> Option<&'r DatasetRecord> {
+        let event = change.event.as_ref()?;
+        if !gap.is_last(event, change.operation_id()) {
+            return None;
+        }
+        let rows = self.by_subject.get(&event.subject)?;
+        let mut candidates = rows.iter().filter(|r| {
+            r.source_id == device && (event.observed_at_ns..=gap.end).contains(&r.time_ns)
+        });
+        let anchor = candidates.next()?;
+        if candidates.next().is_some()
+            || anchor.signature != event.signature
+            || anchor.source_key != anchor.canonical_key
+            || anchor.time_ns.abs_diff(event.observed_at_ns) <= event.window_ns as u64
+            || rows.iter().any(|r| {
+                (event.observed_at_ns..=anchor.time_ns).contains(&r.time_ns)
+                    && (r.canonical_key != anchor.canonical_key || r.signature != event.signature)
+            })
+        {
+            return None;
+        }
+        let record = latest.get(&anchor.canonical_key)?;
+        valid_restart_recovery(change.mutation, record).then_some(record)
     }
 
     pub(super) fn candidate(

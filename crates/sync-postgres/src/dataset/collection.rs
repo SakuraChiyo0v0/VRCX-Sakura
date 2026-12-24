@@ -61,7 +61,10 @@ pub struct Heartbeat<'a> {
 pub enum Writer<'a> {
     Desktop(&'a [Control]),
     /// Insert-only observations from the desktop's private standby queue.
-    Recovery(&'a StandbyScope),
+    Recovery(
+        &'a StandbyScope,
+        Option<&'a vrcx_0_sync_protocol::dataset::event::RecoveryGap>,
+    ),
     Collector {
         owner: &'a str,
         device: &'a str,
@@ -110,7 +113,7 @@ pub fn connection_url(value: &str) -> Result<PgConnectOptions> {
     Ok(options.disable_statement_logging())
 }
 
-async fn controls(conn: &mut PgConnection) -> Result<Vec<Control>> {
+pub(super) async fn controls(conn: &mut PgConnection) -> Result<Vec<Control>> {
     let exists: bool = sqlx::query_scalar(
         "SELECT to_regclass('vrcx_sakura_dataset.collection_control') IS NOT NULL",
     )
@@ -167,7 +170,7 @@ pub(super) async fn authorize(
 ) -> Result<()> {
     let current = controls(conn).await?;
     match writer {
-        Writer::Recovery(scope) => {
+        Writer::Recovery(scope, gap) => {
             // Recheck under the same workspace lock as the actual writes. A
             // handoff or heartbeat can race the desktop's preceding read.
             let valid = current.iter().any(|c| {
@@ -175,6 +178,14 @@ pub(super) async fn authorize(
                     && c.device == scope.device
                     && !c.releasing
                     && c.pending == 0
+                    && gap.is_none_or(|expected| {
+                        c.gap
+                            .as_deref()
+                            .and_then(vrcx_0_sync_protocol::dataset::event::RecoveryGap::parse)
+                            .is_some_and(|current| {
+                                current.start == expected.start && current.end == expected.end
+                            })
+                    })
                     && if c.managed {
                         c.generation == scope.generation && c.collecting()
                     } else {

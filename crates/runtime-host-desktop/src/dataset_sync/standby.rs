@@ -11,7 +11,7 @@ use vrcx_0_application_core::RuntimeOperationStatus;
 use vrcx_0_sync_postgres::dataset::collection::Control;
 use vrcx_0_sync_protocol::dataset::{
     collection::StandbyScope,
-    event::{valid_coalescence, valid_roster_recovery},
+    event::{valid_coalescence, valid_restart_recovery, valid_roster_recovery, RecoveryGap},
     DatasetPushResult,
 };
 
@@ -171,13 +171,42 @@ impl DatasetSyncRuntime {
                 receipts: Vec::new(),
                 revision: 0,
             };
+            // Scan across page boundaries before settling anything. A return
+            // on the next page must not collapse an earlier real transition.
+            let first = self.db.standby_batch_after(&recovery.scope, None)?;
+            let Some(last) = first.last() else { continue };
+            let mut gap = c.gap.as_deref().and_then(RecoveryGap::parse);
+            if let Some(window) = &mut gap {
+                for item in &first {
+                    window.include(item);
+                }
+                let mut cursor = last.operation_id.clone();
+                loop {
+                    let page = self
+                        .db
+                        .standby_batch_after(&recovery.scope, Some(&cursor))?;
+                    let Some(last) = page.last() else { break };
+                    for item in &page {
+                        window.include(item);
+                    }
+                    cursor = last.operation_id.clone();
+                }
+            }
+            let mut first = Some(first);
             for _ in 0..8 {
-                let after = recovery.receipts.last().map(|(op, _)| op.as_str());
-                let batch = self.db.standby_batch_after(&recovery.scope, after)?;
+                let batch = match first.take() {
+                    Some(page) => page,
+                    None => {
+                        let after = recovery.receipts.last().map(|(op, _)| op.as_str());
+                        self.db.standby_batch_after(&recovery.scope, after)?
+                    }
+                };
                 if batch.is_empty() {
                     break;
                 }
-                let receipts = remote.recover_history(&recovery.scope, &batch).await?;
+                let receipts = remote
+                    .recover_history(&recovery.scope, &batch, gap.as_ref())
+                    .await?;
                 let invalid =
                     || DatasetError::Context("本机暂存回执不完整，已保留记录等待重试".into());
                 if receipts.len() != batch.len() {
@@ -192,7 +221,8 @@ impl DatasetSyncRuntime {
                         }
                         DatasetPushResult::Coalesced(r)
                             if valid_coalescence(mutation, &r)
-                                || valid_roster_recovery(mutation, &r) =>
+                                || valid_roster_recovery(mutation, &r)
+                                || valid_restart_recovery(mutation, &r) =>
                         {
                             (r.revision, false)
                         }

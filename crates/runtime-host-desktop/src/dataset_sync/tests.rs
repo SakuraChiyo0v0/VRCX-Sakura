@@ -725,7 +725,7 @@ async fn manual_dedup_removes_existing_and_unsynced_copies_and_replays_retiremen
         "UPDATE usrSyncfixture_feed_gps SET world_name='different' WHERE created_at='2026-12-11T10:01:00.200Z'",
         [],
     ).unwrap();
-    assert!(left.confirm_dedup(preview.token).await.is_err());
+    assert!(left.confirm_dedup(preview.token, vec![0, 1]).await.is_err());
     assert_eq!(count(&left_sql, TEST_FEED), 7);
 
     left_sql.execute(
@@ -733,7 +733,7 @@ async fn manual_dedup_removes_existing_and_unsynced_copies_and_replays_retiremen
         [],
     ).unwrap();
     let preview = left.preview_dedup().await.unwrap();
-    let result = left.confirm_dedup(preview.token).await.unwrap();
+    let result = left.confirm_dedup(preview.token, vec![0, 1]).await.unwrap();
     assert_eq!((result.total, result.local, result.remote), (2, 2, 1));
     assert!(!result.pending_local);
     assert_eq!(count(&left_sql, TEST_FEED), 5);

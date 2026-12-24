@@ -2235,10 +2235,14 @@ export const commands = {
             undefined,
             options
         ),
-    appDatasetSyncDedupConfirm: (token: string, options?: InvokeOptions) =>
+    appDatasetSyncDedupConfirm: (
+        token: string,
+        selected: number[],
+        options?: InvokeOptions
+    ) =>
         __TAURI_INVOKE<DatasetDedupResult>(
             'app__dataset_sync_dedup_confirm',
-            { token },
+            { token, selected },
             options
         ),
     appDatasetSyncPause: (paused: boolean, options?: InvokeOptions) =>
@@ -7236,12 +7240,29 @@ export type DatasetConflict = {
     revision: string;
 };
 
+export type DatasetDedupEntry = {
+    time: string;
+    detail: string;
+    sources: string[];
+    local: boolean;
+    remote: boolean;
+};
+
+export type DatasetDedupItem = {
+    category: string;
+    player: string;
+    event: string;
+    keep: DatasetDedupEntry;
+    remove: DatasetDedupEntry;
+};
+
 export type DatasetDedupPreview = {
     token: string;
     total: number;
     local: number;
     remote: number;
     hasMore: boolean;
+    items: DatasetDedupItem[];
 };
 
 export type DatasetDedupResult = {

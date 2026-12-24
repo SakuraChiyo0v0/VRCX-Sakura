@@ -7,8 +7,8 @@ use vrcx_0_sync_postgres::dataset::{
     DatasetStore, DedupPair, DedupSnapshot, DATASET_BACKUP_CHUNK_BYTES,
 };
 use vrcx_0_sync_protocol::dataset::{
-    collection::StandbyScope, DatasetBackupSummary, DatasetKey, DatasetMutation, DatasetPushResult,
-    DatasetRecord,
+    collection::StandbyScope, event::RecoveryGap, DatasetBackupSummary, DatasetKey,
+    DatasetMutation, DatasetPushResult, DatasetRecord,
 };
 
 use super::connection::{dataset_connection_options, DatabaseConnectionInput, DatabaseEngine};
@@ -53,6 +53,7 @@ pub(super) trait DatasetBackend: Send + Sync {
         &self,
         scope: &StandbyScope,
         mutations: &[DatasetMutation],
+        gap: Option<&RecoveryGap>,
     ) -> Result<Vec<DatasetPushResult>>;
     async fn request_collection(
         &self,
@@ -176,9 +177,10 @@ impl DatasetBackend for DatasetStore {
         &self,
         scope: &StandbyScope,
         mutations: &[DatasetMutation],
+        gap: Option<&RecoveryGap>,
     ) -> Result<Vec<DatasetPushResult>> {
         Ok(self
-            .push_as(&scope.workspace, mutations, Writer::Recovery(scope))
+            .push_as(&scope.workspace, mutations, Writer::Recovery(scope, gap))
             .await?)
     }
     async fn request_collection(

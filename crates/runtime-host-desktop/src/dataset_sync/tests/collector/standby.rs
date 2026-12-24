@@ -346,14 +346,20 @@ async fn standby_power_loss_two_desktops_restart_and_lost_receipt() {
     // Lose the local ACK after a real commit, then retry with the same id.
     let submissions = left.db.standby_batch(&scope).unwrap();
     let last = submissions.last().unwrap();
-    let commit = |s| store.push_as(&workspace, std::slice::from_ref(last), Writer::Recovery(s));
+    let commit = |s| {
+        store.push_as(
+            &workspace,
+            std::slice::from_ref(last),
+            Writer::Recovery(s, None),
+        )
+    };
     let mut wrong = scope.clone();
     wrong.device = "another-NAS".into();
     assert!(commit(&wrong).await.is_err());
     let mut deletion = last.clone();
     deletion.row.row = None;
     assert!(store
-        .push_as(&workspace, &[deletion], Writer::Recovery(&scope))
+        .push_as(&workspace, &[deletion], Writer::Recovery(&scope, None))
         .await
         .is_err());
     let receipt = commit(&scope).await.unwrap();
@@ -663,4 +669,303 @@ async fn roster_recovery_keeps_collector_time_and_preserves_real_transitions() {
             .local_pending,
         0
     );
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh isolated PostgreSQL test database on localhost"]
+async fn restart_reconciles_delayed_history_across_pages() {
+    let (url, store) = fresh_store();
+    let (dir, n) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (db, desktop) = new_profile(dir.path());
+    let (nas_db, _) = new_profile(n.path());
+    for source in [&db, &nas_db] {
+        vrcx_0_persistence::realtime::ensure_realtime_tables(source, "usrSyncfixture").unwrap();
+    }
+    enroll(&desktop, &url).await;
+    let workspace = store.probe().await.unwrap().unwrap();
+    let mut nas = CollectorSync::new(nas_db.clone(), n.path(), OWNER, &url, false).unwrap();
+    nas.tick(true, None).await.unwrap();
+    let status = desktop.collector_status(OWNER, false).await.unwrap();
+    desktop
+        .switch_collector(request(status, true), || true)
+        .await
+        .unwrap();
+    assert!(nas.tick(true, None).await.unwrap().active);
+    settle(&desktop).await;
+    let log = |db: &DatabaseService, id: &str, time: &str, kind: &str, from: &str, to: &str| {
+        vrcx_0_persistence::friends::friend_log_history_add(
+            db,
+            OWNER.into(),
+            vec![serde_json::from_value(serde_json::json!({
+                "createdAt":time, "userId":id, "type":kind,
+                "previousDisplayName":from,"displayName":to,
+                "previousTrustLevel":from,"trustLevel":to,"friendNumber":76
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    };
+    let early = "2026-12-24T03:43:51Z";
+    let restart = "2026-12-24T05:55:11Z";
+    let gap = "2026-12-24T02:11:36Z / 2026-12-24T05:55:20Z";
+    for (id, kind) in [
+        ("usr_name", "DisplayName"),
+        ("usr_rank", "TrustLevel"),
+        ("usr_add", "Friend"),
+        ("usr_remove", "Unfriend"),
+        ("usr_cycle", "DisplayName"),
+    ] {
+        log(&db, id, early, kind, "A", "B");
+        log(&nas_db, id, restart, kind, "A", "B");
+    }
+    observe(&db, early, "wrld_test:1", "wrld_test:2");
+    observe(&nas_db, restart, "wrld_test:1", "wrld_test:2");
+    log(
+        &db,
+        "usr_outside",
+        "2026-12-24T01:00:00Z",
+        "DisplayName",
+        "A",
+        "B",
+    );
+    log(&nas_db, "usr_outside", restart, "DisplayName", "A", "B");
+    for (source, time) in [(&db, early), (&nas_db, restart)] {
+        let feed_entries = [
+            serde_json::json!({"type":"Online","location":"private","worldName":"","groupName":""}),
+            serde_json::json!({"type":"Offline","location":"private","worldName":"","groupName":""}),
+            serde_json::json!({"type":"Bio","bio":"new","previousBio":"old"}),
+            serde_json::json!({"type":"Status","status":"busy","previousStatus":"active",
+                "statusDescription":"new","previousStatusDescription":"old"}),
+            serde_json::json!({"type":"Avatar","ownerId":"usr_owner","previousOwnerId":"usr_other",
+                "avatarName":"new","previousAvatarName":"old","currentAvatarImageUrl":"new.png",
+                "previousCurrentAvatarImageUrl":"old.png"}),
+        ].into_iter().map(|mut data|{
+            data["created_at"]=serde_json::json!(time);
+            data["userId"]=serde_json::json!(format!("usr_{}",data["type"].as_str().unwrap()));
+            data["displayName"]=serde_json::json!("Friend");
+            serde_json::from_value(data).unwrap()
+        }).collect();
+        write_realtime_batch(
+            source,
+            &OwnerId::new(OWNER),
+            &RealtimePersistenceBatch {
+                feed_entries,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    log(&db, "usr_changed", early, "DisplayName", "A", "B");
+    log(&nas_db, "usr_changed", restart, "DisplayName", "A", "C");
+    for i in 0..128 {
+        log(&db, &format!("usr_only{i}"), early, "DisplayName", "A", "B");
+    }
+    log(
+        &db,
+        "usr_cycle",
+        "2026-12-24T04:10:00Z",
+        "DisplayName",
+        "B",
+        "A",
+    );
+    log(
+        &db,
+        "usr_cycle",
+        "2026-12-24T04:35:00Z",
+        "DisplayName",
+        "A",
+        "B",
+    );
+    nas.tick(true, Some(gap.into())).await.unwrap();
+    settle(&desktop).await;
+    let local = open(dir.path());
+    let history = "usrSyncfixture_friend_log_history";
+    for (id, n) in [
+        ("usr_name", 1),
+        ("usr_rank", 1),
+        ("usr_add", 1),
+        ("usr_remove", 1),
+        ("usr_outside", 2),
+        ("usr_changed", 2),
+        ("usr_cycle", 3),
+    ] {
+        assert_eq!(
+            local
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {history} WHERE user_id=?1"),
+                    [id],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            n,
+            "{id}"
+        );
+    }
+    assert_eq!(count(&local, TEST_FEED), 1);
+    for (kind, total) in [
+        ("online_offline", 2),
+        ("bio", 1),
+        ("avatar", 1),
+        ("status", 1),
+    ] {
+        assert_eq!(
+            count(&local, &format!("usrSyncfixture_feed_{kind}")),
+            total,
+            "{kind}"
+        );
+    }
+    assert_eq!(count(&local, history), 139);
+    let cycle = local
+        .prepare(&format!(
+            "SELECT created_at FROM {history} WHERE user_id='usr_cycle' ORDER BY created_at"
+        ))
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(cycle, [early, "2026-12-24T04:10:00Z", restart]);
+    assert_eq!(
+        desktop
+            .collector_status(OWNER, false)
+            .await
+            .unwrap()
+            .local_pending,
+        0
+    );
+    let head = store.head(&workspace).await.unwrap();
+    settle(&desktop).await;
+    assert_eq!(store.head(&workspace).await.unwrap(), head);
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh isolated PostgreSQL test database on localhost"]
+async fn manual_dedup_rechecks_gap_and_only_retires_selected_sources() {
+    let (url, store) = fresh_store();
+    let dir = tempfile::tempdir().unwrap();
+    let (db, desktop) = new_profile(dir.path());
+    vrcx_0_persistence::realtime::ensure_realtime_tables(&db, "usrSyncfixture").unwrap();
+    enroll(&desktop, &url).await;
+    let workspace = store.probe().await.unwrap().unwrap();
+    let seed_dir = tempfile::tempdir().unwrap();
+    let (seed, _) = new_profile(seed_dir.path());
+    vrcx_0_persistence::realtime::ensure_realtime_tables(&seed, "usrSyncfixture").unwrap();
+    for (time, a, b) in [
+        ("2026-12-22T01:00:00Z", "A", "B"),
+        ("2026-12-22T05:00:00Z", "A", "B"),
+        ("2026-12-23T01:00:00Z", "C", "D"),
+        ("2026-12-23T02:00:00Z", "D", "C"),
+        ("2026-12-23T03:00:00Z", "C", "D"),
+        ("2026-12-24T03:43:51Z", "E", "F"),
+        ("2026-12-24T05:55:11Z", "E", "F"),
+    ] {
+        observe(&seed, time, a, b);
+    }
+    let history = "usrSyncfixture_friend_log_history";
+    for time in ["2026-12-24T03:43:51Z", "2026-12-24T05:55:11Z"] {
+        vrcx_0_persistence::friends::friend_log_history_add(
+            &seed,
+            OWNER.into(),
+            vec![serde_json::from_value(serde_json::json!({
+                "createdAt":time,"type":"DisplayName","userId":"usr_rename",
+                "displayName":"After","previousDisplayName":"Before","friendNumber":76
+            }))
+            .unwrap()],
+        )
+        .unwrap();
+    }
+    let changes = dataset::scan(&seed)
+        .unwrap()
+        .rows
+        .into_iter()
+        .filter(|r| r.key.table == TEST_FEED || r.key.table == history)
+        .map(|row| {
+            let source = if row.row.as_ref().unwrap().contains("T05:") {
+                "nas"
+            } else {
+                "desktop"
+            };
+            DatasetMutation {
+                operation_id: uuid::Uuid::new_v4().to_string(),
+                source_id: Some(source.into()),
+                base_revision: 0,
+                row,
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(changes.len(), 9);
+    store.push(&workspace, &changes).await.unwrap();
+    settle(&desktop).await;
+    let pulse = |gap| {
+        store.heartbeat(
+            &workspace,
+            Heartbeat {
+                owner: OWNER,
+                device: "nas",
+                ready: true,
+                profiles: false,
+                pending: 0,
+                continuing: false,
+                last_upload: None,
+                gap,
+            },
+        )
+    };
+    let gap = Some("2026-12-24T02:11:36Z / 2026-12-24T05:55:20Z");
+    pulse(gap).await.unwrap();
+    let sql = open(dir.path());
+    let head = store.head(&workspace).await.unwrap();
+    for bad in [vec![], vec![3], vec![0, 0]] {
+        let scan = desktop.preview_dedup().await.unwrap();
+        assert!(desktop.confirm_dedup(scan.token, bad).await.is_err());
+    }
+    let scan = desktop.preview_dedup().await.unwrap();
+    pulse(None).await.unwrap();
+    assert!(desktop.confirm_dedup(scan.token, vec![0]).await.is_err());
+    assert_eq!(store.head(&workspace).await.unwrap(), head);
+    assert_eq!(count(&sql, TEST_FEED), 7);
+    assert!(!dir.path().join("dedup-backups").exists());
+    pulse(gap).await.unwrap();
+    let scan = desktop.preview_dedup().await.unwrap();
+    assert_eq!(scan.items.len(), 3);
+    assert_eq!(scan.items[0].category, "recovery");
+    assert_eq!(scan.items[0].keep.time, "2026-12-24T05:55:11Z");
+    assert_eq!(scan.items[1].category, "recovery");
+    assert_eq!(scan.items[2].category, "review");
+    let rename = scan
+        .items
+        .iter()
+        .position(|item| item.event == "DisplayName")
+        .unwrap();
+    assert_eq!(scan.items[rename].keep.time, "2026-12-24T05:55:11Z");
+    assert!(scan.items[rename].remove.detail.contains("Before → After"));
+    let result = desktop
+        .confirm_dedup(scan.token, vec![rename as u32])
+        .await
+        .unwrap();
+    assert_eq!((result.total, result.remote, result.local), (1, 1, 1));
+    settle(&desktop).await;
+    assert_eq!(count(&sql, history), 1);
+    assert_eq!(
+        sql.query_row(&format!("SELECT created_at FROM {history}"), [], |r| r
+            .get::<_, String>(
+            0
+        ))
+        .unwrap(),
+        "2026-12-24T05:55:11Z"
+    );
+    assert_eq!(count(&sql, TEST_FEED), 7);
+    let remaining = desktop.preview_dedup().await.unwrap();
+    assert_eq!(remaining.items.len(), 2);
+    assert_eq!(remaining.items[0].category, "recovery");
+    assert_eq!(remaining.items[1].category, "review");
+    assert_eq!(
+        desktop
+            .confirm_dedup(remaining.token, vec![0, 1])
+            .await
+            .unwrap()
+            .total,
+        2
+    );
+    assert_eq!(count(&sql, TEST_FEED), 5);
 }

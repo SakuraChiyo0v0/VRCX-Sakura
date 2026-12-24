@@ -15,6 +15,7 @@ pub const DEDUP_LIMIT: usize = 512;
 pub struct DedupSnapshot {
     pub head: i64,
     pub rows: Vec<DedupRemoteRow>,
+    pub controls: Vec<super::collection::Control>,
 }
 
 pub struct DedupRemoteRow {
@@ -27,6 +28,64 @@ pub struct DedupPair {
     /// Revision zero denotes a row which is currently present only in SQLite.
     pub keep: DatasetRecord,
     pub remove: DatasetRecord,
+    pub nas: Option<NasEvidence>,
+}
+
+/// Delayed pairs are only eligible with two independent, attributable
+/// observations. A matching signature alone never proves an outage.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NasEvidence {
+    pub device: String,
+    pub other: String,
+    pub confirmed: bool,
+}
+
+impl NasEvidence {
+    pub fn classify(
+        controls: &[super::collection::Control],
+        keep: &DatasetRecord,
+        remove: &DatasetRecord,
+        device: &str,
+        other: &str,
+    ) -> Option<Self> {
+        use vrcx_0_sync_protocol::dataset::{collection::permits_upload, event::RecoveryGap};
+        let a = observation(&keep.row)?;
+        let b = observation(&remove.row)?;
+        let delta = a.observed_at_ns.abs_diff(b.observed_at_ns);
+        if device == other
+            || device.is_empty()
+            || other.is_empty()
+            || keep.revision <= 0
+            || remove.revision <= 0
+            || a.subject != b.subject
+            || a.signature != b.signature
+            || delta <= a.window_ns as u64
+        {
+            return None;
+        }
+        let control = controls.iter().find(|c| {
+            c.device == device
+                && permits_upload(&c.owner, &keep.row, false)
+                && permits_upload(&c.owner, &remove.row, false)
+        })?;
+        let confirmed = control
+            .gap
+            .as_deref()
+            .and_then(RecoveryGap::parse)
+            .is_some_and(|gap| {
+                gap.start <= b.observed_at_ns
+                    && b.observed_at_ns < a.observed_at_ns
+                    && a.observed_at_ns <= gap.end
+            });
+        if !confirmed && delta > 12 * 3600 * 1_000_000_000 {
+            return None;
+        }
+        Some(Self {
+            device: device.into(),
+            other: other.into(),
+            confirmed,
+        })
+    }
 }
 
 impl DatasetStore {
@@ -59,8 +118,13 @@ impl DatasetStore {
                 })
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
+        let controls = super::collection::controls(&mut tx).await?;
         tx.commit().await?;
-        Ok(DedupSnapshot { head, rows })
+        Ok(DedupSnapshot {
+            head,
+            rows,
+            controls,
+        })
     }
 
     /// Keep or publish each survivor before retiring its duplicate. All changes
@@ -87,10 +151,11 @@ impl DatasetStore {
                 || !keys.insert(remove)
                 || keep_event.subject != remove_event.subject
                 || keep_event.signature != remove_event.signature
-                || keep_event
+                || (keep_event
                     .observed_at_ns
                     .abs_diff(remove_event.observed_at_ns)
-                    > keep_event.window_ns as u64
+                    > keep_event.window_ns as u64)
+                    != pair.nas.is_some()
             {
                 return Err(StoreError::DatasetIntegrity);
             }
@@ -117,6 +182,42 @@ impl DatasetStore {
             }
         }
 
+        if pairs.iter().any(|p| p.nas.is_some()) {
+            // Source mappings and heartbeats may change without advancing head.
+            let controls = super::collection::controls(&mut tx).await?;
+            let mut proof = Vec::new();
+            for (keep, remove, pair) in &edits {
+                let Some(nas) = &pair.nas else { continue };
+                if NasEvidence::classify(
+                    &controls,
+                    &pair.keep,
+                    &pair.remove,
+                    &nas.device,
+                    &nas.other,
+                )
+                .as_ref()
+                    != Some(nas)
+                {
+                    return Ok(false);
+                }
+                proof.push((keep.as_slice(), nas.device.as_str()));
+                proof.push((remove.as_slice(), nas.other.as_str()));
+            }
+            let (hashes, sources): (Vec<_>, Vec<_>) = proof.into_iter().unzip();
+            let valid: bool = sqlx::query_scalar(
+                "SELECT NOT EXISTS (
+                   SELECT 1 FROM unnest($1::bytea[], $2::text[]) AS expected(k,src)
+                   WHERE ARRAY(SELECT source_id FROM vrcx_sakura_dataset.event_observations
+                       WHERE canonical_key=expected.k) <> ARRAY[expected.src])",
+            )
+            .bind(hashes)
+            .bind(sources)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !valid {
+                return Ok(false);
+            }
+        }
         if !exists(&mut tx, "dedup_retirements").await? {
             sqlx::query(
                 "CREATE TABLE IF NOT EXISTS vrcx_sakura_dataset.dedup_retirements (

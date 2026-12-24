@@ -81,6 +81,24 @@ describe('DatasetSyncSettingsGroup', () => {
         mocks.status.mockResolvedValue(connectedStatus);
         mocks.previewDedup.mockResolvedValue({
             token: 'cleanup-preview',
+            items: ['regular', 'recovery', 'review', 'review'].map(
+                (category, i) => {
+                    const entry = {
+                        time: '2026-12-24T05:55:11Z',
+                        detail: 'A → B',
+                        sources: ['example'],
+                        local: true,
+                        remote: i < 2
+                    };
+                    return {
+                        category,
+                        event: 'DisplayName',
+                        player: 'Friend ' + i,
+                        keep: entry,
+                        remove: { ...entry, time: '2026-12-24T03:43:51Z' }
+                    };
+                }
+            ),
             total: 4,
             local: 4,
             remote: 2,
@@ -102,6 +120,28 @@ describe('DatasetSyncSettingsGroup', () => {
             confirmation.getByText(new RegExp(`${dedup}.preview_counts`))
         ).toBeTruthy();
         expect(mocks.confirmDedup).not.toHaveBeenCalled();
+        const summary = confirmation.getByText('Friend 1').closest('summary')!;
+        fireEvent.click(summary);
+        await waitFor(() =>
+            expect(confirmation.getAllByText('A → B')).toHaveLength(2)
+        );
+        expect(confirmation.getByText(`${dedup}.keep`)).toBeTruthy();
+        expect(confirmation.getByText(`${dedup}.remove`)).toBeTruthy();
+        const boxes = confirmation.getAllByRole('checkbox');
+        expect(boxes.map((box) => box.getAttribute('aria-checked'))).toEqual([
+            'true',
+            'true',
+            'false',
+            'false'
+        ]);
+        fireEvent.click(boxes[0]);
+        fireEvent.click(boxes[1]);
+        expect(
+            confirmation
+                .getByRole('button', { name: `${dedup}.confirm` })
+                .hasAttribute('disabled')
+        ).toBe(true);
+        fireEvent.click(boxes[2]);
         fireEvent.click(
             confirmation.getByRole('button', { name: `${dedup}.confirm` })
         );
@@ -112,7 +152,7 @@ describe('DatasetSyncSettingsGroup', () => {
                 description: `${dedup}.locations`
             })
         );
-        expect(mocks.confirmDedup).toHaveBeenCalledWith('cleanup-preview');
+        expect(mocks.confirmDedup).toHaveBeenCalledWith('cleanup-preview', [2]);
     });
 
     it('requires explicit confirmation before enabling profile history uploads', async () => {

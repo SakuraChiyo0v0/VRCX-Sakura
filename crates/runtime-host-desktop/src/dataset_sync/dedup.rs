@@ -5,7 +5,7 @@ use serde_json::Value;
 use specta::Type;
 use vrcx_0_application::profile::OperationGuard;
 use vrcx_0_outbound_adapters::dataset_replica::{ApplyReport, DATABASE_FILE_NAME};
-use vrcx_0_sync_postgres::dataset::{DedupPair, DedupSnapshot, DEDUP_LIMIT};
+use vrcx_0_sync_postgres::dataset::{DedupPair, DedupSnapshot, NasEvidence, DEDUP_LIMIT};
 use vrcx_0_sync_protocol::dataset::{
     event::{observation, EventObservation, PROFILE_HISTORY_SUFFIX},
     DatasetRecord, DatasetRow,
@@ -28,6 +28,125 @@ pub struct DatasetDedupPreview {
     pub local: u32,
     pub remote: u32,
     pub has_more: bool,
+    pub items: Vec<DatasetDedupItem>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetDedupItem {
+    pub category: String,
+    pub player: String,
+    pub event: String,
+    pub keep: DatasetDedupEntry,
+    pub remove: DatasetDedupEntry,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetDedupEntry {
+    pub time: String,
+    pub detail: String,
+    pub sources: Vec<String>,
+    pub local: bool,
+    pub remote: bool,
+}
+
+impl Candidate {
+    fn item(&self) -> DatasetDedupItem {
+        let parse = |r: &DatasetRecord| {
+            serde_json::from_str::<Value>(r.row.row.as_deref().unwrap_or_default())
+                .unwrap_or_default()
+        };
+        let data = parse(&self.pair.keep);
+        let table = &self.pair.keep.row.key.table;
+        let event = if let Some((_, kind)) = table.rsplit_once("_feed_") {
+            match kind {
+                "gps" => "GPS",
+                "status" => "Status",
+                "avatar" => "Avatar",
+                "bio" => "Bio",
+                _ => data["type"].as_str().unwrap_or_default(),
+            }
+        } else {
+            data["type"]
+                .as_str()
+                .or_else(|| data["field"].as_str())
+                .unwrap_or("Notification")
+        };
+        let entry = |r: &DatasetRecord, local: &DatasetRow, sources: &BTreeSet<String>| {
+            let row = parse(r);
+            let text = |key: &str| row[key].as_str().unwrap_or_default();
+            let fields = match event {
+                "DisplayName" => vec!["previous_display_name", "display_name"],
+                "TrustLevel" => vec!["previous_trust_level", "trust_level"],
+                "GPS" => vec!["previous_location", "location"],
+                "Status" => vec![
+                    "previous_status",
+                    "previous_status_description",
+                    "status",
+                    "status_description",
+                ],
+                "Bio" => vec!["previous_bio", "previous_bio_links", "bio", "bio_links"],
+                "Avatar" => vec![
+                    "previous_current_avatar_image_url",
+                    "current_avatar_image_url",
+                ],
+                "Online" | "Offline" => vec!["location"],
+                "Friend" | "Unfriend" | "FriendRequest" | "CancelFriendRequest" => {
+                    vec!["display_name"]
+                }
+                "groupChange" => vec!["subject_id"],
+                _ => vec!["previous_value", "value"],
+            };
+            let mut detail = fields
+                .chunks(if fields.len() == 4 { 2 } else { 1 })
+                .map(|part| {
+                    part.iter()
+                        .map(|k| text(k))
+                        .filter(|s| !s.is_empty() && *s != "[]")
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                })
+                .collect::<Vec<_>>()
+                .join(" → ");
+            for field in ["world_name", "avatar_name"] {
+                if !text(field).is_empty() {
+                    detail.push_str(&format!(" · {}", text(field)));
+                }
+            }
+            if let Some(n) = row["friend_number"].as_i64().filter(|n| *n > 0) {
+                detail.push_str(&format!("  #{n}"));
+            }
+            DatasetDedupEntry {
+                time: text("created_at").into(),
+                detail,
+                sources: sources
+                    .iter()
+                    .map(|id| id.chars().take(8).collect())
+                    .collect(),
+                local: local.row.is_some(),
+                remote: r.revision > 0,
+            }
+        };
+        DatasetDedupItem {
+            category: match &self.pair.nas {
+                None => "regular",
+                Some(n) if n.confirmed => "recovery",
+                Some(_) => "review",
+            }
+            .into(),
+            player: data["display_name"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| data["user_id"].as_str())
+                .or_else(|| data["subject_id"].as_str())
+                .unwrap_or_default()
+                .into(),
+            event: event.into(),
+            keep: entry(&self.pair.keep, &self.keep_local, &self.keep_sources),
+            remove: entry(&self.pair.remove, &self.remove_local, &self.remove_sources),
+        }
+    }
 }
 
 #[derive(Serialize, Type)]
@@ -43,6 +162,8 @@ pub struct DatasetDedupResult {
 #[derive(Clone, PartialEq, Eq)]
 struct Candidate {
     pair: DedupPair,
+    keep_sources: BTreeSet<String>,
+    remove_sources: BTreeSet<String>,
     keep_local: DatasetRow,
     remove_local: DatasetRow,
 }
@@ -78,6 +199,7 @@ impl DatasetSyncRuntime {
             .iter()
             .filter(|item| item.pair.remove.revision > 0)
             .count() as u32;
+        let items = candidates.iter().map(Candidate::item).collect();
         *self
             .dedup_preview
             .lock()
@@ -93,10 +215,15 @@ impl DatasetSyncRuntime {
             local,
             remote,
             has_more,
+            items,
         })
     }
 
-    pub async fn confirm_dedup(&self, token: String) -> Result<DatasetDedupResult> {
+    pub async fn confirm_dedup(
+        &self,
+        token: String,
+        selected: Vec<u32>,
+    ) -> Result<DatasetDedupResult> {
         let _operation = self.operation.lock().await;
         let (journal, binding, remote) = self.active()?;
         let preview = self
@@ -122,6 +249,18 @@ impl DatasetSyncRuntime {
             return Err(stale());
         }
 
+        let ids: BTreeSet<_> = selected.iter().copied().collect();
+        if ids.is_empty()
+            || ids.len() != selected.len()
+            || ids.last().is_some_and(|i| *i as usize >= candidates.len())
+        {
+            return Err(stale());
+        }
+        let candidates: Vec<_> = candidates
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, c)| ids.contains(&(i as u32)).then_some(c))
+            .collect();
         let local_count = candidates
             .iter()
             .filter(|item| item.remove_local.row.is_some())
@@ -292,17 +431,70 @@ fn find_candidates(
     }
 
     let mut results = BTreeMap::new();
+    let mut add_pair = |keep: &Observation, remove: &Observation, nas: Option<NasEvidence>| {
+        results.insert(
+            remove.record.row.key.clone(),
+            Candidate {
+                pair: DedupPair {
+                    keep: keep.record.clone(),
+                    remove: remove.record.clone(),
+                    nas,
+                },
+                keep_sources: keep.sources.clone(),
+                remove_sources: remove.sources.clone(),
+                keep_local: local_row(local, &keep.record.row.key),
+                remove_local: local_row(local, &remove.record.row.key),
+            },
+        );
+    };
     for group in by_subject.values_mut() {
         group.sort_unstable_by(|left, right| {
             (left.event.observed_at_ns, &left.record.row.key)
                 .cmp(&(right.event.observed_at_ns, &right.record.row.key))
         });
-        for cluster in group.chunk_by(|left, right| {
-            left.event
-                .observed_at_ns
-                .abs_diff(right.event.observed_at_ns)
-                <= left.event.window_ns as u64
-        }) {
+        let clusters: Vec<_> = group
+            .chunk_by(|left, right| {
+                left.event
+                    .observed_at_ns
+                    .abs_diff(right.event.observed_at_ns)
+                    <= left.event.window_ns as u64
+            })
+            .collect();
+        let mut used = false;
+        for (index, &cluster) in clusters.iter().enumerate() {
+            if used {
+                used = false;
+                continue;
+            }
+            if let [left] = cluster {
+                let Some([right]) = clusters.get(index + 1).copied() else {
+                    continue;
+                };
+                if left.event.signature != right.event.signature
+                    || !left.eligible
+                    || !right.eligible
+                    || left.sources.len() != 1
+                    || right.sources.len() != 1
+                {
+                    continue;
+                }
+                // Never bridge a third transition or split a short-window cluster.
+                for (keep, remove) in [(left, right), (right, left)] {
+                    let Some(nas) = NasEvidence::classify(
+                        &snapshot.controls,
+                        &keep.record,
+                        &remove.record,
+                        keep.sources.first().unwrap(),
+                        remove.sources.first().unwrap(),
+                    ) else {
+                        continue;
+                    };
+                    add_pair(keep, remove, Some(nas));
+                    used = true;
+                    break;
+                }
+                continue;
+            }
             let [first, second] = cluster else { continue };
             if !duplicates(first, second) {
                 continue;
@@ -312,20 +504,16 @@ fn find_candidates(
             } else {
                 (first, second)
             };
-            results.insert(
-                remove.record.row.key.clone(),
-                Candidate {
-                    pair: DedupPair {
-                        keep: keep.record.clone(),
-                        remove: remove.record.clone(),
-                    },
-                    keep_local: local_row(local, &keep.record.row.key),
-                    remove_local: local_row(local, &remove.record.row.key),
-                },
-            );
+            add_pair(keep, remove, None);
         }
     }
-    results.into_values().collect()
+    let mut candidates: Vec<_> = results.into_values().collect();
+    candidates.sort_by_key(|c| match &c.pair.nas {
+        None => 0,
+        Some(p) if p.confirmed => 1,
+        Some(_) => 2,
+    });
+    candidates
 }
 
 fn duplicates(left: &Observation, right: &Observation) -> bool {

@@ -320,11 +320,12 @@ pub async fn app__dataset_sync_dedup_confirm(
     app: AppHandle,
     state: State<'_, AppState>,
     token: String,
+    selected: Vec<u32>,
 ) -> Result<DatasetDedupResult, AppError> {
     let result = state
         .runtime_host()
         .dataset_sync()
-        .confirm_dedup(token)
+        .confirm_dedup(token, selected)
         .await
         .map_err(custom)?;
     if result.local_changed {

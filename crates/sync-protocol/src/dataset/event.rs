@@ -47,6 +47,71 @@ pub fn valid_coalescence(mutation: &DatasetMutation, record: &DatasetRecord) -> 
         })
 }
 
+/// A completed outage, as reported by the assigned collector. Only the last
+/// desktop observation per subject can be the collector's restart snapshot.
+#[derive(Default)]
+pub struct RecoveryGap {
+    pub start: i64,
+    pub end: i64,
+    last: std::collections::HashMap<[u8; 32], (i64, Option<String>)>,
+}
+
+impl RecoveryGap {
+    pub fn parse(value: &str) -> Option<Self> {
+        let (start, end) = value.split_once(" / ")?;
+        let nanos = |s: &str| DateTime::parse_from_rfc3339(s).ok()?.timestamp_nanos_opt();
+        let (start, end) = (nanos(start)?, nanos(end)?);
+        (start < end).then(|| Self {
+            start,
+            end,
+            ..Self::default()
+        })
+    }
+
+    pub fn include(&mut self, mutation: &DatasetMutation) {
+        let Some(event) = observation(&mutation.row) else {
+            return;
+        };
+        let time = event.observed_at_ns;
+        if !(self.start..=self.end).contains(&time) {
+            return;
+        }
+        self.last
+            .entry(event.subject)
+            .and_modify(|(prior, op)| {
+                if time > *prior {
+                    *prior = time;
+                    *op = Some(mutation.operation_id.clone());
+                } else if time == *prior {
+                    *op = None;
+                }
+            })
+            .or_insert_with(|| (time, Some(mutation.operation_id.clone())));
+    }
+
+    pub fn is_last(&self, event: &EventObservation, op: &str) -> bool {
+        self.last
+            .get(&event.subject)
+            .is_some_and(|(time, id)| *time == event.observed_at_ns && id.as_deref() == Some(op))
+    }
+}
+
+/// A committed receipt can be retried after a subsequent outage has replaced
+/// the heartbeat gap. The store checks the actual gap under the workspace lock.
+pub fn valid_restart_recovery(mutation: &DatasetMutation, record: &DatasetRecord) -> bool {
+    mutation.base_revision == 0
+        && mutation.source_id.is_some()
+        && record.revision > 0
+        && mutation.row.key.table == record.row.key.table
+        && observation(&mutation.row)
+            .zip(observation(&record.row))
+            .is_some_and(|(a, b)| {
+                a.subject == b.subject
+                    && a.signature == b.signature
+                    && a.observed_at_ns < b.observed_at_ns
+            })
+}
+
 /// Persist provenance across offline restarts without changing history identities
 /// or inferring it from timestamps. Older unmarked operations remain ordinary.
 pub const ROSTER_ADD_PREFIX: &str = "roster-add:";
@@ -249,6 +314,47 @@ mod tests {
             },
             row: Some(fields.to_string()),
         }
+    }
+
+    #[test]
+    fn restart_gap_requires_a_closed_interval_and_unique_latest_transition() {
+        let start = "2026-12-24T02:11:36Z";
+        let end = "2026-12-24T05:55:20Z";
+        for bad in [
+            "bad",
+            &format!("{start} / open"),
+            &format!("{end} / {start}"),
+        ] {
+            assert!(RecoveryGap::parse(bad).is_none());
+        }
+        let mut gap = RecoveryGap::parse(&format!("{start} / {end}")).unwrap();
+        let make = |time: &str, op: &str| DatasetMutation {
+            operation_id: op.into(),
+            source_id: Some("desktop".into()),
+            base_revision: 0,
+            row: gps("usr_test_feed_gps", time, "A", "B", 0),
+        };
+        let early = make(start, "early");
+        let late = make("2026-12-24T03:43:51Z", "late");
+        let selected = |gap: &RecoveryGap, m: &DatasetMutation| {
+            gap.is_last(&observation(&m.row).unwrap(), &m.operation_id)
+        };
+        gap.include(&late);
+        gap.include(&early);
+        gap.include(&make("2026-12-24T06:00:00Z", "outside"));
+        assert!(!selected(&gap, &early));
+        assert!(selected(&gap, &late));
+        gap.include(&make("2026-12-24T03:43:51Z", "tie"));
+        assert!(!selected(&gap, &late));
+        let mut receipt = DatasetRecord {
+            revision: 7,
+            row: make(end, "nas").row,
+        };
+        assert!(valid_restart_recovery(&late, &receipt));
+        receipt.row = gps("usr_test_feed_gps", end, "B", "A", 0);
+        assert!(!valid_restart_recovery(&late, &receipt));
+        receipt.row.row = None;
+        assert!(!valid_restart_recovery(&late, &receipt));
     }
 
     fn gps(

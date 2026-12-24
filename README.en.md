@@ -54,6 +54,11 @@ The standalone Sakura build disables anonymous usage reporting, including instal
 
 High-resolution previews are available from `2.37.0-sakura.9`. Creating a preview requires reading the original once, which can take time on network storage. Sakura keeps the original intact and saves a local copy with the same aspect ratio and a maximum long edge of 2048 pixels. When the preview cache exceeds 1 GiB, periodic cleanup removes the least recently used previews until about 800 MiB remain. Grid thumbnails have a separate budget.
 
+## Changes in 2.38.0-sakura.4 · NAS recovery and history cleanup
+
+- During recovery, the desktop checks the latest closed collector gap. If the last desktop transition matches a unique NAS observation on restart, it keeps the NAS record and timestamp. This covers friendship changes, display names, trust levels and friend feeds. Ambiguous events and existing duplicates are left intact.
+- **Find duplicates** now shows sources and event details. Choose individual pairs to clean up. Uncertain matches start unchecked.
+
 ## Changes in 2.38.0-sakura.3 · Image cache
 
 The desktop profile editor automatically reuses cached icons, banners, frames, effects, nameplates and backgrounds. Group cards, group galleries, inventory tiles and animated emoji also reuse downloaded images. After a connection problem, refresh **Tools → My Groups** to retry missing icons and banners.
@@ -174,6 +179,8 @@ History for the new fields stays local by default. Once every client sharing a s
 Sakura stores data locally in SQLite by default. NAS recording, multi-device sync and cloud backups use your own PostgreSQL server. The preview shows which records sync. Login credentials, image caches and device state stay local during regular sync.
 
 To clean up past records, go to **Settings → Integrations → PostgreSQL data sync** and select **Find duplicates**. You can also find it through settings search. Sakura compares local and database copies of friend activity, friend logs, and profile changes. Review the proposed cleanup before confirming. Sakura keeps one record per match and syncs the removals to other devices. The notification counts each removed record once and gives separate local and database counts. Before removing local copies, Sakura saves a restore archive in the data directory under `dedup-backups`.
+
+Changes in 2.38.0-sakura.4 to **Find duplicates**. Review and select individual pairs. Standard matches are preselected. For adjacent matching events from distinct sources, the desktop observation is preselected for removal if it precedes the NAS observation and both fall inside the collector’s latest closed gap. Other eligible NAS matches up to 12 hours apart require manual selection. Expand a pair to check times, sources and details. Sakura rechecks the preview before applying changes and leaves current friend numbers unchanged.
 
 Sync combines refresh timestamps for identical profile details and merges matching read notifications that have already expired when their expiry times are within five seconds. For browsing records with a common history, it adds the visits made on each device since that point. When two copies of a location change or online status event differ only in duration, sync keeps the longer value. Recent game logs use event time. Adding older visits or deleting them through sync triggers a recalculation of activity statistics.
 

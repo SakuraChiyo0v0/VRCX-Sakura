@@ -53,9 +53,10 @@ export const datasetSyncService = {
     sync: () => invoke<DatasetSyncStatus>('app__dataset_sync_sync_now'),
     previewDedup: () =>
         invoke<DatasetDedupPreview>('app__dataset_sync_dedup_preview'),
-    confirmDedup: (token: string) =>
+    confirmDedup: (token: string, selected: number[]) =>
         invoke<DatasetDedupResult>('app__dataset_sync_dedup_confirm', {
-            token
+            token,
+            selected
         }),
     pause: (paused: boolean) =>
         invoke<DatasetSyncStatus>('app__dataset_sync_pause', { paused }),
