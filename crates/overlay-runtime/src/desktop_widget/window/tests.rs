@@ -26,7 +26,7 @@ fn turning_the_widget_on_shows_a_window_where_it_was_left_and_turning_it_off_rem
     let widget = TestWidget::new();
 
     widget.runtime.set_enabled(true).unwrap();
-    let handle = widget.window_handle();
+    let handle = widget.wait_for_frame(0, true);
 
     assert_eq!(window_rect(handle), widget.bounds);
 
@@ -38,19 +38,10 @@ fn turning_the_widget_on_shows_a_window_where_it_was_left_and_turning_it_off_rem
 fn clicking_a_name_in_the_window_asks_the_app_to_open_that_user() {
     let widget = TestWidget::new();
     widget.runtime.set_enabled(true).unwrap();
-    let handle = widget.window_handle();
+    let handle = widget.wait_for_frame(0, true);
     widget.runtime.ingest_delivery(delivery("Ada"));
-    std::thread::sleep(Duration::from_millis(200));
-
-    let scale = unsafe { GetDpiForWindow(handle as _) } as f32 / 96.0;
-    let x = (40.0 * scale) as isize;
-    let y = (18.0 * scale) as isize;
-    let point = (y << 16) | x;
-    unsafe {
-        SendMessageW(handle as _, WM_MOUSEMOVE, 0, point);
-        SendMessageW(handle as _, WM_LBUTTONDOWN, 1, point);
-        SendMessageW(handle as _, WM_LBUTTONUP, 0, point);
-    }
+    widget.wait_for_frame(1, true);
+    click(handle, 18.0 * scale_of(handle));
 
     assert_eq!(
         widget.host.targets.lock().unwrap().clone(),
@@ -65,17 +56,17 @@ fn clicking_a_name_in_the_window_asks_the_app_to_open_that_user() {
 fn switching_to_newest_at_the_bottom_redraws_the_open_window_right_away() {
     let widget = TestWidget::new();
     widget.runtime.set_enabled(true).unwrap();
-    let handle = widget.window_handle();
+    let handle = widget.wait_for_frame(0, true);
     widget.runtime.ingest_delivery(delivery("Ada"));
     widget.runtime.ingest_delivery(delivery("Bob"));
-    std::thread::sleep(Duration::from_millis(200));
+    widget.wait_for_frame(2, true);
 
     widget
         .config
         .set_bool(DESKTOP_WIDGET_NEWEST_ON_TOP_CONFIG_KEY, false)
         .unwrap();
     widget.runtime.reload_settings();
-    std::thread::sleep(Duration::from_millis(200));
+    widget.wait_for_frame(2, false);
     click(
         handle,
         (widget.bounds.height as f32) - 18.0 * scale_of(handle),
@@ -103,6 +94,13 @@ fn click(handle: isize, y: f32) {
         SendMessageW(handle as _, WM_LBUTTONDOWN, 1, point);
         SendMessageW(handle as _, WM_LBUTTONUP, 0, point);
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PresentedFrame {
+    pub(super) handle: isize,
+    pub(super) rows: usize,
+    pub(super) newest_on_top: bool,
 }
 
 struct TestWidget {
@@ -144,13 +142,20 @@ impl TestWidget {
         }
     }
 
-    fn window_handle(&self) -> isize {
+    // Refresh is posted to the window thread. A synchronous click can overtake it.
+    fn wait_for_frame(&self, rows: usize, newest_on_top: bool) -> isize {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            if let Some(handle) = self.windows.last_window_handle() {
-                return handle;
+            let last = *self.windows.last_frame.lock().unwrap();
+            if let Some(frame) = last {
+                if frame.rows == rows && frame.newest_on_top == newest_on_top {
+                    return frame.handle;
+                }
             }
-            assert!(Instant::now() < deadline, "the widget window never opened");
+            assert!(
+                Instant::now() < deadline,
+                "expected {rows} rows, newest_on_top={newest_on_top}, last frame: {last:?}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }

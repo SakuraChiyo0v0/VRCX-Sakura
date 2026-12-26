@@ -28,17 +28,12 @@ const MENU_CLOSE: u32 = 3;
 #[derive(Default)]
 pub struct NativeDesktopWidgetWindows {
     #[cfg(test)]
-    last_handle: Arc<Mutex<Option<isize>>>,
+    last_frame: Arc<Mutex<Option<tests::PresentedFrame>>>,
 }
 
 impl NativeDesktopWidgetWindows {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn last_window_handle(&self) -> Option<isize> {
-        *self.last_handle.lock().unwrap()
     }
 }
 
@@ -59,7 +54,7 @@ struct WindowThreadParts {
     shared: Arc<Mutex<Shared>>,
     bring_to_front: Arc<AtomicBool>,
     #[cfg(test)]
-    last_handle: Arc<Mutex<Option<isize>>>,
+    last_frame: Arc<Mutex<Option<tests::PresentedFrame>>>,
 }
 
 impl DesktopWidgetWindows for NativeDesktopWidgetWindows {
@@ -71,7 +66,7 @@ impl DesktopWidgetWindows for NativeDesktopWidgetWindows {
             shared: Arc::clone(&shared),
             bring_to_front: Arc::clone(&bring_to_front),
             #[cfg(test)]
-            last_handle: Arc::clone(&self.last_handle),
+            last_frame: Arc::clone(&self.last_frame),
         };
         let thread = std::thread::Builder::new()
             .name("vrcx-desktop-widget".to_string())
@@ -122,6 +117,8 @@ impl DesktopWidgetWindow for NativeDesktopWidgetWindow {
 }
 
 struct WidgetLoop {
+    #[cfg(test)]
+    last_frame: Arc<Mutex<Option<tests::PresentedFrame>>>,
     runtime: Weak<DesktopWidgetRuntime>,
     view: DesktopWidgetView,
     host: SlintDesktopWidgetHost,
@@ -140,7 +137,7 @@ fn run_window(parts: WindowThreadParts) {
         shared,
         bring_to_front,
         #[cfg(test)]
-        last_handle,
+        last_frame,
     } = parts;
     let Some(view) = runtime.upgrade().map(|runtime| runtime.view()) else {
         return;
@@ -215,11 +212,9 @@ fn run_window(parts: WindowThreadParts) {
         }
         shared.waker = Some(window.waker());
     }
-    #[cfg(test)]
-    {
-        *last_handle.lock().unwrap() = Some(window.raw_handle());
-    }
     *state.borrow_mut() = Some(WidgetLoop {
+        #[cfg(test)]
+        last_frame,
         runtime,
         view,
         host,
@@ -372,6 +367,14 @@ impl WidgetLoop {
     fn present(&mut self, window: &LayeredWindow) {
         if self.host.render_bgra(&mut self.frame) {
             window.present(&self.frame, self.width, self.height);
+            #[cfg(test)]
+            {
+                *self.last_frame.lock().unwrap() = Some(tests::PresentedFrame {
+                    handle: window.raw_handle(),
+                    rows: self.view.rows.len(),
+                    newest_on_top: self.view.settings.newest_on_top,
+                });
+            }
         }
         window.set_timer(self.host.is_animating().then_some(ANIMATION_FRAME));
     }
