@@ -85,39 +85,6 @@ export const commands = {
             { owner, token, items },
             options
         ),
-    assetBundleStageWorld: (
-        owner: string,
-        token: string,
-        key: WorldMapping,
-        entry: Entry,
-        options?: InvokeOptions
-    ) =>
-        __TAURI_INVOKE<string>(
-            'asset_bundle__stage_world',
-            { owner, token, key, entry },
-            options
-        ),
-    assetBundleDownloadTestWorld: (
-        owner: string,
-        id: string,
-        key: WorldMapping,
-        options?: InvokeOptions
-    ) =>
-        __TAURI_INVOKE<[string, string]>(
-            'asset_bundle__download_test_world',
-            { owner, id, key },
-            options
-        ),
-    assetBundleWorldTransferProgress: (
-        id: string,
-        cancel: boolean,
-        options?: InvokeOptions
-    ) =>
-        __TAURI_INVOKE<[number, number]>(
-            'asset_bundle__world_transfer_progress',
-            { id, cancel },
-            options
-        ),
     assetBundleRecentDownloads: (options?: InvokeOptions) =>
         __TAURI_INVOKE<GameDownload[]>(
             'asset_bundle__recent_downloads',

@@ -363,18 +363,6 @@ impl vrcx_0_application_core::WebClientPort for WebClient {
             .map_err(|error| crate::Error::Custom(error.to_string()))
     }
 
-    async fn download_world_package(
-        &self,
-        url: &str,
-        output: std::fs::File,
-        progress: &(dyn Fn(u64, u64) + Send + Sync),
-    ) -> crate::Result<()> {
-        self.inner
-            .download_world_package(url, output, progress)
-            .await
-            .map_err(crate::Error::from)
-    }
-
     async fn measure_download_speed(
         &self,
         url: &str,

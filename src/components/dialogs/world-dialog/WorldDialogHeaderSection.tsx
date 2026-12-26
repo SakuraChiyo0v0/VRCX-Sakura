@@ -29,7 +29,6 @@ import { useTranslation } from 'react-i18next';
 import { FavoriteActionMenu } from '@/components/favorites/FavoriteActionMenu';
 import { FadeInImage } from '@/components/media/FadeInImage';
 import { TranslatableText } from '@/components/translation/TranslatableText';
-import { WorldPreload } from '@/components/world/WorldPreload';
 import type { WorldProfileRecord } from '@/domain/entities/world';
 import { formatDateTime } from '@/lib/dateTime';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
@@ -637,13 +636,6 @@ export function WorldDialogOverviewSection({
                 actionModel={model}
                 actionCommands={commands}
             />
-
-            {world.id && (
-                <WorldPreload
-                    worldId={world.id}
-                    releaseStatus={world.releaseStatus}
-                />
-            )}
 
             {railChips.length ? (
                 <div className="flex flex-wrap gap-1.5">

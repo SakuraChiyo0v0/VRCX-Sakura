@@ -39,41 +39,6 @@ fn root() -> tempfile::TempDir {
 }
 
 #[test]
-fn stage_rechecks_the_source_and_copies_only_the_selected_world() {
-    use vrcx_0_asset_cache::stage::stage;
-    let dir = root();
-    let base = dir.path();
-    let path = folder(base, "ABCD0123456789AB", 1);
-    let bytes = package("BuildPlayer-demo", 128);
-    fs::write(path.join("__data"), &bytes).unwrap();
-    fs::write(path.join("ignored"), "other").unwrap();
-    let entry = scan_mounted(base).unwrap().entries.remove(0);
-    let staged = stage(base, &entry).unwrap();
-    let copy = staged
-        .path()
-        .join("Cache-WindowsPlayer")
-        .join(&entry.directory)
-        .join(&entry.version);
-    assert_eq!(fs::read(copy.join("__data")).unwrap(), bytes);
-    assert_eq!(fs::read_dir(&copy).unwrap().count(), 2);
-    fs::write(copy.join("__data"), "changed").unwrap();
-    assert_eq!(fs::read(path.join("__data")).unwrap(), bytes);
-    staged.close().unwrap();
-    assert!(!copy.exists());
-    let mut changed = entry.clone();
-    changed.directory = "../outside".into();
-    assert!(stage(base, &changed).is_err());
-    changed = entry.clone();
-    changed.version = asset_version(32, 2);
-    assert!(stage(base, &changed).is_err());
-    fs::write(path.join("__lock"), "").unwrap();
-    assert!(stage(base, &entry).is_err());
-    fs::remove_file(path.join("__lock")).unwrap();
-    fs::write(path.join("__info"), "partial").unwrap();
-    assert!(stage(base, &entry).is_err());
-}
-
-#[test]
 fn catalogs_scenes_without_assuming_every_bundle_is_an_avatar() {
     let dir = root();
     let base = dir.path();

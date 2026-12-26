@@ -65,14 +65,6 @@ pub trait WebClientPort: Send + Sync {
         scope: ExternalApiScope,
         max_response_bytes: usize,
     ) -> Result<ExternalApiExecuteResponse>;
-    async fn download_world_package(
-        &self,
-        _url: &str,
-        _output: std::fs::File,
-        _progress: &(dyn Fn(u64, u64) + Send + Sync),
-    ) -> Result<()> {
-        Err(Error::Custom("World transfer unavailable".into()))
-    }
     /// 流式下载并统计字节，供下载测速使用；不实现测速的替身沿用默认返回。
     async fn measure_download_speed(
         &self,
@@ -160,17 +152,6 @@ impl WebClient {
 
     pub async fn execute(&self, request: WebExecuteRequest) -> Result<(i32, String)> {
         self.inner.execute(request).await
-    }
-
-    pub async fn download_world_package(
-        &self,
-        url: &str,
-        output: std::fs::File,
-        progress: &(dyn Fn(u64, u64) + Send + Sync),
-    ) -> Result<()> {
-        self.inner
-            .download_world_package(url, output, progress)
-            .await
     }
 
     pub async fn measure_download_speed(

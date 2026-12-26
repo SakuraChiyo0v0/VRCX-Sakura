@@ -8,7 +8,6 @@ import { Input } from '@/ui/shadcn/input';
 import { Progress } from '@/ui/shadcn/progress';
 
 import { useWorldLookup } from './WorldLookupProvider';
-import { WorldStage } from './WorldStage';
 
 export function WorldLookup() {
     const { t } = useTranslation();
@@ -16,7 +15,6 @@ export function WorldLookup() {
     const { owner, data, stale, failed, useLocal } = catalog;
     const [value, setValue] = useState('');
     const [invalid, setInvalid] = useState(false);
-    const worldId = worldInput(value);
     const disabled = !owner || !data || stale || failed;
     const remaining = status && !status.manual ? status.remaining.length : 0;
 
@@ -99,16 +97,6 @@ export function WorldLookup() {
                     </Button>
                 )}
             </form>
-            {useLocal && worldId && !disabled && data?.cleanupToken && (
-                <WorldStage
-                    key={JSON.stringify([owner, data.cleanupToken, worldId])}
-                    owner={owner}
-                    token={data.cleanupToken}
-                    worldId={worldId}
-                    entries={data.inventory.entries}
-                    busy={busy}
-                />
-            )}
             <p className="text-muted-foreground text-xs">
                 {t(useLocal ? 'catalog.privateLookup' : 'catalog.sharedLookup')}
             </p>
