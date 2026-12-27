@@ -14,7 +14,7 @@ use super::{
 use vrcx_0_application::media::ScreenshotFavorites;
 use vrcx_0_application_core::{RuntimeEventBus, TaskStopToken, TaskSupervisor};
 
-fn screenshot_library_entry_from_path(
+pub fn screenshot_library_entry_from_path(
     scan_root: &str,
     path: &Path,
     metadata: &std::fs::Metadata,
@@ -102,6 +102,18 @@ pub fn index_new_screenshot(root: &str, cache: &MetadataCacheDb, path: &Path) ->
     Ok(())
 }
 
+// A read-only archive can also be an external screenshot directory. Its
+// generated previews must not appear as standalone photos or favorites.
+fn archive_preview(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|name| name.strip_suffix(".v1.webp"))
+        .is_some_and(|sha| sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        && path
+            .parent()
+            .is_some_and(|dir| dir.join(".sakura-screenshots-v1").is_file())
+}
+
 pub(super) fn scan_screenshot_library_in(
     root: &Path,
     cache: &MetadataCacheDb,
@@ -166,6 +178,7 @@ pub(super) fn scan_screenshot_library_in(
         }
         let path = entry.path();
         if screenshot_image_content_type(path).is_none()
+            || archive_preview(path)
             || (!precache && is_screenshot_content_asset_path(path))
         {
             continue;

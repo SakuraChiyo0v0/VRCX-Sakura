@@ -12,9 +12,9 @@ pub use service::{
     is_vrchat_screenshot_file_path, last_screenshot, list_screenshot_folder_images,
     list_screenshots_in_windows, list_world_screenshots, path_starts_with,
     random_screenshot_path_in_folder_tree, screenshot_folder_tree, screenshot_image_content_type,
-    screenshot_metadata_json, start_screenshot_library_scan, top_screenshot_world,
-    total_screenshot_export_bytes, write_screenshots_zip, write_vrcx_metadata,
-    LocalScreenshotFavoriteStore, LocalScreenshotLibraryAdapter, ScreenshotDirectories,
-    ScreenshotExportOutcome, ScreenshotFolderTree, ScreenshotLibraryImage,
+    screenshot_library_entry_from_path, screenshot_metadata_json, start_screenshot_library_scan,
+    top_screenshot_world, total_screenshot_export_bytes, write_screenshots_zip,
+    write_vrcx_metadata, LocalScreenshotFavoriteStore, LocalScreenshotLibraryAdapter,
+    ScreenshotDirectories, ScreenshotExportOutcome, ScreenshotFolderTree, ScreenshotLibraryImage,
     ScreenshotLibraryScanStatus, ScreenshotMetadata, ScreenshotTimeWindow, ScreenshotWindowImages,
 };

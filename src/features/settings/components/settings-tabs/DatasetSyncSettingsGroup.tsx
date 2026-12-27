@@ -42,6 +42,7 @@ import {
     type RunDatasetSyncAction
 } from './dataset-sync/DatasetSyncDialogs';
 import { DatasetUploadOptions } from './dataset-sync/DatasetUploadOptions';
+import { ScreenshotArchive } from './dataset-sync/ScreenshotArchive';
 
 const scope = 'view.settings.integrations.dataset_sync';
 const historyScope = 'dialog.user.profile_history';
@@ -297,6 +298,14 @@ export function DatasetSyncSettingsGroup() {
                 />
             )}
             {status && <DatasetSyncDedup busy={busy || !connected} run={run} />}
+            {status && connected && (
+                <ScreenshotArchive
+                    key={status.target}
+                    status={status}
+                    busy={busy}
+                    run={run}
+                />
+            )}
             {status && connected && (
                 <Field
                     settingId="integrations.dataset-sync.uploads"

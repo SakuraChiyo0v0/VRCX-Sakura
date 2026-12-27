@@ -1,4 +1,4 @@
-import { FolderPlusIcon, UsersRoundIcon } from 'lucide-react';
+import { FolderPlusIcon, ImagesIcon, UsersRoundIcon } from 'lucide-react';
 import {
     useCallback,
     useEffect,
@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router';
 
+import { LinkedPreview } from '@/components/dialogs/DialogScreenshotGrid';
 import { FileDropOverlay } from '@/components/file-drop/FileDropOverlay';
 import { useFileDropTarget } from '@/components/file-drop/useFileDropTarget';
 import {
@@ -42,6 +43,7 @@ import {
     COMPRESSED_IMAGE_LIMIT,
     confirmImageCompression
 } from '@/services/imageCompressionService';
+import { isSharedPhoto } from '@/services/linkedScreenshots';
 import { openFolderAndSelectItem } from '@/services/shellIntegrationService';
 import { toast } from '@/services/toastService';
 import { withUploadTimeout } from '@/shared/utils/imageUpload';
@@ -63,6 +65,7 @@ import {
     ScreenshotSearchResultBar
 } from './components/ScreenshotMetadataSections';
 import { ScreenshotSearchResultsView } from './components/ScreenshotSearchResultsView';
+import { SharedGalleryDialog } from './components/SharedGalleryDialog';
 import { ScreenshotPrintDialog } from './screenshot-share/ScreenshotPrintDialog';
 import { copyScreenshotPrint } from './screenshot-share/screenshotPrintService';
 import {
@@ -123,6 +126,8 @@ export function ScreenshotMetadataPage() {
     const screenshotCacheStatus = useRuntimeStore(
         (state) => state.hostCapabilities.screenshotCache
     );
+    const favoriteOwner = useRuntimeStore((state) => state.auth.currentUserId);
+    const [sharedPreview, setSharedPreview] = useState('');
     const currentUserSnapshot = useRuntimeStore(
         (state) => state.auth.currentUserSnapshot
     );
@@ -170,7 +175,7 @@ export function ScreenshotMetadataPage() {
     const [metadataError, setMetadataError] = useState('');
     const [printPaths, setPrintPaths] = useState<string[] | null>(null);
     const [openDialog, setOpenDialog] = useState<
-        'backfill' | 'externalDirectories' | null
+        'backfill' | 'externalDirectories' | 'sharedGallery' | null
     >(null);
     const [isMetadataLoading, setIsMetadataLoading] = useState(false);
     const [isSearchLoading, setIsSearchLoading] = useState(false);
@@ -213,9 +218,13 @@ export function ScreenshotMetadataPage() {
         forgetMissingFavorites,
         isLoading: isFavoritesLoading,
         missingCount: favoritesMissingCount,
+        pendingCount,
         reloadFavorites,
         setFavorite
-    } = useScreenshotFavorites(Boolean(screenshotCacheStatus?.available));
+    } = useScreenshotFavorites(
+        Boolean(screenshotCacheStatus?.available),
+        favoriteOwner
+    );
     const lastScanAt = scanStatus?.lastScanAt;
     const [directoryRevision, setDirectoryRevision] = useState(0);
     const [externalDirectories, setExternalDirectories] = useState<
@@ -276,13 +285,23 @@ export function ScreenshotMetadataPage() {
     const isFavoritesFolder =
         selectedGalleryFolder === SCREENSHOT_FAVORITES_FOLDER;
     const {
-        images: browseImages,
-        paths: visibleGalleryImagePaths,
+        images: galleryItems,
         setSort: setGallerySort,
         sort: gallerySort
     } = useScreenshotBrowseImages(
         isFavoritesFolder ? favoriteImages : visibleGalleryImages
     );
+    const browseImages = useMemo(
+        () => galleryItems.filter((image) => !isSharedPhoto(image.path)),
+        [galleryItems]
+    );
+    const visibleGalleryImagePaths = useMemo(
+        () => browseImages.map((image) => image.path),
+        [browseImages]
+    );
+    const previewIndex = sharedPreview
+        ? galleryItems.findIndex((item) => item.path === sharedPreview)
+        : -1;
     const browseSelection = useScreenshotBrowseSelection(
         visibleGalleryImagePaths
     );
@@ -1106,6 +1125,16 @@ export function ScreenshotMetadataPage() {
                         <Button
                             variant="outline"
                             size="sm"
+                            onClick={() => setOpenDialog('sharedGallery')}
+                        >
+                            <ImagesIcon data-icon="inline-start" />
+                            {t(
+                                'dialog.screenshot_metadata.shared_gallery.title'
+                            )}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="sm"
                             onClick={() => setOpenDialog('backfill')}
                         >
                             <UsersRoundIcon data-icon="inline-start" />
@@ -1142,6 +1171,22 @@ export function ScreenshotMetadataPage() {
                     </>
                 }
             />
+            {openDialog === 'sharedGallery' && (
+                <SharedGalleryDialog
+                    onClose={() => {
+                        setOpenDialog(null);
+                        void reloadFavorites();
+                    }}
+                />
+            )}
+            {isGalleryMode && isFavoritesFolder && previewIndex >= 0 && (
+                <LinkedPreview
+                    key={sharedPreview}
+                    images={galleryItems}
+                    index={previewIndex}
+                    select={setSharedPreview}
+                />
+            )}
             <ScreenshotBackfillDialog
                 open={openDialog === 'backfill'}
                 onClose={() => setOpenDialog(null)}
@@ -1195,7 +1240,7 @@ export function ScreenshotMetadataPage() {
                 <ScreenshotGalleryView
                     externalDirectories={activeExternalDirectories}
                     folderTree={folderTree}
-                    images={browseImages}
+                    images={galleryItems}
                     sort={gallerySort}
                     onSortChange={setGallerySort}
                     isImagesLoading={
@@ -1212,10 +1257,15 @@ export function ScreenshotMetadataPage() {
                     scanStatus={scanStatus}
                     selectedFolder={selectedGalleryFolder}
                     onOpenImage={(path) => {
+                        if (isSharedPhoto(path)) {
+                            setSharedPreview(path);
+                            return;
+                        }
                         resetSearchContext();
                         openDetailPath(path);
                     }}
                     onRefresh={() => {
+                        if (isFavoritesFolder) void reloadFavorites();
                         refreshGallery(true);
                     }}
                     onSelectFolder={selectGalleryFolder}
@@ -1235,6 +1285,7 @@ export function ScreenshotMetadataPage() {
                         paths: favoritePaths,
                         count: favoriteImages.length,
                         missingCount: favoritesMissingCount,
+                        pendingCount,
                         onToggle: (path, favorite) => {
                             void setFavorite(path, favorite);
                         },

@@ -77,6 +77,35 @@ fn library_entry(
 }
 
 #[test]
+fn archive_candidates_require_new_settled_photos_by_owner_in_primary_root() -> Result<()> {
+    let dir = TestDir::new("archive-candidates");
+    let cache = open_cache(&dir);
+    let mut item = library_entry("primary", "primary/a.png", "primary", "a.png");
+    item.metadata_json = Some(r#"{"author":{"id":"usr_one"}}"#.into());
+    store_entries(&cache, "primary", &[item.clone()])?;
+    assert_eq!(
+        cache.archive_candidates("primary", "usr_one", 900, 1100)?,
+        vec![("primary/a.png".into(), 1000, 100)]
+    );
+    for (root, owner, since, settled) in [
+        ("external", "usr_one", 0, 1100),
+        ("primary", "usr_two", 0, 1100),
+        ("primary", "usr_one", 0, 999),
+        ("primary", "usr_one", 1001, 1200),
+    ] {
+        assert!(cache
+            .archive_candidates(root, owner, since, settled)?
+            .is_empty());
+    }
+    item.captured_at_ms = 100;
+    store_entries(&cache, "primary", &[item])?;
+    assert!(cache
+        .archive_candidates("primary", "usr_one", 900, 1100)?
+        .is_empty());
+    Ok(())
+}
+
+#[test]
 fn opening_cache_normalizes_current_absolute_thumbnail_paths() -> Result<()> {
     let dir = TestDir::new("normalize-current");
     let db_path = dir.path.join("metadataCache.db");

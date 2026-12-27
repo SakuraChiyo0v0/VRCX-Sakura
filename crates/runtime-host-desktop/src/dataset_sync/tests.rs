@@ -14,8 +14,9 @@ use super::{DatabaseEngine, DatabaseParameters};
 
 mod cache;
 mod collector;
+mod gallery;
 
-fn new_profile(path: &Path) -> (Arc<DatabaseService>, DatasetSyncRuntime) {
+pub(super) fn new_profile(path: &Path) -> (Arc<DatabaseService>, DatasetSyncRuntime) {
     let db = Arc::new(DatabaseService::new(&path.join(DATABASE_FILE_NAME)).unwrap());
     vrcx_0_persistence::game_log::ensure_game_log_tables(&db).unwrap();
     if vrcx_0_persistence::read_vrcx0_schema_version(&db).unwrap() == 0 {

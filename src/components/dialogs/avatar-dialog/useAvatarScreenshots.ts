@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { useLinkedScreenshots } from '@/components/dialogs/useLinkedScreenshots';
 import {
     commands,
     type ScreenshotLibraryImage
@@ -99,8 +100,13 @@ export function useAvatarScreenshots(avatarId: string) {
         };
     }, [avatarId, refreshToken]);
 
+    const linked = useLinkedScreenshots(
+        'avatar',
+        avatarId.trim().toLowerCase(),
+        images
+    );
     return {
-        images,
+        images: linked ?? images,
         loading,
         scanning,
         queryFailed,

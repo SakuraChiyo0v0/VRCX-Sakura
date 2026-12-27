@@ -79,6 +79,21 @@ pub struct DesktopScreenshotRuntime {
 }
 
 impl DesktopScreenshotRuntime {
+    pub fn is_network_photo_root(&self) -> bool {
+        self.directories.primary().starts_with(r"\\")
+    }
+
+    pub(crate) fn archive_candidates(
+        &self,
+        owner: &str,
+        since: i64,
+        settled: i64,
+    ) -> Result<Vec<(String, i64, i64)>> {
+        Ok(self
+            .cache
+            .archive_candidates(self.directories.primary(), owner, since, settled)?)
+    }
+
     pub(crate) fn new(
         cache: MetadataCacheDb,
         db: Arc<DatabaseService>,
@@ -321,6 +336,10 @@ impl DesktopScreenshotRuntime {
 
     pub fn forget_missing_favorites(&self) -> Result<u32> {
         Ok(self.favorites.forget_missing(&self.directories.paths())?)
+    }
+
+    pub fn favorite_service(&self) -> ScreenshotFavorites {
+        self.favorites.clone()
     }
 
     pub fn favorites(&self) -> Result<FavoriteScreenshots> {

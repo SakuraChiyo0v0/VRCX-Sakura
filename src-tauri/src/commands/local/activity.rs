@@ -110,18 +110,38 @@ pub async fn app__annual_recap_view(
     let screenshots = host.screenshots().clone();
     let home_world_id = host.home_world_id(&input.owner_user_id);
     let friend_ids = host.current_friend_ids(&input.owner_user_id);
-    turn.run(move |cancellation| {
-        annual_recap_view(
-            &local_data,
-            &screenshots,
-            home_world_id,
-            friend_ids,
-            input,
-            &|| cancellation.is_cancelled(),
-        )
-    })
-    .await
-    .map_err(AppError::from)
+    let active = crate::commands::application::dataset_sync::gallery_scope(
+        &state,
+        input.owner_user_id.as_str(),
+    )
+    .ok();
+    let linked =
+        if active.is_some() && require_host_capability(HostCapability::ScreenshotCache).is_ok() {
+            host.dataset_sync()
+                .recap_gallery(&screenshots, &input)
+                .await
+        } else {
+            None
+        };
+    let merged = linked.is_some();
+    let result = turn
+        .run(move |cancellation| {
+            annual_recap_view(
+                &local_data,
+                &screenshots,
+                home_world_id,
+                friend_ids,
+                input,
+                linked,
+                &|| cancellation.is_cancelled(),
+            )
+        })
+        .await
+        .map_err(AppError::from)?;
+    if merged && !active.is_some_and(|check| check()) {
+        return Err(AppError::Custom("当前账号已经变化".into()));
+    }
+    Ok(result)
 }
 
 #[tauri::command]

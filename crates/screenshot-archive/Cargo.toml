@@ -1,0 +1,23 @@
+[package]
+name = "vrcx-0-screenshot-archive"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Manual import of VRChat screenshots into a mounted Sakura library"
+
+[dependencies]
+anyhow = "1"
+image.workspace = true
+sha2.workspace = true
+hex = "0.4"
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+uuid.workspace = true
+walkdir.workspace = true
+vrcx-0-core = { path = "../core" }
+vrcx-0-media = { path = "../media" }
+vrcx-0-sync-postgres = { path = "../sync-postgres" }
+
+[dev-dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
+serde_json.workspace = true

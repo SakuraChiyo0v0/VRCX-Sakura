@@ -87,6 +87,7 @@ export type ScreenshotGalleryFavorites = {
     paths: ReadonlySet<string>;
     count: number;
     missingCount: number;
+    pendingCount?: number;
     onToggle: (path: string, favorite: boolean) => void;
     onForgetMissing: () => void;
 };
@@ -754,6 +755,14 @@ export function ScreenshotGalleryView({
                       count: favorites.missingCount
                   })
                 : '\u2014';
+        if (favorites.pendingCount) {
+            const pending = t('dialog.screenshot_metadata.favorites_pending', {
+                count: favorites.pendingCount
+            });
+            activeFolderSubtitle = favorites.missingCount
+                ? activeFolderSubtitle + ' · ' + pending
+                : pending;
+        }
     } else if (isTimelineFolder) {
         activeFolderTitle = t('dialog.screenshot_metadata.timeline');
         activeFolderSubtitle = t(

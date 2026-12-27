@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { useLinkedScreenshots } from '@/components/dialogs/useLinkedScreenshots';
 import { commands } from '@/platform/tauri/bindings';
 import { subscribeScreenshotLibraryScanStatus } from '@/services/screenshotLibraryScanService';
 import { useRuntimeStore } from '@/state/runtimeStore';
@@ -46,5 +47,6 @@ export function useUserScreenshotCount(userId: string) {
         retry: false,
         refetchOnWindowFocus: false
     });
-    return { filter, count };
+    const linked = useLinkedScreenshots('player', userId, revision);
+    return { filter, count, linked };
 }

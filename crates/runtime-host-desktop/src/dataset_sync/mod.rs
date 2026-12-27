@@ -1,4 +1,9 @@
+mod archive;
 mod cache;
+mod gallery;
+pub mod nas_photos;
+pub use archive::ArchiveStatus;
+pub use gallery::{GalleryLibrary, GalleryPhoto, GalleryRequest};
 pub use vrcx_0_sync_postgres::dataset::cache::{
     CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, StoreList, WorldMapping,
 };
@@ -149,6 +154,7 @@ pub struct DatasetSyncRuntime {
     app_version: String,
     app_data: PathBuf,
     journal_path: PathBuf,
+    photo_checkpoint: Mutex<Option<nas_photos::Checkpoint>>,
     operation: tokio::sync::Mutex<()>,
     preferences_changed: AtomicBool,
     refresh_friend_numbers: Arc<dyn Fn() + Send + Sync>,
@@ -176,6 +182,7 @@ impl DatasetSyncRuntime {
             app_version,
             app_data: app_data.to_owned(),
             journal_path,
+            photo_checkpoint: Mutex::new(None),
             operation: tokio::sync::Mutex::new(()),
             preferences_changed: AtomicBool::new(false),
             refresh_friend_numbers: Arc::new(refresh_friend_numbers),

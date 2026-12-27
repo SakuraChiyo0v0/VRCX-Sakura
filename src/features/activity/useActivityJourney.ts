@@ -34,6 +34,7 @@ type ActivityJourneyFeed = {
 };
 
 async function loadPhotos(
+    owner: string,
     visits: readonly ActivityJourneyVisit[]
 ): Promise<Map<string, ScreenshotWindowImages>> {
     if (visits.length === 0) {
@@ -41,6 +42,7 @@ async function loadPhotos(
     }
     const windows = await commands.appGetScreenshotsInWindows(
         visits.map((visit) => ({ fromMs: visit.startMs, toMs: visit.endMs })),
+        owner,
         JOURNEY_PHOTO_PREVIEW_LIMIT
     );
     return new Map(
@@ -132,9 +134,10 @@ export function useActivityJourneyFeed(
                 setVisits(merged);
                 setLoadedDays(startIndex + JOURNEY_PAGE_DAYS);
                 if (screenshotsAvailable) {
-                    const pagePhotos = await loadPhotos(page).catch(
-                        () => new Map<string, ScreenshotWindowImages>()
-                    );
+                    const pagePhotos = await loadPhotos(
+                        ownerUserId,
+                        page
+                    ).catch(() => new Map<string, ScreenshotWindowImages>());
                     if (generationRef.current === generation) {
                         setPhotos(
                             (current) => new Map([...current, ...pagePhotos])
@@ -192,7 +195,7 @@ export function useActivityJourneyFeed(
             }
             scanning = false;
             const generation = generationRef.current;
-            void loadPhotos(visitsRef.current)
+            void loadPhotos(ownerUserId, visitsRef.current)
                 .then((next) => {
                     if (generationRef.current === generation) {
                         setPhotos(next);
@@ -202,7 +205,7 @@ export function useActivityJourneyFeed(
         });
         void startScreenshotLibraryScan(false).catch(() => {});
         return unsubscribe;
-    }, [screenshotsAvailable]);
+    }, [screenshotsAvailable, ownerUserId]);
 
     const refresh = useCallback(() => {
         setNonce((current) => current + 1);

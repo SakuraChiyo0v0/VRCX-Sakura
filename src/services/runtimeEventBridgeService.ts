@@ -52,6 +52,7 @@ import {
     handleIntegrationApiStartFailed,
     hydrateIntegrationApiStatus
 } from './integrationApiService';
+import { refreshSharedFavorites } from './linkedScreenshots';
 import { handleMutualGraphFetchStatusEvent } from './mutualGraphFetchService';
 import {
     handleFeedLoggerHealthEvent,
@@ -129,6 +130,7 @@ function handleRuntimeEvent(event: RuntimeEvent): void {
         return;
     }
     if (event.name === 'dataset-sync-local-changed') {
+        refreshSharedFavorites();
         if (event.payload) {
             void import('./preferences/syncedPreferences')
                 .then(({ refreshSyncedPreferences }) =>

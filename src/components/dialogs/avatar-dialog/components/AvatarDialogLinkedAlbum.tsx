@@ -2,7 +2,10 @@ import { ImagesIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { DialogScreenshotGrid } from '@/components/dialogs/DialogScreenshotGrid';
+import {
+    DialogScreenshotGrid,
+    LinkedPreview
+} from '@/components/dialogs/DialogScreenshotGrid';
 import { EmptyState, LoadingState } from '@/components/layout/PageScaffold';
 import {
     ToolbarRefreshButton,
@@ -14,6 +17,7 @@ import {
     getScreenshotRevision
 } from '@/components/media/screenshotThumbnailUrlCache';
 import { convertFileSrc } from '@/platform/tauri/assets';
+import { isSharedPhoto } from '@/services/linkedScreenshots';
 
 import { useAvatarScreenshots } from '../useAvatarScreenshots';
 
@@ -98,36 +102,45 @@ export function AvatarDialogLinkedAlbum({
                     />
                 )
             )}
-            {current && (
-                <FullscreenImageViewer
-                    open
-                    url={`${convertFileSrc(current.path, 'vrcx-0-img')}?v=${revision}`}
-                    placeholderUrl={getRememberedScreenshotThumbnailUrl(
-                        current.path,
-                        revision
-                    )}
-                    sourcePath={current.path}
-                    fileName={current.fileName}
-                    title={current.fileName}
-                    originalResolution={
-                        current.width && current.height
-                            ? `${current.width}x${current.height}`
-                            : undefined
-                    }
-                    navigation={{
-                        canNavigatePrev: index > 0,
-                        canNavigateNext: index < images.length - 1,
-                        onNavigatePrev: () =>
-                            setPreviewPath(
-                                images[index - 1]?.path ?? current.path
-                            ),
-                        onNavigateNext: () =>
-                            setPreviewPath(
-                                images[index + 1]?.path ?? current.path
-                            )
-                    }}
-                    onClose={() => setPreviewPath(null)}
+            {current && images.some((image) => isSharedPhoto(image.path)) ? (
+                <LinkedPreview
+                    key={current.path}
+                    images={images}
+                    index={index}
+                    select={setPreviewPath}
                 />
+            ) : (
+                current && (
+                    <FullscreenImageViewer
+                        open
+                        url={`${convertFileSrc(current.path, 'vrcx-0-img')}?v=${revision}`}
+                        placeholderUrl={getRememberedScreenshotThumbnailUrl(
+                            current.path,
+                            revision
+                        )}
+                        sourcePath={current.path}
+                        fileName={current.fileName}
+                        title={current.fileName}
+                        originalResolution={
+                            current.width && current.height
+                                ? `${current.width}x${current.height}`
+                                : undefined
+                        }
+                        navigation={{
+                            canNavigatePrev: index > 0,
+                            canNavigateNext: index < images.length - 1,
+                            onNavigatePrev: () =>
+                                setPreviewPath(
+                                    images[index - 1]?.path ?? current.path
+                                ),
+                            onNavigateNext: () =>
+                                setPreviewPath(
+                                    images[index + 1]?.path ?? current.path
+                                )
+                        }}
+                        onClose={() => setPreviewPath(null)}
+                    />
+                )
             )}
         </>
     );

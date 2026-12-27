@@ -7,11 +7,19 @@ import {
     SparklesIcon,
     UsersRoundIcon
 } from 'lucide-react';
-import { memo, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+    useState,
+    memo,
+    type ReactNode,
+    useLayoutEffect,
+    useMemo,
+    useRef
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { shallow } from 'zustand/shallow';
 
+import { DialogScreenshotGrid } from '@/components/dialogs/DialogScreenshotGrid';
 import { formatCredits } from '@/components/economy/economyDisplay';
 import { useEconomyBalance } from '@/components/economy/useEconomyBalance';
 import { AvatarInfoLine } from '@/components/feed/FeedAvatarInfoLine';
@@ -55,6 +63,7 @@ import {
     CardHeader,
     CardTitle
 } from '@/ui/shadcn/card';
+import { Dialog, DialogContent, DialogTitle } from '@/ui/shadcn/dialog';
 import {
     Popover,
     PopoverContent,
@@ -929,35 +938,73 @@ function UserSharedPhotosStat({
 }) {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    const { filter, count } = useUserScreenshotCount(userId);
+    const { filter, count, linked } = useUserScreenshotCount(userId);
+    const [open, setOpen] = useState(false);
 
     return (
-        <InfoStat
-            label={t('dialog.user.info.shared_photos')}
-            hint={t('dialog.user.info.shared_photos_hint')}
-            onClick={() => {
-                const params = new URLSearchParams({
-                    filter: JSON.stringify(filter)
-                });
-                useDialogStore.getState().closeDialog();
-                navigate(`/tools/screenshot-metadata?${params.toString()}`, {
-                    state: { screenshotPersonName: displayName }
-                });
-            }}
-        >
-            <span className="text-content-secondary flex items-center gap-1.5 text-sm leading-snug">
-                <CameraIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                <span className="truncate">
-                    {count.isPending
-                        ? '…'
-                        : count.isError
-                          ? t('dialog.user.info.shared_photos_unavailable')
-                          : t('dialog.user.info.shared_photo_count', {
-                                count: count.data
-                            })}
+        <>
+            <InfoStat
+                label={t('dialog.user.info.shared_photos')}
+                hint={t('dialog.user.info.shared_photos_hint')}
+                onClick={() => {
+                    if (linked) {
+                        setOpen(true);
+                        return;
+                    }
+                    const params = new URLSearchParams({
+                        filter: JSON.stringify(filter)
+                    });
+                    useDialogStore.getState().closeDialog();
+                    navigate(
+                        `/tools/screenshot-metadata?${params.toString()}`,
+                        {
+                            state: { screenshotPersonName: displayName }
+                        }
+                    );
+                }}
+            >
+                <span className="text-content-secondary flex items-center gap-1.5 text-sm leading-snug">
+                    <CameraIcon
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0"
+                    />
+                    <span className="truncate">
+                        {linked
+                            ? t('dialog.user.info.shared_photo_count', {
+                                  count: linked.length
+                              })
+                            : count.isPending
+                              ? '…'
+                              : count.isError
+                                ? t(
+                                      'dialog.user.info.shared_photos_unavailable'
+                                  )
+                                : t('dialog.user.info.shared_photo_count', {
+                                      count: count.data
+                                  })}
+                    </span>
                 </span>
-            </span>
-        </InfoStat>
+            </InfoStat>
+            {linked && (
+                <Dialog open={open} onOpenChange={setOpen}>
+                    <DialogContent
+                        className="flex h-[75vh] flex-col sm:max-w-4xl"
+                        aria-describedby={undefined}
+                    >
+                        <DialogTitle>
+                            {displayName} ·{' '}
+                            {t('dialog.user.info.shared_photo_count', {
+                                count: linked.length
+                            })}
+                        </DialogTitle>
+                        <DialogScreenshotGrid
+                            screenshots={linked}
+                            resetKey={userId}
+                        />
+                    </DialogContent>
+                </Dialog>
+            )}
+        </>
     );
 }
 

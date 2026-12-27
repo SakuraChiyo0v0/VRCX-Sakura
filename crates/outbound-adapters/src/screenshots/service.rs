@@ -30,8 +30,8 @@ pub use favorites::{LocalScreenshotFavoriteStore, LocalScreenshotLibraryAdapter}
 pub use library::{
     forget_screenshot_file, forget_screenshot_root, index_new_screenshot,
     list_screenshot_folder_images, list_screenshots_in_windows, list_world_screenshots,
-    random_screenshot_path_in_folder_tree, screenshot_folder_tree, start_screenshot_library_scan,
-    top_screenshot_world,
+    random_screenshot_path_in_folder_tree, screenshot_folder_tree,
+    screenshot_library_entry_from_path, start_screenshot_library_scan, top_screenshot_world,
 };
 pub use metadata::{
     add_screenshot_metadata, delete_all_screenshot_metadata, extra_screenshot_data,

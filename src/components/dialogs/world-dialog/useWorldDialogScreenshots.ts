@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useLinkedScreenshots } from '@/components/dialogs/useLinkedScreenshots';
 import {
     commands,
     type ScreenshotLibraryImage
@@ -194,5 +195,10 @@ export function useWorldDialogScreenshots({
         };
     }, [active, endpoint, openNonce, refreshToken, t, worldId]);
 
-    return { error, refresh, screenshots, status };
+    const linked = useLinkedScreenshots(
+        'world',
+        active && status === 'ready' ? worldId : '',
+        screenshots
+    );
+    return { error, refresh, screenshots: linked ?? screenshots, status };
 }

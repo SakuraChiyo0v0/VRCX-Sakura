@@ -266,7 +266,34 @@ pub async fn app__get_favorite_screenshots(
 ) -> Result<FavoriteScreenshots, AppError> {
     require_host_capability(HostCapability::ScreenshotCache)?;
     let screenshots = state.runtime_host().screenshots().clone();
-    run_blocking("favorite screenshots", move || screenshots.favorites()).await
+    let host = state.runtime_host();
+    let service = screenshots.favorite_service();
+    let mut result = run_blocking("favorite screenshots", move || screenshots.favorites()).await?;
+    if result
+        .paths
+        .iter()
+        .any(|p| p.starts_with("vrcx-sync-missing:"))
+    {
+        if let Ok(scope) = host.require_active_scope("Shared favorites") {
+            match host
+                .dataset_sync()
+                .gallery_favorites(&scope.current_user_id, service)
+                .await
+            {
+                Ok(images) if host.auth_scope_snapshot().generation_matches(&scope) => {
+                    for (placeholder, image) in images {
+                        if let Some(path) = result.paths.iter_mut().find(|p| **p == placeholder) {
+                            *path = image.path.clone();
+                            result.images.push(image);
+                        }
+                    }
+                }
+                Ok(_) => (),
+                Err(error) => tracing::warn!(%error,"Shared favorites unavailable"),
+            }
+        }
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -291,6 +318,21 @@ pub async fn app__set_screenshot_favorite(
 ) -> Result<(), AppError> {
     require_host_capability(HostCapability::ScreenshotCache)?;
     let screenshots = state.runtime_host().screenshots().clone();
+    if path.starts_with("sakura-gallery:") {
+        let host = state.runtime_host();
+        let scope = host.require_active_scope("Shared favorites")?;
+        if favorite {
+            return Err(AppError::Custom("Invalid gallery action".into()));
+        }
+        return host
+            .dataset_sync()
+            .remove_gallery_favorite(
+                &scope.current_user_id,
+                &path,
+                &screenshots.favorite_service(),
+            )
+            .map_err(|e| AppError::Custom(e.to_string()));
+    }
     run_blocking("screenshot favorite", move || {
         screenshots.set_favorite(&path, favorite)
     })
@@ -406,10 +448,55 @@ pub async fn app__get_screenshots_by_file_names(
 pub async fn app__get_screenshots_in_windows(
     state: State<'_, AppState>,
     windows: Vec<ScreenshotTimeWindow>,
+    owner: Option<String>,
     limit_per_window: i64,
 ) -> Result<Vec<ScreenshotWindowImages>, AppError> {
     require_host_capability(HostCapability::ScreenshotCache)?;
     let screenshots = state.runtime_host().screenshots().clone();
+    let host = state.runtime_host();
+    if let (Some(owner), Some(start), Some(end)) = (
+        owner,
+        windows.iter().map(|w| w.from_ms).min(),
+        windows
+            .iter()
+            .map(|w| w.to_ms)
+            .max()
+            .and_then(|t| t.checked_add(1)),
+    ) {
+        let active = crate::commands::application::dataset_sync::gallery_scope(&state, &owner)?;
+        match host
+            .dataset_sync()
+            .linked_screenshots(&screenshots, &owner, "journey", "", Some((start, end)))
+            .await
+        {
+            Ok(Some(mut rows)) => {
+                if !active() {
+                    return Err(AppError::Custom("当前账号已经变化".into()));
+                }
+                rows.sort_by_key(|r| r.captured_at_ms);
+                return Ok(windows
+                    .iter()
+                    .map(|w| {
+                        let first = rows.partition_point(|r| r.captured_at_ms < w.from_ms);
+                        let last = rows.partition_point(|r| r.captured_at_ms <= w.to_ms);
+                        let slice = &rows[first..first.max(last)];
+                        ScreenshotWindowImages {
+                            total: slice.len() as i64,
+                            images: slice
+                                .iter()
+                                .take(limit_per_window as usize)
+                                .cloned()
+                                .collect(),
+                        }
+                    })
+                    .collect());
+            }
+            Ok(None) => (),
+            Err(error) => {
+                tracing::warn!(%error,"Shared journey unavailable, using local screenshots")
+            }
+        }
+    }
     run_blocking("window screenshots", move || {
         screenshots.screenshots_in_windows(&windows, limit_per_window, false, "")
     })

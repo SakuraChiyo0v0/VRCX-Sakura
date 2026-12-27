@@ -6,6 +6,7 @@ import {
     rememberScreenshotThumbnailUrl
 } from '@/components/media/screenshotThumbnailUrlCache';
 import { convertFileSrc } from '@/platform/tauri/assets';
+import { isSharedPhoto, sharedPhotoBlob } from '@/services/linkedScreenshots';
 import { requestScreenshotThumbnail } from '@/services/screenshotThumbnailQueueService';
 
 interface ThumbnailState {
@@ -45,6 +46,25 @@ export function useScreenshotThumbnailUrl(
             return undefined;
         }
         let active = true;
+        if (isSharedPhoto(state.path)) {
+            let url = '';
+            void sharedPhotoBlob(state.path, true)
+                .then((blob) => {
+                    if (!active) return;
+                    url = URL.createObjectURL(blob);
+                    setState({
+                        ...state,
+                        thumbnailUrl: url,
+                        loadState: 'ready'
+                    });
+                })
+                .catch(() => {
+                    if (active) setState({ ...state, loadState: 'error' });
+                });
+            return () => {
+                active = false;
+            };
+        }
         const request = requestScreenshotThumbnail(state.path, state.revision);
         request.promise
             .then((thumbnailPath) => {
@@ -73,6 +93,12 @@ export function useScreenshotThumbnailUrl(
             request.cancel();
         };
     }, [state]);
+
+    useEffect(() => {
+        if (isSharedPhoto(state.path) && state.thumbnailUrl) {
+            return () => URL.revokeObjectURL(state.thumbnailUrl);
+        }
+    }, [state.path, state.thumbnailUrl]);
 
     function onThumbnailError() {
         // Disk cleanup can remove a WebP while the gallery is still open.

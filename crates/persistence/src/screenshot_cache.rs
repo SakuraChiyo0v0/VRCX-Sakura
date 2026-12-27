@@ -190,6 +190,32 @@ impl MetadataCacheDb {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    pub fn archive_candidates(
+        &self,
+        root: &str,
+        owner: &str,
+        since: i64,
+        settled: i64,
+    ) -> Result<Vec<(String, i64, i64)>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT path, modified_at, size_bytes FROM screenshot_files
+                WHERE scan_root=?1 AND captured_at_ms>=?2 AND modified_at BETWEEN ?2 AND ?3
+                AND error IS NULL AND lower(substr(file_name,-4))='.png' AND {TAKEN_BY}=?4
+                ORDER BY modified_at,path"
+                ))
+                .map_err(Error::sqlite)?;
+            let rows = stmt
+                .query_map(rusqlite::params![root, since, settled, owner], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
+                .map_err(Error::sqlite)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Error::sqlite)
+        })
+    }
+
     pub fn library_file_states(&self, root: &str) -> HashMap<String, ScreenshotLibraryCachedState> {
         let conn = self.inner.conn.lock().unwrap();
         let mut stmt = match conn.prepare(

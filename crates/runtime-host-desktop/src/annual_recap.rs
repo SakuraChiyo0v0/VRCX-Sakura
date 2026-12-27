@@ -25,6 +25,7 @@ struct DesktopAnnualRecapStore<'a> {
     db: &'a DatabaseService,
     screenshots: Option<&'a DesktopScreenshotRuntime>,
     screenshot_roots: OnceCell<Vec<String>>,
+    linked: Option<Vec<AnnualRecapPhoto>>,
     owner: &'a OwnerId,
     home_world_id: Option<String>,
     friend_ids: Option<HashSet<String>>,
@@ -32,6 +33,13 @@ struct DesktopAnnualRecapStore<'a> {
 }
 
 impl DesktopAnnualRecapStore<'_> {
+    fn linked_window(&self, from: i64, to: i64) -> Option<&[AnnualRecapPhoto]> {
+        let photos = self.linked.as_deref()?;
+        let start = photos.partition_point(|p| p.taken_ms < from);
+        let end = photos.partition_point(|p| p.taken_ms < to);
+        Some(&photos[start..end.max(start)])
+    }
+
     fn reachable_screenshot_roots(&self, screenshots: &DesktopScreenshotRuntime) -> &[String] {
         self.screenshot_roots.get_or_init(|| {
             let directories = screenshots.directories();
@@ -121,6 +129,10 @@ impl AnnualRecapStore for DesktopAnnualRecapStore<'_> {
         owner: &OwnerId,
         recap: &CachedAnnualRecap,
     ) -> vrcx_0_application_core::Result<()> {
+        // Shared references and statistics must not outlive the current mount.
+        if self.linked.is_some() {
+            return Ok(());
+        }
         Ok(annual_recap::write_cached_recap(self.db, owner, recap)?)
     }
 
@@ -129,6 +141,22 @@ impl AnnualRecapStore for DesktopAnnualRecapStore<'_> {
         windows: &[(i64, i64)],
         limit_per_window: i64,
     ) -> vrcx_0_application_core::Result<Vec<AnnualRecapScreenshotWindow>> {
+        if self.linked.is_some() {
+            return Ok(windows
+                .iter()
+                .map(|&(from, to)| {
+                    let slice = self.linked_window(from, to).unwrap_or_default();
+                    AnnualRecapScreenshotWindow {
+                        total: slice.len() as i64,
+                        photos: slice
+                            .iter()
+                            .take(limit_per_window as usize)
+                            .cloned()
+                            .collect(),
+                    }
+                })
+                .collect());
+        }
         let Some(screenshots) = self.screenshots else {
             return Ok(vec![AnnualRecapScreenshotWindow::default(); windows.len()]);
         };
@@ -217,6 +245,23 @@ impl AnnualRecapStore for DesktopAnnualRecapStore<'_> {
         from_ms: i64,
         to_ms: i64,
     ) -> vrcx_0_application_core::Result<Option<AnnualRecapPhotoWorld>> {
+        if let Some(photos) = self.linked_window(from_ms, to_ms) {
+            let mut totals = std::collections::BTreeMap::new();
+            for place in photos.iter().filter_map(|p| p.world.as_ref()) {
+                let entry =
+                    totals
+                        .entry(&place.world_id)
+                        .or_insert_with(|| AnnualRecapPhotoWorld {
+                            world: place.clone(),
+                            count: 0,
+                        });
+                entry.count += 1;
+                if entry.world.world_name.is_empty() {
+                    entry.world.world_name = place.world_name.clone();
+                }
+            }
+            return Ok(totals.into_values().rev().max_by_key(|v| v.count));
+        }
         let Some(screenshots) = self.screenshots else {
             return Ok(None);
         };
@@ -241,6 +286,9 @@ impl AnnualRecapStore for DesktopAnnualRecapStore<'_> {
         from_ms: i64,
         to_ms: i64,
     ) -> vrcx_0_application_core::Result<Option<AnnualRecapPhoto>> {
+        if let Some(photos) = self.linked_window(from_ms, to_ms) {
+            return Ok(photos.first().cloned());
+        }
         let Some(screenshots) = self.screenshots else {
             return Ok(None);
         };
@@ -287,6 +335,12 @@ impl AnnualRecapStore for DesktopAnnualRecapStore<'_> {
     }
 
     fn photo_readable(&self, path: &str) -> bool {
+        if path.starts_with("sakura-gallery:") {
+            return self
+                .linked
+                .as_ref()
+                .is_some_and(|rows| rows.iter().any(|r| r.path == path));
+        }
         self.screenshots.is_some_and(|screenshots| {
             self.reachable_screenshot_roots(screenshots)
                 .iter()
@@ -340,7 +394,8 @@ pub fn annual_recap_view(
     screenshots: &DesktopScreenshotRuntime,
     home_world_id: Option<String>,
     friend_ids: Option<HashSet<String>>,
-    input: AnnualRecapInput,
+    mut input: AnnualRecapInput,
+    linked: Option<Vec<ScreenshotLibraryImage>>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<AnnualRecapView>> {
     let db = local_data.db.as_ref();
@@ -348,12 +403,22 @@ pub fn annual_recap_view(
         .is_ok()
         .then_some(screenshots);
     let owner = input.owner_user_id.clone();
+    let linked = linked.filter(|_| screenshots.is_some()).map(|rows| {
+        input.regenerate = true;
+        let mut photos: Vec<_> = rows
+            .into_iter()
+            .map(|image| recap_photo(image, &owner))
+            .collect();
+        photos.sort_by_key(|p| p.taken_ms);
+        photos
+    });
     Ok(annual_recap_view_build(
         &LocalActivityPageStore::new(db),
         &DesktopAnnualRecapStore {
             db,
             screenshots,
             screenshot_roots: OnceCell::new(),
+            linked,
             owner: &owner,
             home_world_id,
             friend_ids,
@@ -386,4 +451,63 @@ pub fn annual_recap_snapshot_exists(
         annual_recap::read_cached_recap(local_data.db.as_ref(), &input.owner_user_id, year)?
             .is_some_and(|cached| annual_recap_reuses_snapshot(input, year, &cached)),
     )
+}
+
+#[cfg(test)]
+mod linked_tests {
+    use super::*;
+    #[test]
+    fn recap_uses_half_open_windows_and_counts_before_sampling() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = DatabaseService::new(&temp.path().join("test.db")).unwrap();
+        let owner = OwnerId::new("usr_owner");
+        let photo = |taken_ms, id: &str| AnnualRecapPhoto {
+            taken_ms,
+            path: format!("sakura-gallery:{taken_ms}"),
+            world: Some(AnnualRecapPlace {
+                world_id: id.into(),
+                world_name: id.into(),
+            }),
+            ..Default::default()
+        };
+        let store = DesktopAnnualRecapStore {
+            db: &db,
+            screenshots: None,
+            screenshot_roots: OnceCell::new(),
+            linked: Some(vec![photo(10, "a"), photo(11, "b"), photo(12, "b")]),
+            owner: &owner,
+            home_world_id: None,
+            friend_ids: None,
+            cancelled: &|| false,
+        };
+        let windows = store
+            .screenshot_windows(&[(10, 12), (12, 13), (13, 14)], 1)
+            .unwrap();
+        assert_eq!(
+            windows.iter().map(|w| w.total).collect::<Vec<_>>(),
+            [2, 1, 0]
+        );
+        assert_eq!(windows[0].photos.len(), 1);
+        assert_eq!(store.first_photo(11, 13).unwrap().unwrap().taken_ms, 11);
+        assert_eq!(
+            store
+                .top_photo_world(10, 13)
+                .unwrap()
+                .unwrap()
+                .world
+                .world_id,
+            "b"
+        );
+        assert_eq!(
+            store
+                .top_photo_world(10, 12)
+                .unwrap()
+                .unwrap()
+                .world
+                .world_id,
+            "a"
+        );
+        assert!(store.photo_readable("sakura-gallery:11"));
+        assert!(!store.photo_readable("sakura-gallery:15"));
+    }
 }

@@ -13,6 +13,7 @@ members = [
     "crates/local-server",
     "crates/asset-cache",
     "crates/cache-indexer",
+    "crates/screenshot-archive",
     "crates/host-desktop",
     "crates/media",
     "crates/osc",

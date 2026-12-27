@@ -106,6 +106,22 @@ impl Journal {
                  workspace TEXT, profile_id TEXT, owner TEXT, table_name TEXT, identity TEXT,
                  payload TEXT NOT NULL, PRIMARY KEY(workspace,profile_id,table_name,identity)
              ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS screenshot_archive (
+                 workspace TEXT, profile_id TEXT, owner TEXT, library TEXT NOT NULL, root TEXT NOT NULL,
+                 source TEXT NOT NULL, since INTEGER NOT NULL, players INTEGER NOT NULL, room INTEGER NOT NULL,
+                 failure TEXT, PRIMARY KEY(workspace,profile_id,owner)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS screenshot_read_mount (
+                 workspace TEXT, profile_id TEXT, owner TEXT, library TEXT, root TEXT NOT NULL,
+                 PRIMARY KEY(workspace,profile_id,owner,library)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS screenshot_receipts (
+                 library TEXT, path TEXT, modified INTEGER NOT NULL, bytes INTEGER NOT NULL,
+                 PRIMARY KEY(library,path)
+             ) WITHOUT ROWID;
+             CREATE TABLE IF NOT EXISTS screenshot_hashes (
+                 path TEXT PRIMARY KEY, modified INTEGER NOT NULL, bytes INTEGER NOT NULL, sha TEXT NOT NULL
+             ) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS pending_merge (
                  singleton INTEGER PRIMARY KEY CHECK(singleton = 1), payload TEXT NOT NULL
              );

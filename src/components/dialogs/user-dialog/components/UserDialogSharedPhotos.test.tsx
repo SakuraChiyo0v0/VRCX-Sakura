@@ -166,3 +166,33 @@ it('skips self, invalid IDs and unavailable screenshot hosts', () => {
     expect(screen.queryByText(/shared_photos/)).toBeNull();
     expect(count).not.toHaveBeenCalled();
 });
+
+it('uses the merged count for the active owner and drops it on logout', async () => {
+    const owner = 'usr_reader';
+    useRuntimeStore.setState((s) => ({
+        auth: { ...s.auth, currentUserId: owner }
+    }));
+    count.mockResolvedValue(1);
+    vi.mocked(commands.appLinkedScreenshots).mockResolvedValueOnce(
+        ['local', 'sakura-gallery:[]'].map(
+            (path) =>
+                ({
+                    path
+                }) as import('@/platform/tauri/bindings').ScreenshotLibraryImage
+        )
+    );
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <MemoryRouter>{summary(player)}</MemoryRouter>
+        </QueryClientProvider>
+    );
+    await screen.findByText('2');
+    expect(commands.appLinkedScreenshots).toHaveBeenCalledWith(
+        owner,
+        'player',
+        player
+    );
+    act(() => useRuntimeStore.setState({ auth: initial.auth }));
+    await screen.findByText('1');
+    expect(screen.queryByText('2')).toBeNull();
+});

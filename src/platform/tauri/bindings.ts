@@ -2116,6 +2116,76 @@ export const commands = {
             { owner },
             options
         ),
+    appScreenshotArchiveStatus: (owner: string, options?: InvokeOptions) =>
+        __TAURI_INVOKE<ArchiveStatus>(
+            'app__screenshot_archive_status',
+            { owner },
+            options
+        ),
+    appGalleryLibraries: (owner: string, options?: InvokeOptions) =>
+        __TAURI_INVOKE<GalleryLibrary[]>(
+            'app__gallery_libraries',
+            { owner },
+            options
+        ),
+    appLinkedScreenshots: (
+        owner: string,
+        kind: string,
+        id: string,
+        options?: InvokeOptions
+    ) =>
+        __TAURI_INVOKE<ScreenshotLibraryImage[] | null>(
+            'app__linked_screenshots',
+            { owner, kind, id },
+            options
+        ),
+    appGalleryPage: (
+        owner: string,
+        query: GalleryRequest,
+        options?: InvokeOptions
+    ) =>
+        __TAURI_INVOKE<GalleryPhoto[]>(
+            'app__gallery_page',
+            { owner, query },
+            options
+        ),
+    appGalleryMount: (
+        owner: string,
+        workspace: string,
+        library: string,
+        options?: InvokeOptions
+    ) =>
+        __TAURI_INVOKE<boolean>(
+            'app__gallery_mount',
+            { owner, workspace, library },
+            options
+        ),
+    appGalleryBytes: (
+        owner: string,
+        workspace: string,
+        library: string,
+        sha: string,
+        thumbnail: boolean,
+        options?: InvokeOptions
+    ) =>
+        __TAURI_INVOKE<unknown>(
+            'app__gallery_bytes',
+            { owner, workspace, library, sha, thumbnail },
+            options
+        ),
+    appSetScreenshotArchive: (
+        owner: string,
+        workspace: string,
+        enabled: boolean,
+        players: boolean,
+        room: boolean,
+        options?: InvokeOptions
+    ) =>
+        __TAURI_INVOKE<ArchiveStatus | null>(
+            'app__set_screenshot_archive',
+            { owner, workspace, enabled, players, room },
+            options
+        ),
     appDatasetSyncCacheSnapshot: (
         owner: string,
         workspace: string,
@@ -5003,12 +5073,13 @@ export const commands = {
         ),
     appGetScreenshotsInWindows: (
         windows: ScreenshotTimeWindow[],
+        owner: string | null,
         limitPerWindow: number,
         options?: InvokeOptions
     ) =>
         __TAURI_INVOKE<ScreenshotWindowImages[]>(
             'app__get_screenshots_in_windows',
-            { windows, limitPerWindow },
+            { windows, owner, limitPerWindow },
             options
         ),
     appQueryScreenshots: (filter: ScreenshotFilter, options?: InvokeOptions) =>
@@ -6021,6 +6092,16 @@ export type AppUpdateStatusSnapshot = {
     error: string | null;
     release: AppUpdateReleaseSnapshot | null;
     shouldNotify: boolean;
+};
+
+export type ArchiveStatus = {
+    workspace: string;
+    root: string | null;
+    players: boolean;
+    room: boolean;
+    inPlace?: boolean | null;
+    verified: number;
+    failure: string | null;
 };
 
 /**
@@ -8147,6 +8228,36 @@ export type FriendRosterSnapshot = {
     friendsById: { [key in string]: FriendRecord };
     presenceById: { [key in string]: PresenceEntry };
     generation: number;
+};
+
+export type GalleryLibrary = {
+    workspace: string;
+    id: string;
+    count: number;
+    mounted: boolean;
+};
+
+export type GalleryPhoto = {
+    sha: string;
+    capturedMs: string;
+    width: number;
+    height: number;
+    format: string;
+    worldName: string | null;
+    worldId: string | null;
+    avatarId: string | null;
+    instanceId: string | null;
+    players: string[];
+    inferred: boolean;
+};
+
+export type GalleryRequest = {
+    workspace: string;
+    library: string;
+    before: [string, string] | null;
+    world: string | null;
+    avatar: string | null;
+    player: string | null;
 };
 
 export type GameClientEvent =

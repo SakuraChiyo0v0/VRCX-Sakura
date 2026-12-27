@@ -1,4 +1,5 @@
 import type {
+    ArchiveStatus,
     CollectorStatus,
     DatabaseConnectionInput,
     DatasetStatus as DatasetSyncStatus,
@@ -13,6 +14,8 @@ import type {
 import { normalizePlatformError } from '@/platform/tauri/errors';
 import { invokeTauri } from '@/platform/tauri/invoke';
 
+import { refreshSharedFavorites } from './linkedScreenshots';
+
 export type {
     CollectorStatus,
     DatasetSyncStatus,
@@ -26,12 +29,38 @@ async function invoke<T>(
     name: string,
     args?: Record<string, unknown>
 ): Promise<T> {
-    return invokeTauri<T>(name, args).catch((error: unknown) => {
+    const result = await invokeTauri<T>(name, args).catch((error: unknown) => {
         throw normalizePlatformError(error);
     });
+    if (
+        [
+            'app__dataset_sync_pause',
+            'app__dataset_sync_disconnect',
+            'app__dataset_sync_confirm_connect',
+            'app__set_screenshot_archive'
+        ].includes(name)
+    )
+        refreshSharedFavorites();
+    return result;
 }
 
 export const datasetSyncService = {
+    archiveStatus: (owner: string) =>
+        invoke<ArchiveStatus>('app__screenshot_archive_status', { owner }),
+    setArchive: (
+        owner: string,
+        workspace: string,
+        enabled: boolean,
+        players: boolean,
+        room: boolean
+    ) =>
+        invoke<ArchiveStatus | null>('app__set_screenshot_archive', {
+            owner,
+            workspace,
+            enabled,
+            players,
+            room
+        }),
     status: () => invoke<DatasetSyncStatus>('app__dataset_sync_status'),
     collectorStatus: (owner: string) =>
         invoke<CollectorStatus>('app__dataset_sync_collector_status', {

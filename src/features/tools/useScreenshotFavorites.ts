@@ -5,11 +5,19 @@ import {
     commands,
     type ScreenshotLibraryImage
 } from '@/platform/tauri/bindings';
+import {
+    subscribeSharedFavorites,
+    isSharedPhoto
+} from '@/services/linkedScreenshots';
 import { toast } from '@/services/toastService';
 
-export function useScreenshotFavorites(enabled: boolean) {
+export function useScreenshotFavorites(
+    enabled: boolean,
+    owner?: string | null
+) {
     const { t } = useTranslation();
     const requestRef = useRef(0);
+    const [loadedOwner, setLoadedOwner] = useState(owner);
     const [favoriteImages, setFavoriteImages] = useState<
         ScreenshotLibraryImage[]
     >([]);
@@ -28,6 +36,7 @@ export function useScreenshotFavorites(enabled: boolean) {
             if (requestRef.current !== requestId) {
                 return;
             }
+            setLoadedOwner(owner);
             setFavoriteImages(favorites.images);
             setFavoritePaths(new Set(favorites.paths));
             setMissingCount(favorites.missingCount);
@@ -46,13 +55,39 @@ export function useScreenshotFavorites(enabled: boolean) {
                 setIsLoading(false);
             }
         }
-    }, [t]);
+    }, [t, owner]);
 
     useEffect(() => {
-        if (enabled) {
-            void reloadFavorites();
-        }
+        if (!enabled) return;
+        void reloadFavorites();
+        const unsubscribe = subscribeSharedFavorites(
+            () => void reloadFavorites()
+        );
+        return () => {
+            requestRef.current += 1;
+            unsubscribe();
+        };
     }, [enabled, reloadFavorites]);
+
+    const pendingCount = useMemo(
+        () =>
+            [...favoritePaths].filter((path) =>
+                path.startsWith('vrcx-sync-missing:')
+            ).length,
+        [favoritePaths]
+    );
+    useEffect(() => {
+        if (!enabled || !owner || !pendingCount) return;
+        const refresh = () => {
+            if (!document.hidden) void reloadFavorites();
+        };
+        const timer = window.setInterval(refresh, 30000);
+        window.addEventListener('online', refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('online', refresh);
+        };
+    }, [enabled, owner, pendingCount, reloadFavorites]);
 
     const forgetFavoritePaths = useCallback((paths: string[]) => {
         requestRef.current += 1;
@@ -71,7 +106,7 @@ export function useScreenshotFavorites(enabled: boolean) {
         async (path: string, favorite: boolean) => {
             try {
                 await commands.appSetScreenshotFavorite(path, favorite);
-                if (favorite) {
+                if (favorite || isSharedPhoto(path)) {
                     await reloadFavorites();
                 } else {
                     forgetFavoritePaths([path]);
@@ -106,8 +141,10 @@ export function useScreenshotFavorites(enabled: boolean) {
 
     return useMemo(
         () => ({
-            favoriteImages,
-            favoritePaths,
+            favoriteImages: loadedOwner === owner ? favoriteImages : [],
+            favoritePaths:
+                loadedOwner === owner ? favoritePaths : new Set<string>(),
+            pendingCount: loadedOwner === owner ? pendingCount : 0,
             forgetFavoritePaths,
             forgetMissingFavorites,
             isLoading,
@@ -116,6 +153,9 @@ export function useScreenshotFavorites(enabled: boolean) {
             setFavorite
         }),
         [
+            loadedOwner,
+            owner,
+            pendingCount,
             favoriteImages,
             favoritePaths,
             forgetFavoritePaths,

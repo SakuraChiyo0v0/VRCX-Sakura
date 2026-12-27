@@ -12,8 +12,142 @@ use vrcx_0_runtime_host_desktop::dataset_sync::{
 };
 
 use crate::{error::AppError, state::AppState};
+use vrcx_0_runtime_host_desktop::dataset_sync::{
+    ArchiveStatus, GalleryLibrary, GalleryPhoto, GalleryRequest,
+};
 
 const CHANGE_EVENT: &str = "dataset-sync-local-changed";
+
+pub(crate) fn gallery_scope<'a>(
+    state: &'a AppState,
+    owner: &str,
+) -> Result<impl Fn() -> bool + 'a, AppError> {
+    let host = state.runtime_host();
+    let scope = host
+        .require_active_scope("Shared gallery")
+        .map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(move || host.auth_scope_snapshot().generation_matches(&scope))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__linked_screenshots(
+    state: State<'_, AppState>,
+    owner: String,
+    kind: String,
+    id: String,
+) -> Result<Option<Vec<vrcx_0_core::screenshots::ScreenshotLibraryImage>>, AppError> {
+    use vrcx_0_host_desktop::host_capabilities::{require_host_capability, HostCapability};
+    require_host_capability(HostCapability::ScreenshotCache)?;
+    let active = gallery_scope(&state, &owner)?;
+    let host = state.runtime_host();
+    let rows = host
+        .dataset_sync()
+        .linked_screenshots(host.screenshots(), &owner, &kind, &id, None)
+        .await
+        .map_err(custom)?;
+    if !active() {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(rows)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__gallery_libraries(
+    state: State<'_, AppState>,
+    owner: String,
+) -> Result<Vec<GalleryLibrary>, AppError> {
+    let active = gallery_scope(&state, &owner)?;
+    let rows = state
+        .runtime_host()
+        .dataset_sync()
+        .gallery_libraries(&owner)
+        .await
+        .map_err(custom)?;
+    if !active() {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(rows)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__gallery_page(
+    state: State<'_, AppState>,
+    owner: String,
+    query: GalleryRequest,
+) -> Result<Vec<GalleryPhoto>, AppError> {
+    let active = gallery_scope(&state, &owner)?;
+    let rows = state
+        .runtime_host()
+        .dataset_sync()
+        .gallery_page(&owner, query)
+        .await
+        .map_err(custom)?;
+    if !active() {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(rows)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__gallery_mount(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    library: String,
+) -> Result<bool, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+    let active = gallery_scope(&state, &owner)?;
+    let Some(folder) = crate::commands::host::dialog::pick_folder(app.dialog().file()).await else {
+        return Ok(false);
+    };
+    if !active() {
+        return Err(custom("当前账号已经变化"));
+    }
+    state
+        .runtime_host()
+        .dataset_sync()
+        .set_gallery_mount(
+            &owner,
+            &workspace,
+            &library,
+            folder.into_path().map_err(custom)?,
+            active,
+        )
+        .await
+        .map_err(custom)?;
+    Ok(true)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__gallery_bytes(
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    library: String,
+    sha: String,
+    thumbnail: bool,
+) -> Result<tauri::ipc::Response, AppError> {
+    let active = gallery_scope(&state, &owner)?;
+    let bytes = state
+        .runtime_host()
+        .dataset_sync()
+        .gallery_bytes(&owner, &workspace, &library, sha, thumbnail)
+        .await
+        .map_err(custom)?;
+    if !active() {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
 
 fn custom(error: impl Display) -> AppError {
     AppError::Custom(error.to_string())
@@ -45,6 +179,7 @@ fn emit_local_changed(app: &AppHandle) {
 }
 
 pub(crate) fn start_worker(app: AppHandle) {
+    start_archive_worker(app.clone());
     tauri::async_runtime::spawn(async move {
         let mut delay = 30;
         loop {
@@ -80,6 +215,112 @@ pub(crate) fn start_worker(app: AppHandle) {
             }
         }
     });
+}
+
+fn start_archive_worker(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut delay = 30;
+        loop {
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            let handle = app.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                let Some(state) = handle.try_state::<AppState>() else {
+                    return Ok(());
+                };
+                let host = state.runtime_host();
+                let Ok(scope) = host.require_active_scope("Screenshot archive") else {
+                    return Ok(());
+                };
+                if !host.dataset_sync().has_connection() {
+                    return Ok(());
+                }
+                tauri::async_runtime::block_on(host.dataset_sync().archive_tick(
+                    host.screenshots(),
+                    &scope.current_user_id,
+                    || host.auth_scope_snapshot().generation_matches(&scope),
+                ))
+            })
+            .await;
+            delay = if matches!(result, Ok(Ok(()))) {
+                30
+            } else {
+                tracing::warn!("Screenshot archive pending retry");
+                (delay * 2).min(300)
+            };
+        }
+    });
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__screenshot_archive_status(
+    state: State<'_, AppState>,
+    owner: String,
+) -> Result<ArchiveStatus, AppError> {
+    let host = state.runtime_host();
+    let scope = host
+        .require_active_scope("Screenshot archive")
+        .map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    if host.screenshots().is_network_photo_root() {
+        let info = host
+            .dataset_sync()
+            .nas_photo_status(host.screenshots())
+            .await
+            .map_err(custom)?;
+        if !host.auth_scope_snapshot().generation_matches(&scope) {
+            return Err(custom("当前账号已经变化"));
+        }
+        return Ok(info);
+    }
+    host.dataset_sync()
+        .screenshot_archive_status(&owner)
+        .map_err(custom)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn app__set_screenshot_archive(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    owner: String,
+    workspace: String,
+    enabled: bool,
+    players: bool,
+    room: bool,
+) -> Result<Option<ArchiveStatus>, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+    let host = state.runtime_host();
+    let scope = host
+        .require_active_scope("Screenshot archive")
+        .map_err(custom)?;
+    if scope.current_user_id != owner {
+        return Err(custom("当前账号已经变化"));
+    }
+    if enabled && host.screenshots().is_network_photo_root() {
+        return Err(custom("NAS 主图库仅同步元数据"));
+    }
+    let target = if enabled {
+        let Some(folder) = crate::commands::host::dialog::pick_folder(app.dialog().file()).await
+        else {
+            return Ok(None);
+        };
+        Some((folder.into_path().map_err(custom)?, players, room))
+    } else {
+        None
+    };
+    let active = || host.auth_scope_snapshot().generation_matches(&scope);
+    let result = host
+        .dataset_sync()
+        .configure_archive(host.screenshots(), &owner, &workspace, target, active)
+        .await
+        .map_err(custom)?;
+    if !active() {
+        return Err(custom("当前账号已经变化"));
+    }
+    Ok(Some(result))
 }
 
 #[tauri::command]

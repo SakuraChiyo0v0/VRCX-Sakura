@@ -13,6 +13,7 @@ import { TileShell } from '@/components/tile/TileShell';
 import { formatScreenshotDateTime } from '@/lib/dateTime';
 import { cn } from '@/lib/utils';
 import type { ScreenshotLibraryImage } from '@/platform/tauri/bindings';
+import { isSharedPhoto } from '@/services/linkedScreenshots';
 import {
     TILE_FAVORITE_TOGGLE,
     TILE_SELECT_BOX,
@@ -241,6 +242,25 @@ export function ScreenshotThumbnailCard({
                                 <Spinner className="motion-reduce:animate-none" />
                             </div>
                         </>
+                    )}
+                    {isSharedPhoto(item.path) && (
+                        <span
+                            className={cn(
+                                'pointer-events-none absolute top-2 truncate rounded bg-black/70 px-1.5 py-0.5 text-xs text-white',
+                                onToggleFavorite
+                                    ? 'left-2 max-w-[calc(100%-3rem)]'
+                                    : 'right-2 max-w-[calc(100%-1rem)]'
+                            )}
+                        >
+                            {t(
+                                'dialog.screenshot_metadata.shared_gallery.title'
+                            )}
+                            {item.metadata?.inferredFromHistory &&
+                                ' · ' +
+                                    t(
+                                        'dialog.screenshot_metadata.shared_gallery.inferred'
+                                    )}
+                        </span>
                     )}
                     {external ? (
                         <span className="absolute right-2 bottom-2 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white">

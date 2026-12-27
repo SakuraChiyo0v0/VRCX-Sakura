@@ -19,6 +19,9 @@ use super::{
 
 #[async_trait::async_trait]
 pub(super) trait DatasetBackend: Send + Sync {
+    fn screenshot_store(&self) -> Option<DatasetStore> {
+        None
+    }
     async fn cache_stores(&self, workspace: &str, owner: &str) -> Result<StoreList>;
     async fn cache_snapshot(
         &self,
@@ -125,6 +128,9 @@ impl Remote {
 
 #[async_trait::async_trait]
 impl DatasetBackend for DatasetStore {
+    fn screenshot_store(&self) -> Option<DatasetStore> {
+        Some(self.clone())
+    }
     async fn cache_stores(&self, workspace: &str, owner: &str) -> Result<StoreList> {
         Ok(self.cache_stores(workspace, owner).await?)
     }

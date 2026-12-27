@@ -3,6 +3,8 @@ pub mod cache;
 pub mod collection;
 mod dedup;
 mod events;
+pub mod nas_photos;
+pub mod screenshots;
 
 use std::collections::HashMap;
 

@@ -53,7 +53,7 @@ vi.mock('./DialogScreenshotGrid', () => ({
             {screenshots.map((image) => (
                 <button
                     key={image.path}
-                    onClick={() => onOpenScreenshot(image.path)}
+                    onClick={() => onOpenScreenshot?.(image.path)}
                 >
                     {image.path}
                 </button>

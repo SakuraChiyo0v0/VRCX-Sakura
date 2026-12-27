@@ -10384,10 +10384,30 @@ dependencies = [
  "vrcx-0-overlay-runtime",
  "vrcx-0-persistence",
  "vrcx-0-platform",
+ "vrcx-0-screenshot-archive",
  "vrcx-0-sync-postgres",
  "vrcx-0-sync-protocol",
  "vrcx-0-vrchat-client",
  "vrcx-0-vrchat-protocol",
+]
+
+[[package]]
+name = "vrcx-0-screenshot-archive"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "image",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "vrcx-0-core",
+ "vrcx-0-media",
+ "vrcx-0-sync-postgres",
+ "walkdir",
 ]
 
 [[package]]

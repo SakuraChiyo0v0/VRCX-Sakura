@@ -223,3 +223,29 @@ fn favorite_relinks_to_an_external_root_and_is_retained_while_offline() {
     assert_eq!(favorites.images[0].path, moved.to_string_lossy());
     assert_eq!(library.favorites.forget_missing(&roots).unwrap(), 0);
 }
+
+#[test]
+fn archive_scan_excludes_generated_previews_only_inside_marked_directory() {
+    let library = Library::new("archive-previews");
+    let sha = "a".repeat(64);
+    let preview = library.root.join(format!("{sha}.v1.webp"));
+    let original = library.root.join(format!("{sha}.webp"));
+    let other = library.root.join("vacation.v1.webp");
+    let image = image::DynamicImage::new_rgba8(4, 4);
+    for path in [&preview, &original, &other] {
+        image.save(path).unwrap()
+    }
+    library.scan_and_relink();
+    assert_eq!(
+        library
+            .cache
+            .library_file_states(&library.root_string())
+            .len(),
+        3
+    );
+    std::fs::write(library.root.join(".sakura-screenshots-v1"), b"test").unwrap();
+    library.scan_and_relink();
+    let files = library.cache.library_file_states(&library.root_string());
+    assert_eq!(files.len(), 2);
+    assert!(!files.contains_key(preview.to_str().unwrap()));
+}

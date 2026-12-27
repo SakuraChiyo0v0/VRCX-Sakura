@@ -68,6 +68,22 @@ impl ScreenshotFavorites {
         self.store.remove(path)
     }
 
+    // A synchronized fingerprint is a pending link, never a missing local file.
+    pub fn pending_synced(&self) -> Result<Vec<ScreenshotFavorite>> {
+        let favorites = self.store.list()?;
+        let local: HashSet<_> = favorites
+            .iter()
+            .filter(|f| !f.path.starts_with("vrcx-sync-missing:") && self.library.is_file(&f.path))
+            .map(|f| f.fingerprint.sha256.clone())
+            .collect();
+        Ok(favorites
+            .into_iter()
+            .filter(|f| {
+                f.path.starts_with("vrcx-sync-missing:") && !local.contains(&f.fingerprint.sha256)
+            })
+            .collect())
+    }
+
     pub fn forget_missing(&self, root_paths: &[String]) -> Result<u32> {
         let mut removed = 0u32;
         let favorites = self.store.list()?;
@@ -77,7 +93,10 @@ impl ScreenshotFavorites {
             .collect::<Vec<_>>();
         let external = self.indexed_external_paths(root_paths, &paths)?;
         for favorite in favorites {
-            if external.contains(&favorite.path) || self.library.is_file(&favorite.path) {
+            if favorite.path.starts_with("vrcx-sync-missing:")
+                || external.contains(&favorite.path)
+                || self.library.is_file(&favorite.path)
+            {
                 continue;
             }
             self.store.remove(&favorite.path)?;
@@ -105,7 +124,11 @@ impl ScreenshotFavorites {
         let external = self.indexed_external_paths(root_paths, &paths)?;
         let missing_count = paths
             .iter()
-            .filter(|path| !external.contains(*path) && !self.library.is_file(path))
+            .filter(|path| {
+                !path.starts_with("vrcx-sync-missing:")
+                    && !external.contains(*path)
+                    && !self.library.is_file(path)
+            })
             .count();
         Ok(FavoriteScreenshots {
             missing_count: crate::wire_count(missing_count),

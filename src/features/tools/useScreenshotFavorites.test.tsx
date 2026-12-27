@@ -16,6 +16,8 @@ vi.mock('@/platform/tauri/bindings', () => ({
 }));
 vi.mock('@/services/toastService', () => ({ toast: { add: vi.fn() } }));
 
+import { refreshSharedFavorites } from '@/services/linkedScreenshots';
+
 import { useScreenshotFavorites } from './useScreenshotFavorites';
 
 function favoriteImage(path: string) {
@@ -81,4 +83,36 @@ describe('useScreenshotFavorites', () => {
         expect(result.current.favoriteImages).toEqual([]);
         expect(result.current.isLoading).toBe(false);
     });
+});
+
+it('automatically retries pending synced favorites and drops old gallery references on owner change', async () => {
+    const ref = 'sakura-gallery:["alice","workspace","library","sha"]';
+    const pending = {
+        images: [],
+        paths: ['vrcx-sync-missing:sha'],
+        missingCount: 0
+    };
+    mocks.getFavoriteScreenshots
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce({
+            images: [favoriteImage(ref)],
+            paths: [ref],
+            missingCount: 0
+        })
+        .mockResolvedValue(pending);
+    const { result, rerender } = renderHook(
+        (owner) => useScreenshotFavorites(true, owner),
+        { initialProps: 'alice' }
+    );
+    await waitFor(() => expect(result.current.pendingCount).toBe(1));
+    expect(result.current.missingCount).toBe(0);
+    act(() => refreshSharedFavorites());
+    await waitFor(() =>
+        expect(result.current.favoritePaths.has(ref)).toBe(true)
+    );
+    expect(result.current.pendingCount).toBe(0);
+    rerender('bob');
+    expect(result.current.favoriteImages).toHaveLength(0);
+    await waitFor(() => expect(result.current.pendingCount).toBe(1));
+    expect(result.current.favoritePaths.has(ref)).toBe(false);
 });

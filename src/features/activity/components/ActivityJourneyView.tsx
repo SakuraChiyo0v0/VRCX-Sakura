@@ -4,9 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { AffinityBadge } from '@/components/affinity/AffinityBadge';
+import {
+    LinkedPreview,
+    DialogScreenshotGrid
+} from '@/components/dialogs/DialogScreenshotGrid';
 import { EmptyState, LoadingState } from '@/components/layout/PageScaffold';
 import { Location } from '@/components/Location';
 import { FadeInImage } from '@/components/media/FadeInImage';
+import { useScreenshotThumbnailUrl } from '@/components/media/useScreenshotThumbnailUrl';
 import {
     ProfileAvatarFrame,
     ProfileNameplate,
@@ -32,13 +37,16 @@ import type {
     ScreenshotLibraryImage,
     ScreenshotWindowImages
 } from '@/platform/tauri/bindings';
+import { commands } from '@/platform/tauri/bindings';
 import { openUserDialog, openWorldDialog } from '@/services/dialogService';
-import { requestScreenshotThumbnail } from '@/services/screenshotThumbnailQueueService';
+import { isSharedPhoto } from '@/services/linkedScreenshots';
 import { useFavoriteStore } from '@/state/favoriteStore';
 import { useFriendRosterStore } from '@/state/friendRosterStore';
 import { useModalStore } from '@/state/modalStore';
 import { usePreferencesStore } from '@/state/preferencesStore';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { Avatar, AvatarFallback, AvatarImage } from '@/ui/shadcn/avatar';
+import { Dialog, DialogContent, DialogTitle } from '@/ui/shadcn/dialog';
 import {
     HoverCard,
     HoverCardContent,
@@ -273,41 +281,19 @@ function JourneyPhoto({
     className: string;
     onOpen: () => void;
 }) {
-    const [url, setUrl] = useState('');
-    const [failed, setFailed] = useState(false);
-
-    useEffect(() => {
-        let active = true;
-        setUrl('');
-        setFailed(false);
-        const request = requestScreenshotThumbnail(image.path);
-        request.promise
-            .then((thumbnailPath) => {
-                if (active) {
-                    setUrl(
-                        convertFileSrc(
-                            String(thumbnailPath || ''),
-                            'vrcx-0-thumb'
-                        )
-                    );
-                }
-            })
-            .catch(() => {
-                if (active) {
-                    setFailed(true);
-                }
-            });
-        return () => {
-            active = false;
-            request.cancel();
-        };
-    }, [image.modifiedAt, image.path, image.sizeBytes]);
+    const { t } = useTranslation();
+    const { thumbnailUrl: url, loadState } = useScreenshotThumbnailUrl(
+        image.path,
+        image.modifiedAt
+    );
+    const failed = loadState === 'error';
 
     return (
         <button
             type="button"
             onClick={onOpen}
             aria-label={image.fileName}
+            title={t('dialog.screenshot_metadata.shared_gallery.by_time')}
             className={cn(
                 'relative aspect-video shrink-0 overflow-hidden rounded-md bg-[var(--act-track)] transition-opacity duration-100 ease-out hover:opacity-90 active:opacity-75',
                 className
@@ -329,12 +315,14 @@ function JourneyPhoto({
 }
 
 function JourneyPhotos({
+    visit,
     worldName,
     photos,
     limit,
     style
 }: {
     worldName: string;
+    visit: ActivityJourneyVisit;
     photos: ScreenshotWindowImages;
     limit: number;
     style: DensityStyle;
@@ -342,12 +330,33 @@ function JourneyPhotos({
     const { t } = useTranslation();
     const navigate = useNavigate();
     const openImagePreview = useModalStore((state) => state.openImagePreview);
+    const owner = useRuntimeStore((s) => s.auth.currentUserId);
+    const [preview, setPreview] = useState('');
+    const [album, setAlbum] = useState<ScreenshotLibraryImage[]>();
+    const index = photos.images.findIndex((item) => item.path === preview);
     const shownImages = photos.images.slice(0, limit);
     const hiddenCount = photos.total - shownImages.length;
 
-    function openInManager() {
+    async function openInManager() {
+        if (owner) {
+            try {
+                const [full] = await commands.appGetScreenshotsInWindows(
+                    [{ fromMs: visit.startMs, toMs: visit.endMs }],
+                    owner,
+                    photos.total
+                );
+                if (useRuntimeStore.getState().auth.currentUserId !== owner)
+                    return;
+                if (full.images.some((item) => isSharedPhoto(item.path))) {
+                    setAlbum(full.images);
+                    return;
+                }
+            } catch (error) {
+                console.warn('Journey album unavailable', error);
+            }
+        }
         const first = photos.images[0];
-        if (!first) {
+        if (!first || isSharedPhoto(first.path)) {
             return;
         }
         const params = new URLSearchParams();
@@ -357,18 +366,47 @@ function JourneyPhotos({
 
     return (
         <div className="flex min-w-0 flex-wrap gap-1.5">
+            {index >= 0 && (
+                <LinkedPreview
+                    key={preview}
+                    images={photos.images}
+                    index={index}
+                    select={setPreview}
+                />
+            )}
+            {album && (
+                <Dialog
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setAlbum(undefined);
+                    }}
+                >
+                    <DialogContent
+                        className="flex h-[75vh] flex-col sm:max-w-4xl"
+                        aria-describedby={undefined}
+                    >
+                        <DialogTitle>{worldName}</DialogTitle>
+                        <DialogScreenshotGrid
+                            screenshots={album}
+                            resetKey={String(visit.startMs)}
+                        />
+                    </DialogContent>
+                </Dialog>
+            )}
             {shownImages.map((image) => (
                 <JourneyPhoto
                     key={image.path}
                     image={image}
                     className={style.photo}
                     onOpen={() =>
-                        openImagePreview({
-                            url: convertFileSrc(image.path, 'vrcx-0-img'),
-                            title: worldName,
-                            fileName: image.fileName,
-                            sourcePath: image.path
-                        })
+                        isSharedPhoto(image.path)
+                            ? setPreview(image.path)
+                            : openImagePreview({
+                                  url: convertFileSrc(image.path, 'vrcx-0-img'),
+                                  title: worldName,
+                                  fileName: image.fileName,
+                                  sourcePath: image.path
+                              })
                     }
                 />
             ))}
@@ -468,6 +506,7 @@ function VisitItem({
     const photoStrip =
         photos && photos.total > 0 ? (
             <JourneyPhotos
+                visit={view.visit}
                 worldName={view.visit.worldName}
                 photos={photos}
                 limit={photoLimit}

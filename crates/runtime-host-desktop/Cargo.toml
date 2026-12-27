@@ -22,6 +22,7 @@ test-utils = [
 async-trait = { workspace = true }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
 vrcx-0-sync-postgres = { path = "../sync-postgres" }
+vrcx-0-screenshot-archive = { path = "../screenshot-archive" }
 uuid.workspace = true
 vrcx-0-sync-protocol = { path = "../sync-protocol" }
 serde = { workspace = true, features = ["derive"] }

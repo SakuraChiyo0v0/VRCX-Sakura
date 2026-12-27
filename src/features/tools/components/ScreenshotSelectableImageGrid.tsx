@@ -20,6 +20,7 @@ import type {
     ScreenshotExternalDirectory,
     ScreenshotLibraryImage
 } from '@/platform/tauri/bindings';
+import { isSharedPhoto } from '@/services/linkedScreenshots';
 
 import { screenshotExternalDirectoryForPath } from '../screenshotExternalDirectories';
 import {
@@ -84,7 +85,7 @@ const SelectableScreenshotTile = memo(function SelectableScreenshotTile({
             item={item}
             onOpen={onOpen}
             title={title}
-            selectable
+            selectable={!isSharedPhoto(item.path)}
             selected={selected}
             selectionActive={selectionActive}
             selectLabel={`${t('common.actions.select')} ${item.fileName}`}

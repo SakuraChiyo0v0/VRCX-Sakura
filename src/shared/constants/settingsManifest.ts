@@ -1400,6 +1400,12 @@ defineCard(
                 'view.settings.integrations.dataset_sync.dedup.title'
         },
         {
+            key: 'archive',
+            labelKey: 'view.settings.integrations.dataset_sync.archive.title',
+            descriptionKey:
+                'view.settings.integrations.dataset_sync.archive.description'
+        },
+        {
             key: 'uploads',
             labelKey: 'view.settings.integrations.dataset_sync.uploads.title',
             descriptionKey:
