@@ -253,10 +253,7 @@ async fn publish(
         match versions.get(rel) {
             Some((_, hash)) if row["fingerprint"] == *hash => report.matched += 1,
             Some((modified, _))
-                if *modified > row["modified_ms"].as_i64().ok_or_else(invalid)? =>
-            {
-                ()
-            }
+                if *modified > row["modified_ms"].as_i64().ok_or_else(invalid)? => {}
             _ => pending.push(row.clone()),
         }
     }
