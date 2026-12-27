@@ -1,3 +1,4 @@
+pub mod index_cache;
 mod service;
 mod share;
 
