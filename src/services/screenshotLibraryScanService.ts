@@ -2,6 +2,7 @@ import {
     commands,
     type ScreenshotLibraryScanStatus
 } from '@/platform/tauri/bindings';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 type ScreenshotLibraryScanStatusListener = (
     status: ScreenshotLibraryScanStatus
@@ -40,6 +41,19 @@ export function handleScreenshotLibraryScanStatusEvent(
     status: ScreenshotLibraryScanStatus
 ): void {
     statusSequence += 1;
+    // An index update from another device can arrive without a foreground scan.
+    // Invalidate open albums without treating it as a locally captured photo.
+    if (
+        !status.running &&
+        !latestStatus?.running &&
+        (status.changed > 0 || status.deleted > 0) &&
+        status.lastScanAt !== latestStatus?.lastScanAt
+    ) {
+        const runtime = useRuntimeStore.getState();
+        runtime.setGameState({
+            screenshotRevision: runtime.gameState.screenshotRevision + 1
+        });
+    }
     publishScreenshotLibraryScanStatus(status);
 }
 

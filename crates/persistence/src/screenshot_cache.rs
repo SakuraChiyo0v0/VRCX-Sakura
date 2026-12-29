@@ -18,6 +18,8 @@ const TAKEN_BY: &str = "(CASE WHEN json_valid(metadata_json)
 
 // Re-read v2 entries so a native author without an ID can inherit the VRCX avatar.
 pub const SCREENSHOT_LIBRARY_INDEX_VERSION: i64 = 3;
+/// A shared row is a projection. A later filesystem scan must still read the original.
+pub const NAS_INDEX_VERSION: i64 = -1;
 
 #[derive(Clone, Debug)]
 pub struct ScreenshotLibraryEntry {
@@ -275,12 +277,35 @@ impl MetadataCacheDb {
         entries: &[ScreenshotLibraryEntry],
         prune_missing: bool,
     ) -> Result<usize> {
+        self.write_library_entries(root, seen, entries, prune_missing, false)
+            .map(|(_, deleted)| deleted)
+    }
+
+    pub fn merge_nas_entries(
+        &self,
+        root: &str,
+        entries: &[ScreenshotLibraryEntry],
+        missing: &HashSet<String>,
+    ) -> Result<(usize, usize)> {
+        let _guard = self.lock_library_index();
+        self.write_library_entries(root, missing, entries, false, true)
+    }
+
+    fn write_library_entries(
+        &self,
+        root: &str,
+        paths: &HashSet<String>,
+        entries: &[ScreenshotLibraryEntry],
+        prune_missing: bool,
+        from_nas: bool,
+    ) -> Result<(usize, usize)> {
         self.with_conn(|conn| {
             let tx = conn.unchecked_transaction().map_err(|error| {
                 Error::sqlite_with_context("start screenshot index transaction", error)
             })?;
             let now = now_unix_seconds();
 
+            let mut written = 0;
             {
                 let mut stmt = tx
                     .prepare(
@@ -306,14 +331,30 @@ impl MetadataCacheDb {
                     metadata_json = excluded.metadata_json,
                     index_version = excluded.index_version,
                     indexed_at = excluded.indexed_at,
-                    error = excluded.error",
+                    error = excluded.error
+                 WHERE ?18 = 0 OR (
+                    screenshot_files.scan_root = excluded.scan_root AND (
+                        screenshot_files.modified_at < excluded.modified_at OR
+                        (screenshot_files.modified_at = excluded.modified_at AND (
+                            screenshot_files.size_bytes <> excluded.size_bytes OR
+                            (screenshot_files.index_version = excluded.index_version AND (
+                                screenshot_files.metadata_json IS NOT excluded.metadata_json OR
+                                screenshot_files.captured_at_ms <> excluded.captured_at_ms OR
+                                screenshot_files.width IS NOT excluded.width OR
+                                screenshot_files.height IS NOT excluded.height OR
+                                screenshot_files.world_id IS NOT excluded.world_id OR
+                                screenshot_files.world_name IS NOT excluded.world_name
+                            ))
+                        ))
+                    )
+                 )",
                     )
                     .map_err(|error| {
                         Error::sqlite_with_context("prepare screenshot index upsert", error)
                     })?;
 
                 for entry in entries {
-                    stmt.execute(rusqlite::params![
+                    written += stmt.execute(rusqlite::params![
                         entry.path.as_str(),
                         entry.scan_root.as_str(),
                         entry.folder_path.as_str(),
@@ -328,9 +369,10 @@ impl MetadataCacheDb {
                         entry.captured_at.as_deref(),
                         entry.captured_at_ms,
                         entry.metadata_json.as_deref(),
-                        SCREENSHOT_LIBRARY_INDEX_VERSION,
+                        if from_nas { NAS_INDEX_VERSION } else { SCREENSHOT_LIBRARY_INDEX_VERSION },
                         now,
                         entry.error.as_deref(),
+                        from_nas,
                     ])
                     .map_err(|error| {
                         Error::sqlite_with_context("write screenshot index row", error)
@@ -339,7 +381,15 @@ impl MetadataCacheDb {
             }
 
             let mut deleted = 0;
-            if prune_missing {
+            if from_nas {
+                // Never remove a locally parsed image on a remote absence alone.
+                for path in paths {
+                    deleted += tx.execute(
+                        "DELETE FROM screenshot_files WHERE scan_root=?1 AND path=?2 AND index_version=?3",
+                        rusqlite::params![root,path,NAS_INDEX_VERSION],
+                    ).map_err(Error::sqlite)?;
+                }
+            } else if prune_missing {
                 let existing_paths = {
                     let mut stmt = tx
                         .prepare("SELECT path FROM screenshot_files WHERE scan_root = ?1")
@@ -355,7 +405,7 @@ impl MetadataCacheDb {
                 };
 
                 for path in existing_paths {
-                    if !seen.contains(&path) {
+                    if !paths.contains(&path) {
                         tx.execute("DELETE FROM screenshot_files WHERE path = ?1", [&path])
                             .map_err(|error| {
                                 Error::sqlite_with_context(
@@ -371,7 +421,7 @@ impl MetadataCacheDb {
             tx.commit().map_err(|error| {
                 Error::sqlite_with_context("commit screenshot index transaction", error)
             })?;
-            Ok(deleted)
+            Ok((written, deleted))
         })
     }
 

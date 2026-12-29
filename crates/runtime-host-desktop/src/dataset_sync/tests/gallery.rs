@@ -5,6 +5,15 @@ use vrcx_0_sync_postgres::dataset::{
     DatasetStore,
 };
 
+// Existing profiles can retain a read mount created by an older client.
+fn legacy_mount(runtime: &DatasetSyncRuntime, owner: &str, id: &str, root: &std::path::Path) {
+    let (journal, binding, _) = runtime.active().unwrap();
+    journal.0.execute(
+        "INSERT OR REPLACE INTO screenshot_read_mount(workspace,profile_id,owner,library,root) VALUES(?1,?2,?3,?4,?5)",
+        rusqlite::params![binding.workspace,binding.profile_id,owner,id,root.to_str().unwrap()],
+    ).unwrap();
+}
+
 #[tokio::test]
 #[ignore = "requires a mounted synthetic sakura_lab_* gallery and a SELECT-only reader"]
 async fn independent_gallery_reader() {
@@ -35,43 +44,22 @@ async fn independent_gallery_reader() {
         )
         .unwrap();
     *runtime.remote.write().unwrap() = Some(Remote {
-        backend: Arc::new(store),
+        backend: Arc::new(store.clone()),
         target: "reader".into(),
     });
-    assert!(runtime
-        .gallery_libraries("usr_other")
-        .await
-        .unwrap()
-        .is_empty());
-    let libs = runtime.gallery_libraries(owner).await.unwrap();
-    assert_eq!(libs.len(), 1);
-    assert!(!libs[0].mounted);
-    let query = || GalleryRequest {
+    let lib = vrcx_0_sync_postgres::dataset::screenshots::Library {
         workspace: workspace.clone(),
-        library: id.to_owned(),
-        world: None,
-        avatar: None,
-        player: None,
-        before: None,
+        owner: owner.into(),
+        id: id.parse().unwrap(),
     };
-    let list = runtime.gallery_page(owner, query()).await.unwrap();
-    assert!(!list.is_empty());
-    let first = &list[0];
-    let image = || runtime.gallery_bytes(owner, &workspace, id, first.sha.clone(), false);
-    assert!(image().await.is_err());
-    assert!(runtime
-        .set_gallery_mount(owner, &workspace, id, temp.path().into(), || true)
-        .await
-        .is_err());
-    assert!(!temp.path().join(".sakura-screenshots-v1").exists());
-    assert!(runtime
-        .set_gallery_mount(owner, &workspace, id, mount.clone(), || false)
-        .await
-        .is_err());
-    runtime
-        .set_gallery_mount(owner, &workspace, id, mount.clone(), || true)
+    let list = store
+        .screenshot_page(&lib, Default::default(), 25)
         .await
         .unwrap();
+    let first = &list[0];
+    let image = || runtime.gallery_bytes(owner, &workspace, id, first.sha256.clone(), false);
+    assert!(image().await.is_err());
+    legacy_mount(&runtime, owner, id, &mount);
     assert!(runtime
         .screenshot_archive_status(owner)
         .unwrap()
@@ -79,35 +67,26 @@ async fn independent_gallery_reader() {
         .is_none());
     for photo in &list {
         let thumb = runtime
-            .gallery_bytes(owner, &workspace, id, photo.sha.clone(), true)
+            .gallery_bytes(owner, &workspace, id, photo.sha256.clone(), true)
             .await
             .unwrap();
         assert_eq!(&thumb[8..12], b"WEBP");
         let bytes = runtime
-            .gallery_bytes(owner, &workspace, id, photo.sha.clone(), false)
+            .gallery_bytes(owner, &workspace, id, photo.sha256.clone(), false)
             .await
             .unwrap();
-        assert_eq!(digest(bytes.as_slice()).unwrap(), photo.sha);
+        assert_eq!(digest(bytes.as_slice()).unwrap(), photo.sha256);
     }
-    let mut page = query();
-    page.before = Some((first.captured_ms.clone(), first.sha.clone()));
-    assert!(runtime
-        .gallery_page(owner, page)
-        .await
-        .unwrap()
-        .iter()
-        .all(|r| r.sha != first.sha));
     assert!(runtime
         .gallery_bytes(owner, &workspace, id, "../escape".into(), false)
         .await
         .is_err());
     assert!(runtime
-        .gallery_bytes("usr_other", &workspace, id, first.sha.clone(), false)
+        .gallery_bytes("usr_other", &workspace, id, first.sha256.clone(), false)
         .await
         .is_err());
     journal.pause(true).unwrap();
     assert!(image().await.is_err());
-    assert!(runtime.gallery_page(owner, query()).await.is_err());
     journal.pause(false).unwrap();
     journal
         .0
@@ -117,14 +96,7 @@ async fn independent_gallery_reader() {
         )
         .unwrap();
     assert!(image().await.is_err());
-    assert_eq!(
-        runtime.gallery_page(owner, query()).await.unwrap().len(),
-        list.len()
-    );
-    runtime
-        .set_gallery_mount(owner, &workspace, id, mount, || true)
-        .await
-        .unwrap();
+    legacy_mount(&runtime, owner, id, &mount);
     assert!(image().await.is_ok());
 }
 
@@ -297,10 +269,7 @@ async fn paired_gallery_recovery() {
     let linked = || second.gallery_favorites(owner, fav_b.clone());
     assert!(linked().await.unwrap().is_empty());
     assert_eq!(fav_b.forget_missing(&[]).unwrap(), 0);
-    second
-        .set_gallery_mount(owner, workspace, &id, root.clone(), || true)
-        .await
-        .unwrap();
+    legacy_mount(&second, owner, &id, &root);
     assert!(second
         .gallery_favorites("usr_other", fav_b.clone())
         .await

@@ -5,13 +5,22 @@ use super::{
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs,
+    path::Path,
+};
+use vrcx_0_core::screenshots::ScreenshotLibraryScanStatus;
 use vrcx_0_media::screenshot_thumbnail::unix_time_millis;
 use vrcx_0_outbound_adapters::screenshots::index_cache::{self, ScreenshotLibraryEntry};
 use vrcx_0_outbound_adapters::screenshots::{
     screenshot_image_content_type, screenshot_library_entry_from_path,
 };
+use vrcx_0_persistence::screenshot_cache::MetadataCacheDb;
+use vrcx_0_sync_postgres::dataset::nas_photos::{DirectoryCheck, Months, Revision, Versions};
 use vrcx_0_sync_postgres::dataset::DatasetStore;
+
+mod reader;
 
 fn invalid() -> DatasetError {
     DatasetError::Context("NAS 照片索引不可用，检查主目录、同步空间及本机索引".into())
@@ -31,6 +40,7 @@ fn month(s: &str) -> bool {
     s.len() == 7
         && s.as_bytes()[4] == b'-'
         && s.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+        && s.as_bytes()[5..].iter().all(u8::is_ascii_digit)
         && matches!(s[5..].parse::<u8>(), Ok(1..=12))
 }
 fn fingerprint(s: String) -> String {
@@ -131,8 +141,6 @@ pub struct Report {
     pub matched: usize,
 }
 
-type Months = BTreeMap<String, std::time::SystemTime>;
-
 fn months(root: &str) -> Result<Months> {
     let mut result = Months::new();
     for entry in fs::read_dir(root).map_err(|_| invalid())? {
@@ -141,9 +149,11 @@ fn months(root: &str) -> Result<Months> {
         if !month(&name) {
             continue;
         }
-        let m = entry.metadata().map_err(|_| invalid())?;
+        // SMB can return a cached parent listing long after its children changed.
+        // Query each month directly, without following junctions.
+        let m = fs::symlink_metadata(entry.path()).map_err(|_| invalid())?;
         if m.is_dir() && !vrcx_0_screenshot_archive::storage::linked(&m) {
-            result.insert(name, m.modified().map_err(|_| invalid())?);
+            result.insert(name, unix_time_millis(m.modified().map_err(|_| invalid())?));
         }
     }
     Ok(result)
@@ -152,7 +162,10 @@ fn months(root: &str) -> Result<Months> {
 fn collect(
     base: &Path,
     root: &str,
-    known: Option<&std::collections::HashMap<String, (i64, String)>>,
+    versions: &Versions,
+    folders: &Months,
+    check: Option<&mut DirectoryCheck>,
+    active: impl Fn() -> bool,
 ) -> Result<(Report, Vec<Value>)> {
     let mut cache = cached(base, root)?;
     let mut report = Report {
@@ -160,8 +173,17 @@ fn collect(
         ..Default::default()
     };
     let mut rows = vec![];
-    for name in months(root)?.into_keys() {
-        for file in fs::read_dir(Path::new(root).join(&name)).map_err(|_| invalid())? {
+    let mut seen = HashSet::new();
+    let changed = |name: &str| {
+        check
+            .as_ref()
+            .is_none_or(|c| c.full || c.previous.get(name) != folders.get(name))
+    };
+    for name in folders.keys().filter(|s| changed(s)) {
+        if !active() {
+            return Err(invalid());
+        }
+        for file in fs::read_dir(Path::new(root).join(name)).map_err(|_| invalid())? {
             let file = file.map_err(|_| invalid())?;
             let path = file.path();
             if screenshot_image_content_type(&path).is_none() {
@@ -172,15 +194,17 @@ fn collect(
                 continue;
             }
             let rel = format!("{name}/{}", file.file_name().to_str().ok_or_else(invalid)?);
+            seen.insert(rel.clone());
             let modified = unix_time_millis(m.modified().map_err(|_| invalid())?);
             let entry = match cache
                 .remove(&rel)
                 .filter(|e| e.modified_at == modified && e.size_bytes == m.len() as i64)
             {
                 Some(e) => e,
-                None if known
-                    .and_then(|v| v.get(&rel))
-                    .is_some_and(|(ms, _)| *ms == modified) =>
+                None if check.is_some()
+                    && versions.get(&rel).is_some_and(|(ms, bytes, _)| {
+                        *ms == modified && *bytes == m.len() as i64
+                    }) =>
                 {
                     continue
                 }
@@ -201,6 +225,20 @@ fn collect(
             rows.push(record(&rel, &entry));
         }
     }
+    if let Some(c) = check {
+        for path in versions.keys() {
+            let Some((dir, _)) = path.split_once('/') else {
+                continue;
+            };
+            if c.full || c.previous.get(dir) != folders.get(dir) {
+                if seen.contains(path) {
+                    c.missing.remove(path);
+                } else if folders.contains_key(dir) {
+                    c.missing.insert(path.clone());
+                }
+            }
+        }
+    }
     report.photos = rows.len();
     for row in &rows {
         report.parsed += usize::from(row["metadata_status"] == "parsed");
@@ -219,18 +257,33 @@ async fn publish(
     active: impl Fn() -> bool,
 ) -> Result<Report> {
     let key = source(root)?;
-    let versions = store.nas_photo_versions(&b.workspace, &key).await?;
-    // Only an explicit initial import enables unattended updates for this root.
-    if !inventory && versions.is_empty() {
-        return Ok(Report::default());
+    let mut check = if inventory {
+        None
+    } else {
+        let Some(check) = store.begin_nas_check(&b.workspace, &key).await? else {
+            return Ok(Report::default());
+        };
+        Some(check)
+    };
+    let folders = months(root)?;
+    if let Some(current) = check.take() {
+        if !current.full && current.previous == folders {
+            if !active() || !binding(base).is_ok_and(|now| same_binding(&now, b)) {
+                return Err(invalid());
+            }
+            current.finish(&folders).await?;
+            return Ok(Report::default());
+        }
+        check = Some(current);
     }
-    let (mut report, rows) = collect(base, root, (!inventory).then_some(&versions))?;
+    let versions = store.nas_photo_versions(&b.workspace, &key).await?;
+    let (mut report, rows) = collect(base, root, &versions, &folders, check.as_mut(), &active)?;
     let mut pending = Vec::new();
     for row in &rows {
         let rel = row["relative_path"].as_str().ok_or_else(invalid)?;
         match versions.get(rel) {
-            Some((_, hash)) if row["fingerprint"] == *hash => report.matched += 1,
-            Some((modified, _))
+            Some((_, _, hash)) if row["fingerprint"] == *hash => report.matched += 1,
+            Some((modified, _, _))
                 if *modified > row["modified_ms"].as_i64().ok_or_else(invalid)? => {}
             _ => pending.push(row.clone()),
         }
@@ -239,25 +292,42 @@ async fn publish(
     if apply && !pending.is_empty() {
         report.written = store
             .write_nas_photos(&b.workspace, &key, &pending, inventory, || {
-                active()
-                    && binding(base).is_ok_and(|now| {
-                        now.workspace == b.workspace
-                            && now.profile_id == b.profile_id
-                            && now.connection == b.connection
-                    })
+                active() && binding(base).is_ok_and(|now| same_binding(&now, b))
             })
             .await?;
         let after = store.nas_photo_versions(&b.workspace, &key).await?;
+        if !inventory
+            && pending.iter().any(|r| {
+                !after
+                    .get(r["relative_path"].as_str().unwrap_or_default())
+                    .is_some_and(|(_, _, h)| r["fingerprint"] == *h)
+            })
+        {
+            return Err(invalid());
+        }
         report.matched = rows
             .iter()
             .filter(|r| {
                 after
                     .get(r["relative_path"].as_str().unwrap_or_default())
-                    .is_some_and(|(_, h)| r["fingerprint"] == *h)
+                    .is_some_and(|(_, _, h)| r["fingerprint"] == *h)
             })
             .count();
     }
+    if let Some(check) = check {
+        if !active() || !binding(base).is_ok_and(|now| same_binding(&now, b)) {
+            return Err(invalid());
+        }
+        check.finish(&folders).await?;
+    }
     Ok(report)
+}
+
+fn same_binding(now: &Binding, previous: &Binding) -> bool {
+    !now.paused
+        && now.workspace == previous.workspace
+        && now.profile_id == previous.profile_id
+        && now.connection == previous.connection
 }
 
 pub async fn index_existing(
@@ -281,9 +351,7 @@ pub(super) struct Checkpoint {
     workspace: String,
     profile: String,
     source: String,
-    months: Months,
-    stamp: (i64, i64, i64, i64),
-    at: std::time::Instant,
+    revision: Revision,
 }
 
 impl DatasetSyncRuntime {
@@ -320,8 +388,21 @@ impl DatasetSyncRuntime {
         screenshots: &crate::DesktopScreenshotRuntime,
         active: impl Fn() -> bool,
     ) -> Result<Report> {
-        self.tick_existing_root(screenshots.directories().primary(), active)
-            .await
+        let root = screenshots.directories().primary();
+        let result = self.tick_existing_root(root, &active).await;
+        // A reader may have no permission to publish or no live SMB connection.
+        // Still retrieve the last committed snapshot from another device.
+        if active() && !screenshots.scan_status().running {
+            if let Some(status) = self
+                .read_nas_index(root, screenshots.index_cache(), true, active)
+                .await?
+            {
+                if status.changed > 0 || status.deleted > 0 {
+                    screenshots.notify_index_refresh(status);
+                }
+            }
+        }
+        result
     }
 
     pub(super) async fn tick_existing_root(
@@ -338,38 +419,7 @@ impl DatasetSyncRuntime {
         }
         self.check_profile(&b).await?;
         let store = r.backend.screenshot_store().ok_or_else(invalid)?;
-        let key = source(root)?;
-        let folders = months(root)?;
-        let stamp = index_cache::stamp(&self.app_data, root)?;
-        if self
-            .photo_checkpoint
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|c| {
-                c.workspace == b.workspace
-                    && c.profile == b.profile_id
-                    && c.source == key
-                    && c.months == folders
-                    && c.stamp == stamp
-                    && c.at.elapsed().as_secs() < 900
-            })
-        {
-            return Ok(Report::default());
-        }
-        let report = publish(&self.app_data, root, &b, &store, false, true, active).await?;
-        *self
-            .photo_checkpoint
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(Checkpoint {
-            workspace: b.workspace,
-            profile: b.profile_id,
-            source: key,
-            stamp,
-            months: folders,
-            at: std::time::Instant::now(),
-        });
-        Ok(report)
+        publish(&self.app_data, root, &b, &store, false, true, active).await
     }
 }
 

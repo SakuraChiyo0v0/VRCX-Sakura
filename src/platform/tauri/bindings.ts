@@ -2122,12 +2122,6 @@ export const commands = {
             { owner },
             options
         ),
-    appGalleryLibraries: (owner: string, options?: InvokeOptions) =>
-        __TAURI_INVOKE<GalleryLibrary[]>(
-            'app__gallery_libraries',
-            { owner },
-            options
-        ),
     appLinkedScreenshots: (
         owner: string,
         kind: string,
@@ -2137,27 +2131,6 @@ export const commands = {
         __TAURI_INVOKE<ScreenshotLibraryImage[] | null>(
             'app__linked_screenshots',
             { owner, kind, id },
-            options
-        ),
-    appGalleryPage: (
-        owner: string,
-        query: GalleryRequest,
-        options?: InvokeOptions
-    ) =>
-        __TAURI_INVOKE<GalleryPhoto[]>(
-            'app__gallery_page',
-            { owner, query },
-            options
-        ),
-    appGalleryMount: (
-        owner: string,
-        workspace: string,
-        library: string,
-        options?: InvokeOptions
-    ) =>
-        __TAURI_INVOKE<boolean>(
-            'app__gallery_mount',
-            { owner, workspace, library },
             options
         ),
     appGalleryBytes: (
@@ -8228,36 +8201,6 @@ export type FriendRosterSnapshot = {
     friendsById: { [key in string]: FriendRecord };
     presenceById: { [key in string]: PresenceEntry };
     generation: number;
-};
-
-export type GalleryLibrary = {
-    workspace: string;
-    id: string;
-    count: number;
-    mounted: boolean;
-};
-
-export type GalleryPhoto = {
-    sha: string;
-    capturedMs: string;
-    width: number;
-    height: number;
-    format: string;
-    worldName: string | null;
-    worldId: string | null;
-    avatarId: string | null;
-    instanceId: string | null;
-    players: string[];
-    inferred: boolean;
-};
-
-export type GalleryRequest = {
-    workspace: string;
-    library: string;
-    before: [string, string] | null;
-    world: string | null;
-    avatar: string | null;
-    player: string | null;
 };
 
 export type GameClientEvent =

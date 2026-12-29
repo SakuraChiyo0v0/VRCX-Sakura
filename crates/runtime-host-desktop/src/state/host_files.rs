@@ -38,8 +38,11 @@ impl DesktopRuntimeHostState {
         &self,
         force: bool,
     ) -> vrcx_0_core::screenshots::ScreenshotLibraryScanStatus {
-        self.screenshots
-            .start_scan(self.runtime.desktop_assembly().tasks(), force)
+        self.screenshots.start_scan(
+            self.runtime.desktop_assembly().tasks(),
+            force,
+            self.dataset_sync.clone(),
+        )
     }
 
     pub fn screenshot_external_directories(

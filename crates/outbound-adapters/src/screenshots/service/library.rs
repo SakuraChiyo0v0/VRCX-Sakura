@@ -305,15 +305,24 @@ pub(super) fn scan_screenshot_library_in(
     status
 }
 
-pub fn start_screenshot_library_scan(
+pub enum PrimaryScan {
+    Files { force: bool },
+    Indexed(ScreenshotLibraryScanStatus),
+    ExternalOnly,
+}
+
+pub fn start_screenshot_library_scan<F>(
     cache: &MetadataCacheDb,
     favorites: ScreenshotFavorites,
     thumbnail_cache_dir: PathBuf,
     event_bus: RuntimeEventBus,
     tasks: TaskSupervisor,
-    force: bool,
     directories: ScreenshotDirectories,
-) -> ScreenshotLibraryScanStatus {
+    primary_scan: impl FnOnce(TaskStopToken) -> F + Send + 'static,
+) -> ScreenshotLibraryScanStatus
+where
+    F: std::future::Future<Output = PrimaryScan> + Send + 'static,
+{
     let roots = directories.paths();
     if roots.iter().all(String::is_empty) {
         let status = ScreenshotLibraryScanStatus {
@@ -338,11 +347,19 @@ pub fn start_screenshot_library_scan(
     };
     cache.set_scan_status(started.clone());
     event_bus.emit(started);
-    tasks.spawn_cancellable_thread("screenshot-library-scan", move |stop_token| {
-        let mut status = ScreenshotLibraryScanStatus::default();
-        let mut errors = Vec::new();
+    let failure_cache = cache.clone();
+    let failure_bus = event_bus.clone();
+    let run = move |stop_token: TaskStopToken| {
+        let primary = tokio::runtime::Handle::current().block_on(primary_scan(stop_token.clone()));
+        let (indexed, force, mut status) = match primary {
+            PrimaryScan::Files { force } => (false, force, ScreenshotLibraryScanStatus::default()),
+            PrimaryScan::Indexed(status) => (true, false, status),
+            PrimaryScan::ExternalOnly => (true, false, ScreenshotLibraryScanStatus::default()),
+        };
+        let mut errors = status.error.take().into_iter().collect::<Vec<_>>();
         for (index, root) in roots.iter().enumerate() {
-            if root.is_empty()
+            if (index == 0 && indexed)
+                || root.is_empty()
                 || (index > 0
                     && (directories.with_external_root(root, || ()).is_none()
                         || std::fs::read_dir(root).is_err()))
@@ -388,7 +405,11 @@ pub fn start_screenshot_library_scan(
         // Warm the primary directory only after the scan reports finished, so
         // the gallery is usable immediately and thumbnails fill in behind it.
         let primary = directories.primary().to_owned();
-        if !primary.is_empty() && !stop_token.is_stop_requested() {
+        if !indexed
+            && !primary.is_empty()
+            && !primary.starts_with(r"\\")
+            && !stop_token.is_stop_requested()
+        {
             let generated = prewarm_screenshot_thumbnails_for_root(
                 &cache_for_scan,
                 &thumbnail_cache_dir,
@@ -396,6 +417,18 @@ pub fn start_screenshot_library_scan(
                 &stop_token,
             );
             tracing::debug!(generated, "prewarmed screenshot thumbnails");
+        }
+    };
+    tasks.spawn_cancellable(move |stop_token| async move {
+        if let Err(error) = tokio::task::spawn_blocking(move || run(stop_token)).await {
+            tracing::error!(%error, "screenshot scan task failed");
+            let status = ScreenshotLibraryScanStatus {
+                error: Some("Screenshot scan task failed.".into()),
+                last_scan_at: Some(now_rfc3339()),
+                ..Default::default()
+            };
+            failure_cache.finish_scan(status.clone());
+            failure_bus.emit(status);
         }
     });
 

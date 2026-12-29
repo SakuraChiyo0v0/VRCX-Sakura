@@ -87,12 +87,12 @@ fn screenshot_library_scan_emits_started_and_terminal_status_events() -> Result<
 
     let started = start_screenshot_library_scan(
         &cache,
-        favorites,
+        favorites.clone(),
         dir.path.join("thumbnails"),
         event_bus.clone(),
         tasks.clone(),
-        false,
         ScreenshotDirectories::new(path_string(&root), Arc::new(MemoryConfigStore::default()))?,
+        |_| async { crate::screenshots::PrimaryScan::Files { force: false } },
     );
 
     assert!(started.running);
@@ -108,8 +108,6 @@ fn screenshot_library_scan_emits_started_and_terminal_status_events() -> Result<
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    tasks.stop_all();
-
     assert_eq!(events.len(), 2);
     assert!(events
         .iter()
@@ -117,6 +115,28 @@ fn screenshot_library_scan_emits_started_and_terminal_status_events() -> Result<
     assert_eq!(events[0].payload["running"], serde_json::json!(true));
     assert_eq!(events[1].payload["running"], serde_json::json!(false));
     assert_eq!(events[1].payload["scanned"], serde_json::json!(1));
+
+    // An indexed primary must never walk the original directory, even when
+    // files are present that are absent from the shared index.
+    write_test_png(&root.join("unindexed.png"))?;
+    start_screenshot_library_scan(
+        &cache,
+        favorites,
+        dir.path.join("thumbnails"),
+        event_bus.clone(),
+        tasks.clone(),
+        ScreenshotDirectories::new(path_string(&root), Arc::new(MemoryConfigStore::default()))?,
+        |_| async { crate::screenshots::PrimaryScan::Indexed(Default::default()) },
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while cache.scan_status().running && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    tasks.stop_all();
+    assert!(!cache.scan_status().running);
+    assert!(cache.scan_status().error.is_none());
+    assert_eq!(cache.scan_status().scanned, 0);
+    assert_eq!(cache.library_file_states(&path_string(&root)).len(), 1);
     Ok(())
 }
 

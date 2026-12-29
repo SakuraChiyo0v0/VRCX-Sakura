@@ -398,7 +398,7 @@ impl DesktopScreenshotRuntime {
                 .map(|directory| directory.path.clone()),
         );
         if resumed && !scanning {
-            self.start_scan_with_directories(tasks, false);
+            self.start_scan_with_directories(tasks, false, None);
         }
         directories
     }
@@ -414,7 +414,7 @@ impl DesktopScreenshotRuntime {
         }
         let result = self.directories.add(path)?;
         if result == ScreenshotExternalDirectoryChange::Updated {
-            self.start_scan_with_directories(tasks, false);
+            self.start_scan_with_directories(tasks, false, None);
         }
         Ok(result)
     }
@@ -435,28 +435,71 @@ impl DesktopScreenshotRuntime {
         Ok(ScreenshotExternalDirectoryChange::Updated)
     }
 
+    pub(crate) fn index_cache(&self) -> &MetadataCacheDb {
+        &self.cache
+    }
+
+    pub(crate) fn notify_index_refresh(&self, status: ScreenshotLibraryScanStatus) {
+        let _change = self.directory_changes.lock().unwrap();
+        if !self.scan_status().running {
+            self.cache.set_scan_status(status.clone());
+            self.event_bus.emit(status);
+        }
+    }
+
     pub(crate) fn start_scan(
         &self,
         tasks: &TaskSupervisor,
         force: bool,
+        sync: Arc<crate::dataset_sync::DatasetSyncRuntime>,
     ) -> ScreenshotLibraryScanStatus {
         let _change = self.directory_changes.lock().unwrap();
-        self.start_scan_with_directories(tasks, force)
+        self.start_scan_with_directories(tasks, force, Some(sync))
     }
 
     fn start_scan_with_directories(
         &self,
         tasks: &TaskSupervisor,
         force: bool,
+        sync: Option<Arc<crate::dataset_sync::DatasetSyncRuntime>>,
     ) -> ScreenshotLibraryScanStatus {
+        let root = self.directories.primary().to_owned();
+        let cache = self.cache.clone();
         screenshot::start_screenshot_library_scan(
             &self.cache,
             self.favorites.clone(),
             self.paths.screenshot_thumbs.clone(),
             self.event_bus.clone(),
             tasks.clone(),
-            force,
             self.directories.clone(),
+            move |stop| async move {
+                use screenshot::PrimaryScan;
+                let Some(sync) = sync else {
+                    // A change to external folders does not invalidate the primary index.
+                    return PrimaryScan::ExternalOnly;
+                };
+                if force {
+                    return PrimaryScan::Files { force };
+                }
+                match sync
+                    .read_nas_index(&root, &cache, false, || !stop.is_stop_requested())
+                    .await
+                {
+                    Ok(Some(status)) => PrimaryScan::Indexed(status),
+                    Ok(None) => PrimaryScan::Files { force },
+                    Err(error) => {
+                        tracing::warn!(%error, "NAS photo index unavailable");
+                        if cache.library_file_states(&root).is_empty() {
+                            PrimaryScan::Files { force }
+                        } else {
+                            PrimaryScan::Indexed(ScreenshotLibraryScanStatus {
+                                error: Some(error.to_string()),
+                                ..Default::default()
+                            })
+                        }
+                    }
+                }
+            },
         )
     }
 

@@ -13,6 +13,7 @@ vi.mock('@/platform/tauri/bindings', () => ({
 }));
 
 import type { ScreenshotLibraryScanStatus } from '@/platform/tauri/bindings';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 import {
     getCurrentScreenshotLibraryScanStatus,
@@ -45,6 +46,23 @@ function deferred<T>() {
 describe('screenshotLibraryScanService', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it('refreshes open albums once for a background NAS update', () => {
+        const { screenshotRevision, lastScreenshotPath } =
+            useRuntimeStore.getState().gameState;
+        handleScreenshotLibraryScanStatusEvent(status(false));
+        const update = {
+            ...status(false),
+            changed: 2,
+            lastScanAt: '2026-08-01T00:00:00Z'
+        };
+        handleScreenshotLibraryScanStatusEvent(update);
+        handleScreenshotLibraryScanStatusEvent(update);
+        expect(useRuntimeStore.getState().gameState).toMatchObject({
+            screenshotRevision: screenshotRevision + 1,
+            lastScreenshotPath
+        });
     });
 
     it('fans out runtime status until the subscriber unsubscribes', () => {

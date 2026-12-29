@@ -59,34 +59,6 @@ async fn installed(conn: &mut PgConnection) -> Result<bool, StoreError> {
 }
 
 impl DatasetStore {
-    /// Readers discover only libraries that already have registered objects.
-    pub async fn screenshot_libraries(
-        &self,
-        workspace: &str,
-        owner: &str,
-    ) -> Result<Vec<(Uuid, i64)>, StoreError> {
-        if prefix(owner).is_none() {
-            return Err(INVALID);
-        }
-        let mut tx = self.read_transaction().await?;
-        verify_workspace(&mut tx, workspace, WorkspaceLock::Read).await?;
-        if !installed(&mut tx).await? {
-            return Ok(Vec::new());
-        }
-        let rows = sqlx::query_as::<_, (String, i64)>(
-            "SELECT library_id,count(*) FROM vrcx_sakura_dataset.screenshot_objects
-            WHERE workspace=$1 AND owner_id=$2 GROUP BY library_id ORDER BY library_id",
-        )
-        .bind(workspace)
-        .bind(owner)
-        .fetch_all(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        rows.into_iter()
-            .map(|(id, count)| Ok((id.parse().map_err(|_| StoreError::DatasetIntegrity)?, count)))
-            .collect()
-    }
-
     /// Resolve all file attributes from the scoped index, never from webview paths.
     pub async fn screenshot_file(
         &self,

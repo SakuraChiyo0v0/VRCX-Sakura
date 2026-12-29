@@ -1,4 +1,4 @@
-import { FolderPlusIcon, ImagesIcon, UsersRoundIcon } from 'lucide-react';
+import { FolderPlusIcon, UsersRoundIcon } from 'lucide-react';
 import {
     useCallback,
     useEffect,
@@ -65,7 +65,6 @@ import {
     ScreenshotSearchResultBar
 } from './components/ScreenshotMetadataSections';
 import { ScreenshotSearchResultsView } from './components/ScreenshotSearchResultsView';
-import { SharedGalleryDialog } from './components/SharedGalleryDialog';
 import { ScreenshotPrintDialog } from './screenshot-share/ScreenshotPrintDialog';
 import { copyScreenshotPrint } from './screenshot-share/screenshotPrintService';
 import {
@@ -175,7 +174,7 @@ export function ScreenshotMetadataPage() {
     const [metadataError, setMetadataError] = useState('');
     const [printPaths, setPrintPaths] = useState<string[] | null>(null);
     const [openDialog, setOpenDialog] = useState<
-        'backfill' | 'externalDirectories' | 'sharedGallery' | null
+        'backfill' | 'externalDirectories' | null
     >(null);
     const [isMetadataLoading, setIsMetadataLoading] = useState(false);
     const [isSearchLoading, setIsSearchLoading] = useState(false);
@@ -404,7 +403,8 @@ export function ScreenshotMetadataPage() {
     });
 
     // Physical folder boundaries need the global neighbours from the backend.
-    // Within the list the scanner already read the PNG metadata and dimensions.
+    // NAS index rows lack a creation time and only carry partial metadata.
+    // Load the full details from the original when opening one.
     const needsGlobalNeighbors =
         !isSearchNavigation &&
         crossFolderAtEdges &&
@@ -414,6 +414,8 @@ export function ScreenshotMetadataPage() {
         if (
             !currentImage?.width ||
             !currentImage.height ||
+            (currentImage.createdAt == null &&
+                currentImage.path.startsWith('\\\\')) ||
             editVersion ||
             needsGlobalNeighbors ||
             (!currentImage.metadata && !currentImage.error)
@@ -1125,16 +1127,6 @@ export function ScreenshotMetadataPage() {
                         <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setOpenDialog('sharedGallery')}
-                        >
-                            <ImagesIcon data-icon="inline-start" />
-                            {t(
-                                'dialog.screenshot_metadata.shared_gallery.title'
-                            )}
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
                             onClick={() => setOpenDialog('backfill')}
                         >
                             <UsersRoundIcon data-icon="inline-start" />
@@ -1171,14 +1163,6 @@ export function ScreenshotMetadataPage() {
                     </>
                 }
             />
-            {openDialog === 'sharedGallery' && (
-                <SharedGalleryDialog
-                    onClose={() => {
-                        setOpenDialog(null);
-                        void reloadFavorites();
-                    }}
-                />
-            )}
             {isGalleryMode && isFavoritesFolder && previewIndex >= 0 && (
                 <LinkedPreview
                     key={sharedPreview}

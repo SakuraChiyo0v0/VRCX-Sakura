@@ -3,7 +3,6 @@ mod cache;
 mod gallery;
 pub mod nas_photos;
 pub use archive::ArchiveStatus;
-pub use gallery::{GalleryLibrary, GalleryPhoto, GalleryRequest};
 pub use vrcx_0_sync_postgres::dataset::cache::{
     CacheCleanupItem, CacheCleanupStatus, CacheSnapshot, StoreList, WorldMapping,
 };

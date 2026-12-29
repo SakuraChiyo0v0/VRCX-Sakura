@@ -32,6 +32,7 @@ pub use library::{
     list_screenshot_folder_images, list_screenshots_in_windows, list_world_screenshots,
     random_screenshot_path_in_folder_tree, screenshot_folder_tree,
     screenshot_library_entry_from_path, start_screenshot_library_scan, top_screenshot_world,
+    PrimaryScan,
 };
 pub use metadata::{
     add_screenshot_metadata, delete_all_screenshot_metadata, extra_screenshot_data,

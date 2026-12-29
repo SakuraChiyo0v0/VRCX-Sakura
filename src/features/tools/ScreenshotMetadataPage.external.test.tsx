@@ -180,6 +180,11 @@ it('refreshes active search and favorites when an external folder is removed whi
         )
     );
 
+    expect(
+        screen.queryByRole('button', {
+            name: 'dialog.screenshot_metadata.shared_gallery.title'
+        })
+    ).toBeNull();
     const copy = 'dialog.screenshot_metadata.external_directories';
     fireEvent.click(screen.getByRole('button', { name: copy + '.title' }));
     fireEvent.click(

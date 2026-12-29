@@ -12,9 +12,7 @@ use vrcx_0_runtime_host_desktop::dataset_sync::{
 };
 
 use crate::{error::AppError, state::AppState};
-use vrcx_0_runtime_host_desktop::dataset_sync::{
-    ArchiveStatus, GalleryLibrary, GalleryPhoto, GalleryRequest,
-};
+use vrcx_0_runtime_host_desktop::dataset_sync::ArchiveStatus;
 
 const CHANGE_EVENT: &str = "dataset-sync-local-changed";
 
@@ -53,77 +51,6 @@ pub async fn app__linked_screenshots(
         return Err(custom("当前账号已经变化"));
     }
     Ok(rows)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn app__gallery_libraries(
-    state: State<'_, AppState>,
-    owner: String,
-) -> Result<Vec<GalleryLibrary>, AppError> {
-    let active = gallery_scope(&state, &owner)?;
-    let rows = state
-        .runtime_host()
-        .dataset_sync()
-        .gallery_libraries(&owner)
-        .await
-        .map_err(custom)?;
-    if !active() {
-        return Err(custom("当前账号已经变化"));
-    }
-    Ok(rows)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn app__gallery_page(
-    state: State<'_, AppState>,
-    owner: String,
-    query: GalleryRequest,
-) -> Result<Vec<GalleryPhoto>, AppError> {
-    let active = gallery_scope(&state, &owner)?;
-    let rows = state
-        .runtime_host()
-        .dataset_sync()
-        .gallery_page(&owner, query)
-        .await
-        .map_err(custom)?;
-    if !active() {
-        return Err(custom("当前账号已经变化"));
-    }
-    Ok(rows)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn app__gallery_mount(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    owner: String,
-    workspace: String,
-    library: String,
-) -> Result<bool, AppError> {
-    use tauri_plugin_dialog::DialogExt;
-    let active = gallery_scope(&state, &owner)?;
-    let Some(folder) = crate::commands::host::dialog::pick_folder(app.dialog().file()).await else {
-        return Ok(false);
-    };
-    if !active() {
-        return Err(custom("当前账号已经变化"));
-    }
-    state
-        .runtime_host()
-        .dataset_sync()
-        .set_gallery_mount(
-            &owner,
-            &workspace,
-            &library,
-            folder.into_path().map_err(custom)?,
-            active,
-        )
-        .await
-        .map_err(custom)?;
-    Ok(true)
 }
 
 #[tauri::command]
