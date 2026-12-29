@@ -189,6 +189,10 @@ function stableParams(params: object = {}): Record<string, unknown> {
 }
 
 export const queryKeys = Object.freeze({
+    boopEmojiRows: (
+        source: 'custom' | 'inventory' | 'recent',
+        { userId, endpoint }: { userId: string | null; endpoint: string }
+    ) => withEndpoint(['boop-emoji-rows', source, userId], endpoint),
     user: (userId: string, endpoint: string = '') =>
         withEndpoint(['user', userId], endpoint),
     userAppearanceProfile: (userId: string, endpoint: string = '') =>

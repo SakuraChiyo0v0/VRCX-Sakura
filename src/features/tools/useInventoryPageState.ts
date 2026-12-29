@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { resolveProfileDecorationMutation } from '@/domain/entities/inventory';
+import { invalidateEntityQueries, queryKeys } from '@/lib/entityQueryCache';
 import { commands } from '@/platform/tauri/bindings';
 import vrchatMediaRepository, {
     type InventoryItemRecord,
@@ -357,6 +358,11 @@ export function useInventoryPageState() {
             if (!isCurrentInventoryAuthTarget(authTarget)) {
                 return;
             }
+            if (target === 'emojis') {
+                void invalidateEntityQueries(
+                    queryKeys.boopEmojiRows('custom', authTarget)
+                );
+            }
             const key = scopeKey(target, 'custom');
             if (args?.json && typeof args.json.id === 'string') {
                 const uploadedFile: MediaFileRecord = {
@@ -559,6 +565,11 @@ export function useInventoryPageState() {
         try {
             await vrchatMediaRepository.deleteFile(normalizedFileId);
             if (isCurrentInventoryAuthTarget(authTarget)) {
+                if (activeCategory === 'emojis') {
+                    void invalidateEntityQueries(
+                        queryKeys.boopEmojiRows('custom', authTarget)
+                    );
+                }
                 setRowsByScope((current) => ({
                     ...current,
                     [activeScopeKey]: (current[activeScopeKey] || []).filter(
@@ -605,6 +616,11 @@ export function useInventoryPageState() {
                 }
             );
             if (isCurrentInventoryAuthTarget(authTarget)) {
+                if (activeCategory === 'emojis') {
+                    void invalidateEntityQueries(
+                        queryKeys.boopEmojiRows('inventory', authTarget)
+                    );
+                }
                 toast.add({
                     type: 'success',
                     title: archived

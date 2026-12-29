@@ -1,3 +1,5 @@
+import { invalidateEntityQueries, queryKeys } from '@/lib/entityQueryCache';
+
 import {
     canUploadGalleryTarget,
     type GalleryAssets,
@@ -271,6 +273,11 @@ export function createGalleryAssetActions({
             );
             if (!isRuntimeAuthTarget(authTarget)) {
                 return;
+            }
+            if (tab === 'emojis') {
+                void invalidateEntityQueries(
+                    queryKeys.boopEmojiRows('custom', authTarget)
+                );
             }
             if (
                 args?.json &&

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+    act,
     cleanup,
     fireEvent,
     render,
@@ -11,9 +12,12 @@ import { Children, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { queryClient } from '@/lib/queryClient';
 import { isTauri } from '@/platform/tauri/assets';
 import vrchatMediaRepository from '@/repositories/vrchatMediaRepository';
 import { getRecentBoopEmojis } from '@/services/boopRecentService';
+import * as thumbnails from '@/services/ugcThumbnailService';
+import { useRuntimeStore } from '@/state/runtimeStore';
 
 type CapturedButton = {
     label: string;
@@ -112,7 +116,173 @@ describe('BoopEmojiDialog', () => {
         ).mockResolvedValue({ items: [], truncated: false });
     });
 
-    afterEach(cleanup);
+    afterEach(() => {
+        cleanup();
+        queryClient.clear();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
+    });
+
+    it('reuses collections across dialogs and lets the refresh button bypass freshness', async () => {
+        const list = vi.mocked(vrchatMediaRepository.getFileList);
+        const inventory = vi.mocked(
+            vrchatMediaRepository.collectInventoryItems
+        );
+        list.mockClear().mockResolvedValue({
+            json: [
+                { id: 'file_static', imageUrl: 'https://example.com/still.png' }
+            ]
+        });
+        inventory.mockClear();
+        const dialog = (
+            <BoopEmojiDialog
+                open
+                isLocalUserVrcPlusSupporter
+                onOpenChange={vi.fn()}
+                onSend={vi.fn()}
+            />
+        );
+        const first = render(dialog);
+        fireEvent.click(screen.getByText('dialog.inventory.custom'));
+        await screen.findByRole('button', {
+            name: 'dialog.gallery_icons.emoji'
+        });
+        first.unmount();
+        render(dialog);
+        fireEvent.click(screen.getByText('dialog.inventory.custom'));
+        expect(
+            screen.getByRole('button', { name: 'dialog.gallery_icons.emoji' })
+        ).toBeDefined();
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(inventory).toHaveBeenCalledTimes(1);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'common.actions.refresh' })
+        );
+        await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    });
+
+    it('preloads the first custom previews before opening and stops queued work on logout', async () => {
+        const auth = useRuntimeStore.getState().auth;
+        vi.useFakeTimers();
+        vi.mocked(isTauri).mockReturnValue(true);
+        const list = vi.mocked(vrchatMediaRepository.getFileList);
+        const url = 'https://api.vrchat.cloud/api/1/file/';
+        list.mockClear().mockResolvedValue({
+            json: [
+                { id: 'file_c', imageUrl: url + 'file_c/1/file' },
+                { id: 'file_b', imageUrl: url + 'file_b/2/file' },
+                { id: 'file_a', imageUrl: url + 'file_a/3/file', frames: 4 }
+            ]
+        });
+        let finish!: () => void;
+        const paused = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        vi.spyOn(thumbnails, 'lookupUgcThumbnail').mockResolvedValue(undefined);
+        const refresh = vi
+            .spyOn(thumbnails, 'refreshUgcThumbnail')
+            .mockImplementation(async () => {
+                await paused;
+                return { kind: 'missing' as const };
+            });
+        try {
+            useRuntimeStore.setState({
+                auth: {
+                    ...auth,
+                    currentUserId: 'usr_a',
+                    currentUserEndpoint: 'https://api.vrchat.cloud/api/1'
+                }
+            });
+            const host = render(
+                <BoopEmojiDialog
+                    open={false}
+                    preloadCustom
+                    onOpenChange={vi.fn()}
+                    onSend={vi.fn()}
+                />
+            );
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(8100);
+            });
+            expect(list).not.toHaveBeenCalled();
+            host.rerender(
+                <BoopEmojiDialog
+                    open={false}
+                    preloadCustom
+                    isLocalUserVrcPlusSupporter
+                    onOpenChange={vi.fn()}
+                    onSend={vi.fn()}
+                />
+            );
+            expect(list).not.toHaveBeenCalled();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(8100);
+            });
+            expect(list).toHaveBeenCalledTimes(1);
+            expect(
+                refresh.mock.calls.map(([request]) => request.source.url)
+            ).toEqual([
+                url + 'file_a/3/file',
+                'https://api.vrchat.cloud/api/1/image/file_b/2/128'
+            ]);
+            act(() => useRuntimeStore.setState({ auth }));
+            await act(async () => {
+                finish();
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            expect(refresh).toHaveBeenCalledTimes(2);
+        } finally {
+            cleanup();
+            useRuntimeStore.setState({ auth });
+            finish();
+        }
+    });
+
+    it('does not show a previous account’s cached custom images while a new account loads', async () => {
+        const auth = useRuntimeStore.getState().auth;
+        const list = vi.mocked(vrchatMediaRepository.getFileList);
+        list.mockClear()
+            .mockResolvedValueOnce({
+                json: [
+                    {
+                        id: 'file_a',
+                        imageUrl: 'https://example.com/account-a.png'
+                    }
+                ]
+            })
+            .mockResolvedValueOnce({ json: [] });
+        try {
+            useRuntimeStore.setState({
+                auth: { ...auth, currentUserId: 'usr_a' }
+            });
+            render(
+                <BoopEmojiDialog
+                    open
+                    isLocalUserVrcPlusSupporter
+                    onOpenChange={vi.fn()}
+                    onSend={vi.fn()}
+                />
+            );
+            fireEvent.click(screen.getByText('dialog.inventory.custom'));
+            await screen.findByRole('button', {
+                name: 'dialog.gallery_icons.emoji'
+            });
+            act(() =>
+                useRuntimeStore.setState({
+                    auth: { ...auth, currentUserId: 'usr_b' }
+                })
+            );
+            expect(
+                screen.queryByRole('button', {
+                    name: 'dialog.gallery_icons.emoji'
+                })
+            ).toBeNull();
+            await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+        } finally {
+            cleanup();
+            useRuntimeStore.setState({ auth });
+        }
+    });
 
     it('plays custom sprite sheets while keeping static emoji and send IDs intact', async () => {
         const onSend = vi.fn();

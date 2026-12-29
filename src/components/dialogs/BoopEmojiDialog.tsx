@@ -1,16 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { BanIcon, CheckIcon, ImageIcon, RefreshCcwIcon } from 'lucide-react';
-import {
-    useCallback,
-    useEffect,
-    useLayoutEffect,
-    useRef,
-    useState,
-    type ReactNode
-} from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { FadeInImage } from '@/components/media/FadeInImage';
+import { toFullSizeImageUrl } from '@/components/media/fullscreenImageViewerUtils';
 import { GalleryEmojiImage } from '@/components/media/GalleryEmojiImage';
 import { useEmojiPreview } from '@/components/media/useEmojiPreview';
 import { TileShell } from '@/components/tile/TileShell';
@@ -23,7 +18,9 @@ import {
     resolveInventoryImageUrl,
     resolveInventoryName
 } from '@/domain/entities/inventory';
+import { queryKeys } from '@/lib/entityQueryCache';
 import { userFacingErrorMessage } from '@/lib/errorDisplay';
+import { queryClient } from '@/lib/queryClient';
 import { cn } from '@/lib/utils';
 import { isTauri } from '@/platform/tauri/assets';
 import vrchatMediaRepository, {
@@ -35,12 +32,18 @@ import {
     defaultBoopPreviewSrc
 } from '@/services/entityMediaService';
 import {
+    createUgcThumbnailRequest,
+    lookupUgcThumbnail,
+    refreshUgcThumbnail
+} from '@/services/ugcThumbnailService';
+import {
     TILE_CHECK,
     TILE_CHECK_ANCHOR,
     TILE_MOTION_STANDALONE
 } from '@/shared/constants/selectableTile';
 import { vrchatDefaultEmojis } from '@/shared/constants/vrchatDefaultEmojis';
 import { isRecord } from '@/shared/utils/record';
+import { useRuntimeStore } from '@/state/runtimeStore';
 import { HintTooltip } from '@/ui/hint-tooltip';
 import { Button } from '@/ui/shadcn/button';
 import {
@@ -60,6 +63,7 @@ type EmojiSource = (typeof EMOJI_SOURCES)[number];
 
 type BoopEmojiDialogProps = {
     open: boolean;
+    preloadCustom?: boolean;
     isLocalUserVrcPlusSupporter?: boolean;
     targetLabel?: string;
     sendDisabled?: boolean;
@@ -162,55 +166,100 @@ async function fetchInventoryEmojis(): Promise<BoopEmojiChoice[]> {
     return items.map(normalizeInventoryEmoji).filter((emoji) => emoji !== null);
 }
 
+const rowLoaders = {
+    recent: getRecentBoopEmojis,
+    custom: fetchCustomEmojis,
+    inventory: fetchInventoryEmojis
+};
+const emptyRows: BoopEmojiChoice[] = [];
+
+function rowQuery(
+    source: keyof typeof rowLoaders,
+    accountId: string | null,
+    endpoint: string
+) {
+    return {
+        queryKey: queryKeys.boopEmojiRows(source, {
+            userId: accountId,
+            endpoint
+        }),
+        queryFn: rowLoaders[source],
+        staleTime: source === 'recent' ? 0 : 120_000,
+        gcTime: 10 * 60_000,
+        retry: false,
+        refetchOnWindowFocus: false
+    };
+}
+
 function useEmojiRows(
-    fetchRows: () => Promise<BoopEmojiChoice[]>,
-    enabled: boolean
+    source: keyof typeof rowLoaders,
+    enabled: boolean,
+    preload = false
 ) {
     const { t } = useTranslation();
-    const [rows, setRows] = useState<BoopEmojiChoice[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-    const requestIdRef = useRef(0);
-    const failedMessageRef = useRef('');
-    useLayoutEffect(() => {
-        failedMessageRef.current = t(
-            'dialog.boop_dialog.failed_to_load_emojis'
-        );
-    });
-
-    const load = useCallback(async () => {
-        const requestId = ++requestIdRef.current;
-        setLoading(true);
-        setError('');
-        try {
-            const next = await fetchRows();
-            if (requestIdRef.current === requestId) {
-                setRows(next);
-            }
-        } catch (nextError) {
-            if (requestIdRef.current === requestId) {
-                setRows([]);
-                setError(
-                    userFacingErrorMessage(nextError, failedMessageRef.current)
-                );
-            }
-        } finally {
-            if (requestIdRef.current === requestId) {
-                setLoading(false);
-            }
-        }
-    }, [fetchRows]);
+    const accountId = useRuntimeStore((state) => state.auth.currentUserId);
+    const endpoint = useRuntimeStore((state) => state.auth.currentUserEndpoint);
+    const query = useQuery(
+        { ...rowQuery(source, accountId, endpoint), enabled },
+        queryClient
+    );
+    const rows = query.data ?? emptyRows;
 
     useEffect(() => {
-        if (enabled) {
-            load();
-            return;
-        }
-        requestIdRef.current += 1;
-        setLoading(false);
-    }, [enabled, load]);
+        if (!preload || !accountId || !isTauri()) return;
+        const timer = window.setTimeout(() => {
+            void queryClient.prefetchQuery(
+                rowQuery(source, accountId, endpoint)
+            );
+        }, 8_000);
+        return () => window.clearTimeout(timer);
+    }, [preload, accountId, endpoint, source]);
 
-    return { rows, loading, error, load };
+    useEffect(() => {
+        if (!preload || !accountId || !isTauri() || !rows.length) return;
+        let stopped = false;
+        const queue = rows.slice(0, 18);
+        async function worker(user: string) {
+            while (!stopped) {
+                const row = queue.shift();
+                if (!row) return;
+                // Match GalleryEmojiImage's original sprite sheet and the
+                // static tile's entity-specific thumbnail exactly.
+                const request = createUgcThumbnailRequest(
+                    row.animation
+                        ? toFullSizeImageUrl(row.imageUrl)
+                        : row.imageUrl,
+                    user,
+                    endpoint,
+                    row.animation ? '' : `${row.kind}:${row.id}`
+                );
+                if (!request) continue;
+                const cached = await lookupUgcThumbnail(request);
+                if (stopped) return;
+                await refreshUgcThumbnail(request, cached, false);
+            }
+        }
+        void Promise.all([worker(accountId), worker(accountId)]).catch(() => {
+            // Visible tiles still perform their normal lookup on demand.
+        });
+        return () => {
+            stopped = true;
+        };
+    }, [preload, accountId, endpoint, rows]);
+
+    return {
+        rows,
+        loading: query.isLoading,
+        fetching: query.isFetching,
+        error:
+            enabled && query.error
+                ? userFacingErrorMessage(
+                      query.error,
+                      t('dialog.boop_dialog.failed_to_load_emojis')
+                  )
+                : '',
+        load: () => void query.refetch({ cancelRefetch: false })
+    };
 }
 
 function EmojiChoice({
@@ -404,6 +453,7 @@ const tabTriggerClassName = 'min-w-28 flex-none px-3';
 
 export function BoopEmojiDialog({
     open,
+    preloadCustom = false,
     isLocalUserVrcPlusSupporter = false,
     targetLabel = '',
     sendDisabled = false,
@@ -417,12 +467,13 @@ export function BoopEmojiDialog({
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState('');
     const [previewRetry, setPreviewRetry] = useState(0);
-    const recent = useEmojiRows(getRecentBoopEmojis, open);
+    const recent = useEmojiRows('recent', open);
     const custom = useEmojiRows(
-        fetchCustomEmojis,
-        open && isLocalUserVrcPlusSupporter
+        'custom',
+        open && isLocalUserVrcPlusSupporter,
+        preloadCustom && isLocalUserVrcPlusSupporter
     );
-    const inventory = useEmojiRows(fetchInventoryEmojis, open);
+    const inventory = useEmojiRows('inventory', open);
     const recentChoices = recent.rows.map((saved) => {
         if (saved.kind === 'default') return saved;
         const source = saved.kind === 'file' ? custom : inventory;
@@ -567,7 +618,7 @@ export function BoopEmojiDialog({
                                         variant="outline"
                                         size="icon-sm"
                                         disabled={
-                                            refreshable.loading || sending
+                                            refreshable.fetching || sending
                                         }
                                         onClick={refreshable.load}
                                     >

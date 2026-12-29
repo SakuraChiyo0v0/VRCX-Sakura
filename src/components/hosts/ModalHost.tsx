@@ -271,6 +271,7 @@ export function ModalHost() {
                 </DialogContent>
             </Dialog>
             <BoopEmojiDialog
+                preloadCustom
                 open={boopDialog.open}
                 isLocalUserVrcPlusSupporter={isLocalUserVrcPlusSupporter}
                 targetLabel={boopDialog.targetLabel}
