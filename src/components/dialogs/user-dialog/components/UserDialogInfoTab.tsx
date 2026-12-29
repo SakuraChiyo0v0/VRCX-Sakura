@@ -82,6 +82,10 @@ import {
     ProfileHistoryButton,
     UserDialogProfileHistory
 } from './UserDialogProfileHistory';
+import {
+    isProfileTextSelection,
+    ProfileTextCopyButton
+} from './UserDialogTextCopy';
 
 type OpenGroupDialog =
     (typeof import('@/services/dialogService'))['openGroupDialog'];
@@ -341,30 +345,47 @@ function TextScroll({
 }) {
     return (
         <div className={cn('max-h-52 overflow-auto', className)}>
-            <pre className="text-muted-foreground m-0 min-w-0 font-sans text-xs whitespace-pre-wrap">
+            <pre className="text-muted-foreground m-0 min-w-0 cursor-text font-sans text-xs whitespace-pre-wrap select-text">
                 {children || '\u2014'}
             </pre>
         </div>
     );
 }
 
-function AdaptiveTextBlock({
-    children,
-    className
+function NoteRow({
+    label,
+    text,
+    showLabel,
+    onEdit
 }: {
-    children?: ReactNode;
-    className?: string;
+    label: string;
+    text: string;
+    showLabel: boolean;
+    onEdit?: () => void;
 }) {
     return (
-        <div
-            className={cn(
-                'max-h-40 min-h-7 overflow-auto rounded-md',
-                className
-            )}
-        >
-            <pre className="text-muted-foreground m-0 min-w-0 font-sans text-xs whitespace-pre-wrap">
-                {children || '\u2014'}
-            </pre>
+        <div className="flex min-w-0 items-start gap-2 py-2">
+            <div
+                role="button"
+                tabIndex={0}
+                className="focus-visible:border-ring focus-visible:ring-ring/50 -m-2 min-w-0 flex-1 rounded-md p-2 text-left transition-colors outline-none hover:bg-(--state-hover-surface) focus-visible:ring-3"
+                onClick={(event) => {
+                    if (!isProfileTextSelection(event)) {
+                        onEdit?.();
+                    }
+                }}
+                onKeyDown={(event) => handlePanelKeyDown(event, onEdit)}
+            >
+                {showLabel ? (
+                    <span className="text-content-tertiary mb-1 block truncate text-xs">
+                        {label}
+                    </span>
+                ) : null}
+                <pre className="text-muted-foreground m-0 max-h-40 min-h-7 min-w-0 cursor-text overflow-auto font-sans text-xs whitespace-pre-wrap select-text">
+                    {text}
+                </pre>
+            </div>
+            <ProfileTextCopyButton label={label} text={text} />
         </div>
     );
 }
@@ -543,7 +564,7 @@ function UserDialogPresenceSection({
     );
 }
 
-function UserDialogNotesPanel({
+export function UserDialogNotesPanel({
     profile,
     hideUserNotes,
     memo,
@@ -551,7 +572,8 @@ function UserDialogNotesPanel({
     onEditMemo
 }: UserDialogNotesSectionProps) {
     const { t } = useTranslation();
-    const showNote = Boolean(profile.note && !hideUserNotes);
+    const note = hideUserNotes ? '' : (profile.note ?? '');
+    const showNote = Boolean(note);
     const showMemo = Boolean(memo && !hideUserMemos);
 
     if (!showNote && !showMemo) {
@@ -567,39 +589,23 @@ function UserDialogNotesPanel({
 
     return (
         <InfoPanel title={title}>
-            <div
-                role="button"
-                tabIndex={0}
-                className="focus-visible:border-ring focus-visible:ring-ring/50 -mx-2 rounded-md p-2 text-left transition-colors outline-none hover:bg-(--state-hover-surface) focus-visible:ring-3"
-                onClick={onEditMemo}
-                onKeyDown={(event) => handlePanelKeyDown(event, onEditMemo)}
-            >
-                <div className="flex min-w-0 flex-col gap-3">
-                    {showNote ? (
-                        <div className="min-w-0">
-                            {showBoth ? (
-                                <span className="text-content-tertiary mb-1 block truncate text-xs">
-                                    {t('dialog.user.info.note')}
-                                </span>
-                            ) : null}
-                            <AdaptiveTextBlock>
-                                {profile.note}
-                            </AdaptiveTextBlock>
-                        </div>
-                    ) : null}
-                    {showBoth ? <Separator /> : null}
-                    {showMemo ? (
-                        <div className="min-w-0">
-                            {showBoth ? (
-                                <span className="text-content-tertiary mb-1 block truncate text-xs">
-                                    {t('dialog.user.info.memo')}
-                                </span>
-                            ) : null}
-                            <AdaptiveTextBlock>{memo}</AdaptiveTextBlock>
-                        </div>
-                    ) : null}
-                </div>
-            </div>
+            {showNote ? (
+                <NoteRow
+                    label={t('dialog.user.info.note')}
+                    text={note}
+                    showLabel={showBoth}
+                    onEdit={onEditMemo}
+                />
+            ) : null}
+            {showBoth ? <Separator /> : null}
+            {showMemo ? (
+                <NoteRow
+                    label={t('dialog.user.info.memo')}
+                    text={memo}
+                    showLabel={showBoth}
+                    onEdit={onEditMemo}
+                />
+            ) : null}
         </InfoPanel>
     );
 }
@@ -792,40 +798,38 @@ export function UserDialogBioPanel({
                 <InfoPanel
                     title={t('dialog.user.info.bio')}
                     action={
-                        onEditBio || onOpenHistory ? (
-                            <div className="flex items-center gap-1">
-                                {action}
-                                {onOpenHistory ? (
-                                    <ProfileHistoryButton
-                                        field="bio"
-                                        onOpen={onOpenHistory}
+                        <div className="flex items-center gap-1">
+                            {action}
+                            <ProfileTextCopyButton
+                                label={t('dialog.user.info.bio')}
+                                text={text}
+                            />
+                            {onOpenHistory ? (
+                                <ProfileHistoryButton
+                                    field="bio"
+                                    onOpen={onOpenHistory}
+                                />
+                            ) : null}
+                            {onEditBio ? (
+                                <Tooltip>
+                                    <TooltipTrigger
+                                        render={
+                                            <Button
+                                                type="button"
+                                                size="icon-xs"
+                                                variant="ghost"
+                                                className="text-muted-foreground"
+                                                aria-label={editLabel}
+                                                onClick={onEditBio}
+                                            >
+                                                <PencilIcon data-icon="inline-start" />
+                                            </Button>
+                                        }
                                     />
-                                ) : null}
-                                {onEditBio ? (
-                                    <Tooltip>
-                                        <TooltipTrigger
-                                            render={
-                                                <Button
-                                                    type="button"
-                                                    size="icon-xs"
-                                                    variant="ghost"
-                                                    className="text-muted-foreground"
-                                                    aria-label={editLabel}
-                                                    onClick={onEditBio}
-                                                >
-                                                    <PencilIcon data-icon="inline-start" />
-                                                </Button>
-                                            }
-                                        />
-                                        <TooltipContent>
-                                            {editLabel}
-                                        </TooltipContent>
-                                    </Tooltip>
-                                ) : null}
-                            </div>
-                        ) : (
-                            action
-                        )
+                                    <TooltipContent>{editLabel}</TooltipContent>
+                                </Tooltip>
+                            ) : null}
+                        </div>
                     }
                 >
                     {meta}

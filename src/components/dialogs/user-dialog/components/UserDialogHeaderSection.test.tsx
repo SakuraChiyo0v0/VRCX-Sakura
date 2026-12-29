@@ -8,6 +8,7 @@ import {
     screen,
     within
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { InventoryItemRecord } from '@/repositories/vrchatMediaRepository';
@@ -412,6 +413,33 @@ describe('UserDialogHeaderSection appearance visibility', () => {
 describe('UserDialogHeaderSection status message history', () => {
     const label = 'dialog.user.profile_history.signature_title';
 
+    it('copies pronouns and the full signature without editing or opening history', async () => {
+        const user = userEvent.setup();
+        const model = createHeaderModel();
+        model.pronounsText = 'they / them';
+        model.profile.statusDescription = 'Making tea\nBack soon';
+        const commands = createHeaderCommands();
+        commands.onEditSelfStatus = vi.fn();
+        commands.onOpenSignatureHistory = vi.fn();
+        render(
+            <UserDialogHeaderSection
+                headerModel={model}
+                headerCommands={commands}
+            />
+        );
+        const [pronouns, signature] = screen.getAllByRole('button', {
+            name: 'accessibility.copy_value'
+        });
+        await user.click(pronouns!);
+        expect(await navigator.clipboard.readText()).toBe(model.pronounsText);
+        await user.click(signature!);
+        expect(await navigator.clipboard.readText()).toBe(
+            model.profile.statusDescription
+        );
+        expect(commands.onEditSelfStatus).not.toHaveBeenCalled();
+        expect(commands.onOpenSignatureHistory).not.toHaveBeenCalled();
+    });
+
     it('opens history beside a friend’s message even after the message is cleared', () => {
         const model = createHeaderModel();
         model.isCurrentUser = false;
@@ -445,6 +473,9 @@ describe('UserDialogHeaderSection status message history', () => {
         expect(
             screen.getByText('dialog.user.profile_history.empty_signature')
         ).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'accessibility.copy_value' })
+        ).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: label }));
         expect(commands.onOpenSignatureHistory).toHaveBeenCalledTimes(2);
     });

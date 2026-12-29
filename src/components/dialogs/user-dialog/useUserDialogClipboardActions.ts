@@ -11,7 +11,8 @@ export function useUserDialogClipboardActions() {
         return copyTextToClipboard(text, {
             successMessage: t('dialog.user.dynamic.value_copied', {
                 value: label
-            })
+            }),
+            errorMessage: t('dialog.launch.copy.failed')
         });
     }
 

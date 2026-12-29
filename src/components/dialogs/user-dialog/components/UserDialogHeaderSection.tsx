@@ -81,6 +81,10 @@ import {
 import { UserDialogHeaderMedia } from './UserDialogHeaderMedia';
 import { UserDialogProfileDecorationImage } from './UserDialogProfileDecorationImage';
 import { ProfileHistoryButton } from './UserDialogProfileHistory';
+import {
+    isProfileTextSelection,
+    ProfileTextCopyButton
+} from './UserDialogTextCopy';
 
 const displayNameMaxFontSizePx = 18;
 const displayNameMinFontSizePx = 12;
@@ -651,7 +655,7 @@ export function UserDialogHeaderSection({
     const signatureContent = (
         <>
             <HeaderRowIcon icon={<PencilIcon />} className="mt-0.5" />
-            <span className="min-w-0 wrap-anywhere">
+            <span className="min-w-0 cursor-text wrap-anywhere select-text">
                 {signature.trim()
                     ? signature
                     : t('dialog.user.profile_history.empty_signature')}
@@ -979,23 +983,29 @@ export function UserDialogHeaderSection({
                             icon={pronounsText ? undefined : <UserRoundIcon />}
                         >
                             {pronounsText ? (
-                                <Tooltip>
-                                    <TooltipTrigger
-                                        render={
-                                            <span className="flex min-w-0 cursor-default items-center gap-2">
-                                                <HeaderRowIcon
-                                                    icon={<UserRoundIcon />}
-                                                />
-                                                <span className="min-w-0 truncate">
-                                                    {pronounsText}
+                                <div className="flex min-w-0 items-center gap-1">
+                                    <Tooltip>
+                                        <TooltipTrigger
+                                            render={
+                                                <span className="flex min-w-0 cursor-default items-center gap-2">
+                                                    <HeaderRowIcon
+                                                        icon={<UserRoundIcon />}
+                                                    />
+                                                    <span className="min-w-0 cursor-text truncate select-text">
+                                                        {pronounsText}
+                                                    </span>
                                                 </span>
-                                            </span>
-                                        }
+                                            }
+                                        />
+                                        <TooltipContent>
+                                            {t('dialog.user.pronouns')}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                    <ProfileTextCopyButton
+                                        label={t('dialog.user.pronouns')}
+                                        text={pronounsText}
                                     />
-                                    <TooltipContent>
-                                        {t('dialog.user.pronouns')}
-                                    </TooltipContent>
-                                </Tooltip>
+                                </div>
                             ) : null}
                             <PreviousDisplayNamesBadge
                                 names={previousDisplayNames}
@@ -1068,7 +1078,11 @@ export function UserDialogHeaderSection({
                                 variant="ghost"
                                 className="hover:text-foreground h-auto max-h-24 min-w-0 flex-1 items-start justify-start gap-2 overflow-auto p-0 text-left text-sm whitespace-pre-wrap hover:bg-transparent"
                                 title={t('dialog.user.actions.edit_status')}
-                                onClick={onEditSelfStatus}
+                                onClick={(event) => {
+                                    if (!isProfileTextSelection(event)) {
+                                        onEditSelfStatus();
+                                    }
+                                }}
                             >
                                 {signatureContent}
                             </Button>
@@ -1077,6 +1091,12 @@ export function UserDialogHeaderSection({
                                 {signatureContent}
                             </div>
                         )}
+                        <ProfileTextCopyButton
+                            label={t(
+                                'dialog.user.profile_history.fields.status_description'
+                            )}
+                            text={signature}
+                        />
                         {onOpenSignatureHistory ? (
                             <ProfileHistoryButton
                                 field="statusDescription"

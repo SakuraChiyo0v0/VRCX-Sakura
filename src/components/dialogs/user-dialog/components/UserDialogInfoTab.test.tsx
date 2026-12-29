@@ -15,11 +15,20 @@ vi.mock('@/components/economy/useEconomyBalance', () => ({
     useEconomyBalance: () => ({ data: 2450, refetch: vi.fn() })
 }));
 
+vi.mock('@/services/translationService', () => ({
+    getTranslationConfig: async () => ({ bioLanguage: 'zh-CN' }),
+    translateTextDetailed: async () => ({
+        text: '你好！\n第二行',
+        detectedSourceLang: 'en'
+    })
+}));
+
 import { useAssistantChatStore } from '@/state/assistantChatStore';
 
 import {
     UserDialogActivitySummaryPanel,
-    UserDialogBioPanel
+    UserDialogBioPanel,
+    UserDialogNotesPanel
 } from './UserDialogInfoTab';
 
 afterEach(cleanup);
@@ -305,7 +314,62 @@ describe('UserDialogActivitySummaryPanel', () => {
     });
 });
 
+describe('UserDialogNotesPanel', () => {
+    it('copies only visible notes and keeps selection separate from editing', async () => {
+        const user = userEvent.setup();
+        const onEditMemo = vi.fn();
+        const props = {
+            profile: { id: 'usr_test', note: 'Online\nsecond line' },
+            memo: 'Local only',
+            hideUserNotes: false,
+            hideUserMemos: false,
+            onEditMemo
+        };
+        const { rerender } = render(<UserDialogNotesPanel {...props} />);
+        const copy = { name: 'accessibility.copy_value' };
+        const [online, local] = screen.getAllByRole('button', copy);
+        await user.click(online!);
+        expect(await navigator.clipboard.readText()).toBe(props.profile.note);
+        await user.click(local!);
+        expect(await navigator.clipboard.readText()).toBe(props.memo);
+        const text = screen.getByText(props.memo);
+        window.getSelection()?.selectAllChildren(text);
+        fireEvent.click(text, { detail: 1 });
+        expect(onEditMemo).not.toHaveBeenCalled();
+        window.getSelection()?.removeAllRanges();
+        await user.click(text);
+        expect(onEditMemo).toHaveBeenCalledOnce();
+        rerender(<UserDialogNotesPanel {...props} hideUserMemos />);
+        await user.click(screen.getByRole('button', copy));
+        expect(await navigator.clipboard.readText()).toBe(props.profile.note);
+        rerender(
+            <UserDialogNotesPanel {...props} hideUserNotes hideUserMemos />
+        );
+        expect(screen.queryByRole('button', copy)).toBeNull();
+    });
+});
+
 describe('UserDialogBioPanel', () => {
+    it('copies the displayed bio with its line breaks', async () => {
+        const user = userEvent.setup();
+        render(
+            <UserDialogBioPanel
+                profile={{ id: 'usr_test', bio: 'Helloǃ\n第二行' }}
+            />
+        );
+        const copy = screen.getByRole('button', {
+            name: 'accessibility.copy_value'
+        });
+        await user.click(copy);
+        expect(await navigator.clipboard.readText()).toBe('Hello!\n第二行');
+        await user.click(
+            screen.getByRole('button', { name: 'translation.translate' })
+        );
+        await screen.findByText('你好！ 第二行');
+        await user.click(copy);
+        expect(await navigator.clipboard.readText()).toBe('你好！\n第二行');
+    });
+
     it('can open old revisions after the current bio is cleared', () => {
         const openHistory = vi.fn();
         render(
@@ -335,6 +399,9 @@ describe('UserDialogBioPanel', () => {
             />
         );
         expect(screen.getByText('dialog.user.info.bio')).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'accessibility.copy_value' })
+        ).toBeNull();
     });
 
     it('offers bio editing only when an edit handler is provided', () => {
