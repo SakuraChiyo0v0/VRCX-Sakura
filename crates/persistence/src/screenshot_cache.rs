@@ -22,6 +22,16 @@ pub const SCREENSHOT_LIBRARY_INDEX_VERSION: i64 = 3;
 pub const NAS_INDEX_VERSION: i64 = -1;
 
 #[derive(Clone, Debug)]
+pub struct BackfillIndexEntry {
+    pub path: PathBuf,
+    pub size_bytes: i64,
+    pub modified_at: i64,
+    pub index_version: i64,
+    pub metadata_json: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 pub struct ScreenshotLibraryEntry {
     pub scan_root: String,
     pub path: String,
@@ -190,6 +200,37 @@ impl MetadataCacheDb {
             .library_index
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Snapshot the index, releasing the connection before any filesystem or history work.
+    pub fn backfill_entries(
+        &self,
+        root: &str,
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<BackfillIndexEntry>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT path, size_bytes, modified_at, index_version, metadata_json, error
+                 FROM screenshot_files WHERE scan_root = ?1 ORDER BY path",
+                )
+                .map_err(Error::sqlite)?;
+            let rows = stmt
+                .query_map([root], |row| {
+                    Ok(BackfillIndexEntry {
+                        path: PathBuf::from(row.get::<_, String>(0)?),
+                        size_bytes: row.get(1)?,
+                        modified_at: row.get(2)?,
+                        index_version: row.get(3)?,
+                        metadata_json: row.get(4)?,
+                        error: row.get(5)?,
+                    })
+                })
+                .map_err(Error::sqlite)?;
+            rows.take_while(|_| !cancelled.load(Ordering::Acquire))
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Error::sqlite)
+        })
     }
 
     pub fn archive_candidates(

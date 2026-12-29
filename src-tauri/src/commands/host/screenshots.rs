@@ -84,11 +84,12 @@ pub async fn app__preview_screenshot_backfill(
     folder: String,
     include_subfolders: bool,
     account: String,
+    use_index: bool,
 ) -> Result<Option<ScreenshotBackfillReport>, AppError> {
     require_host_capability(HostCapability::ScreenshotCache)?;
     let screenshots = state.runtime_host().screenshots().clone();
     run_blocking("preview screenshot backfill", move || {
-        screenshots.preview_backfill(folder, include_subfolders, account)
+        screenshots.preview_backfill(folder, include_subfolders, account, use_index)
     })
     .await
 }

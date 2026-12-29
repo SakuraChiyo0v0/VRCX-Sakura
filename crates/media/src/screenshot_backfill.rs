@@ -201,6 +201,14 @@ impl Candidate {
         }))
     }
 
+    pub fn matches_index_version(&self, size_bytes: i64, modified_ms: i64) -> bool {
+        i64::try_from(self.size) == Ok(size_bytes)
+            && self
+                .modified
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .is_ok_and(|time| time.as_millis() as i64 == modified_ms)
+    }
+
     pub fn write(&self, path: &Path, mut metadata: Value) -> io::Result<()> {
         if Self::inspect(path).as_ref() != Ok(self) {
             return Err(io::Error::other("screenshot changed"));

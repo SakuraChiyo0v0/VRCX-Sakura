@@ -45,10 +45,24 @@ pub struct ScreenshotLibraryScanStatus {
     pub last_scan_at: Option<String>,
 }
 
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ScreenshotBackfillPhase {
+    #[default]
+    Index,
+    Scanning,
+    Matching,
+    Writing,
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenshotBackfillProgress {
     pub id: u32,
+    pub phase: ScreenshotBackfillPhase,
+    pub folder: Option<String>,
     pub processed: u32,
     pub total: u32,
 }

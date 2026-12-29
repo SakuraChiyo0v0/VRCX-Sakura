@@ -4931,11 +4931,12 @@ export const commands = {
         folder: string,
         includeSubfolders: boolean,
         account: string,
+        useIndex: boolean,
         options?: InvokeOptions
     ) =>
         __TAURI_INVOKE<ScreenshotBackfillReport | null>(
             'app__preview_screenshot_backfill',
-            { folder, includeSubfolders, account },
+            { folder, includeSubfolders, account, useIndex },
             options
         ),
     appCancelScreenshotBackfillCheck: (options?: InvokeOptions) =>
@@ -10718,8 +10719,16 @@ export type SavedLoginParamsSnapshot = {
     username: string;
 };
 
+export type ScreenshotBackfillPhase =
+    | 'index'
+    | 'scanning'
+    | 'matching'
+    | 'writing';
+
 export type ScreenshotBackfillProgress = {
     id: number;
+    phase: ScreenshotBackfillPhase;
+    folder: string | null;
     processed: number;
     total: number;
 };
@@ -10727,6 +10736,7 @@ export type ScreenshotBackfillProgress = {
 export type ScreenshotBackfillReport = {
     id: number;
     directory: string;
+    indexed: boolean;
     eligible: number;
     unsupported: number;
     damaged: number;

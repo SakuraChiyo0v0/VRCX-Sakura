@@ -31,6 +31,7 @@ vi.mock('react-i18next', () => ({
 const report = {
     id: 4,
     directory: '/photos/sub',
+    indexed: true,
     eligible: 3,
     skipped: 2,
     noHistory: 2,
@@ -93,18 +94,20 @@ describe('screenshot backfill', () => {
         );
         expect(screen.getByText('/archive')).toBeTruthy();
         expect(screen.getByText('cloud')).toBeTruthy();
-        await user.click(screen.getByRole('switch'));
+        await user.click(screen.getByRole('switch', { name: 'subfolders' }));
         await user.click(screen.getByText('check'));
 
         await screen.findByText('review_ready 3');
         expect(commands.appPreviewScreenshotBackfill).toHaveBeenCalledWith(
             '/archive',
             false,
-            'usr_b'
+            'usr_b',
+            true
         );
         expect(screen.getByText('review_checked 5')).toBeTruthy();
         expect(screen.getByText('noHistory')).toBeTruthy();
         expect(screen.queryByText('missingTime')).toBeNull();
+        expect(screen.getByText('index_review')).toBeTruthy();
         expect(screen.getByText('historyHint')).toBeTruthy();
         expect(screen.getByText('privacy')).toBeTruthy();
         expect(commands.appRunScreenshotBackfill).not.toHaveBeenCalled();
@@ -114,11 +117,15 @@ describe('screenshot backfill', () => {
         act(() => {
             handleScreenshotBackfillProgressEvent({
                 id: 9,
+                phase: 'writing',
+                folder: null,
                 processed: 2,
                 total: 3
             });
             handleScreenshotBackfillProgressEvent({
                 id: 4,
+                phase: 'writing',
+                folder: null,
                 processed: 1,
                 total: 3
             });
@@ -166,9 +173,24 @@ describe('screenshot backfill', () => {
 
         await user.click(screen.getByText('check'));
         await screen.findByText('checking');
+        expect(screen.getByText('reading_index')).toBeTruthy();
         act(() => {
             handleScreenshotBackfillProgressEvent({
                 id: 11,
+                phase: 'scanning',
+                folder: '/elsewhere/2026-12',
+                processed: 12,
+                total: 0
+            });
+        });
+        expect(screen.getByText('scanning 12')).toBeTruthy();
+        expect(screen.getByText('/elsewhere/2026-12')).toBeTruthy();
+        expect(screen.queryByText('12 / 0')).toBeNull();
+        act(() => {
+            handleScreenshotBackfillProgressEvent({
+                id: 11,
+                phase: 'matching',
+                folder: null,
                 processed: 50,
                 total: 200
             });
@@ -176,6 +198,7 @@ describe('screenshot backfill', () => {
         expect(screen.getByText('50 / 200')).toBeTruthy();
         commands.appCancelScreenshotBackfillCheck.mockResolvedValue(null);
         await user.click(screen.getByText('cancel'));
+        expect(screen.getByText('stopping_check')).toBeTruthy();
         expect(commands.appCancelScreenshotBackfillCheck).toHaveBeenCalled();
         commands.appCancelScreenshotBackfill.mockResolvedValue(null);
         await act(async () => {
@@ -189,12 +212,14 @@ describe('screenshot backfill', () => {
             ...report,
             eligible: 0
         });
+        await user.click(screen.getByRole('switch', { name: 'use_index' }));
         await user.click(screen.getByText('check'));
         await screen.findByText('review_none');
         expect(commands.appPreviewScreenshotBackfill).toHaveBeenCalledWith(
             '/elsewhere',
             true,
-            'usr_a'
+            'usr_a',
+            false
         );
         expect(screen.queryByText('privacy')).toBeNull();
         expect(screen.queryByText(/^write/)).toBeNull();

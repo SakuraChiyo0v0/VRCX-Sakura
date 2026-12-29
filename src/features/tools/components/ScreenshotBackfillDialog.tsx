@@ -33,6 +33,7 @@ import {
     SelectTrigger,
     SelectValue
 } from '@/ui/shadcn/select';
+import { Spinner } from '@/ui/shadcn/spinner';
 import { Switch } from '@/ui/shadcn/switch';
 
 const steps = ['setup', 'review', 'writing', 'done'] as const;
@@ -94,6 +95,7 @@ export function ScreenshotBackfillDialog({
     const [account, setAccount] = useState('');
     const [folder, setFolder] = useState('');
     const [picked, setPicked] = useState('');
+    const [useIndex, setUseIndex] = useState(true);
     const [includeSubfolders, setIncludeSubfolders] = useState(true);
     const [report, setReport] = useState<ScreenshotBackfillReport | null>(null);
     const [progress, setProgress] = useState<ScreenshotBackfillProgress | null>(
@@ -107,11 +109,12 @@ export function ScreenshotBackfillDialog({
     const reportId = report?.id;
 
     useEffect(() => {
-        if (!checking && step !== 'writing') return;
+        if (step !== 'writing') return;
         return subscribeScreenshotBackfillProgress((value) => {
-            if (checking || value.id === reportId) setProgress(value);
+            if (value.phase === 'writing' && value.id === reportId)
+                setProgress(value);
         });
-    }, [checking, step, reportId]);
+    }, [step, reportId]);
 
     async function run(task: () => Promise<void>) {
         setBusy(true);
@@ -129,6 +132,8 @@ export function ScreenshotBackfillDialog({
         setStep('setup');
         setAccount('');
         setAccounts([]);
+        setUseIndex(true);
+        setStopping(false);
         setPicked('');
         setReport(null);
         void run(async () => {
@@ -162,12 +167,19 @@ export function ScreenshotBackfillDialog({
         const attempt = ++checkRun.current;
         setProgress(null);
         setChecking(true);
+        setStopping(false);
+        const unsubscribe = subscribeScreenshotBackfillProgress((value) => {
+            if (attempt === checkRun.current && value.phase !== 'writing') {
+                setProgress(value);
+            }
+        });
         void run(async () => {
             try {
                 const result = await commands.appPreviewScreenshotBackfill(
                     folder,
                     includeSubfolders,
-                    account
+                    account,
+                    useIndex
                 );
                 if (!result) return;
                 if (attempt !== checkRun.current) {
@@ -177,7 +189,9 @@ export function ScreenshotBackfillDialog({
                 setReport(result);
                 setStep('review');
             } finally {
+                unsubscribe();
                 setChecking(false);
+                setStopping(false);
             }
         });
     }
@@ -224,9 +238,11 @@ export function ScreenshotBackfillDialog({
 
     function cancelCheck() {
         checkRun.current++;
-        commands
-            .appCancelScreenshotBackfillCheck()
-            .catch((e) => setError(String(e)));
+        setStopping(true);
+        commands.appCancelScreenshotBackfillCheck().catch((e) => {
+            setStopping(false);
+            setError(String(e));
+        });
     }
 
     function close() {
@@ -265,7 +281,11 @@ export function ScreenshotBackfillDialog({
     const outcomeRows = countRows(outcomes);
     const current = steps.indexOf(step) + 1;
     const percent =
-        progress && (progress.processed / Math.max(progress.total, 1)) * 100;
+        progress && progress.total > 0
+            ? (progress.processed / progress.total) * 100
+            : null;
+    const scanning = progress?.phase === 'scanning';
+    const currentFolder = progress?.folder ?? folder;
 
     return (
         <Dialog
@@ -291,25 +311,20 @@ export function ScreenshotBackfillDialog({
                             total: steps.length
                         })}
                     />
-                    {step === 'setup' && (
+                    {step === 'setup' && !checking && (
                         <WizardStep
                             title={text('setup_title')}
                             description={text('setup_description')}
                             actions={
                                 <>
-                                    <Button
-                                        variant="outline"
-                                        onClick={checking ? cancelCheck : close}
-                                    >
+                                    <Button variant="outline" onClick={close}>
                                         {text('cancel')}
                                     </Button>
                                     <Button
                                         disabled={busy || !account || !folder}
                                         onClick={check}
                                     >
-                                        {checking
-                                            ? text('checking')
-                                            : text('check')}
+                                        {text('check')}
                                     </Button>
                                 </>
                             }
@@ -378,6 +393,22 @@ export function ScreenshotBackfillDialog({
                                     </FieldDescription>
                                 </FieldContent>
                             </Field>
+                            <Field orientation="horizontal">
+                                <Switch
+                                    id="screenshot-backfill-index"
+                                    checked={useIndex}
+                                    disabled={busy}
+                                    onCheckedChange={setUseIndex}
+                                />
+                                <FieldContent>
+                                    <FieldLabel htmlFor="screenshot-backfill-index">
+                                        {text('use_index')}
+                                    </FieldLabel>
+                                    <FieldDescription>
+                                        {text('index_hint')}
+                                    </FieldDescription>
+                                </FieldContent>
+                            </Field>
                             {accounts.length > 1 ? (
                                 <Field>
                                     <FieldLabel>{text('account')}</FieldLabel>
@@ -426,20 +457,63 @@ export function ScreenshotBackfillDialog({
                                     </p>
                                 )
                             )}
-                            {checking && (
-                                <Progress value={percent}>
-                                    <ProgressLabel className="text-muted-foreground text-sm font-normal">
-                                        {text('checking_label')}
-                                    </ProgressLabel>
-                                    <ProgressValue>
-                                        {() =>
-                                            progress
-                                                ? `${progress.processed} / ${progress.total}`
-                                                : ''
-                                        }
-                                    </ProgressValue>
-                                </Progress>
-                            )}
+                        </WizardStep>
+                    )}
+                    {step === 'setup' && checking && (
+                        <WizardStep
+                            title={text('checking')}
+                            description={text('setup_description')}
+                            actions={
+                                <Button
+                                    variant="outline"
+                                    disabled={stopping}
+                                    onClick={cancelCheck}
+                                >
+                                    {text(
+                                        stopping ? 'stopping_check' : 'cancel'
+                                    )}
+                                </Button>
+                            }
+                        >
+                            <div className="flex min-w-0 flex-col gap-3 py-2">
+                                {progress && percent !== null ? (
+                                    <Progress value={percent}>
+                                        <ProgressLabel className="text-sm font-medium">
+                                            {text('matching')}
+                                        </ProgressLabel>
+                                        <ProgressValue>
+                                            {() =>
+                                                `${progress.processed} / ${progress.total}`
+                                            }
+                                        </ProgressValue>
+                                    </Progress>
+                                ) : (
+                                    <div
+                                        role="status"
+                                        className="flex items-center gap-2 text-sm"
+                                    >
+                                        <Spinner
+                                            aria-hidden="true"
+                                            className="text-primary"
+                                        />
+                                        {scanning
+                                            ? text('scanning', {
+                                                  count: progress.processed
+                                              })
+                                            : text(
+                                                  useIndex
+                                                      ? 'reading_index'
+                                                      : 'starting_scan'
+                                              )}
+                                    </div>
+                                )}
+                                <span
+                                    className="text-muted-foreground text-xs break-all"
+                                    title={currentFolder}
+                                >
+                                    {currentFolder}
+                                </span>
+                            </div>
                         </WizardStep>
                     )}
                     {step === 'review' && report && (
@@ -480,6 +554,11 @@ export function ScreenshotBackfillDialog({
                             <p className="text-muted-foreground text-xs break-all">
                                 {report.directory}
                             </p>
+                            {report.indexed && (
+                                <p className="text-muted-foreground text-xs">
+                                    {text('index_review')}
+                                </p>
+                            )}
                             {skippedRows.length > 0 && (
                                 <div className="flex flex-col gap-2">
                                     <span className="text-sm font-medium">
