@@ -172,7 +172,11 @@ fn screenshot_backfill_scopes_history_and_isolates_failures() -> Result<()> {
     let edited = r#"{"application":"VRCX","author":{"id":"usr_me"},"world":{"id":"wrld_test"}}"#;
     assert!(write_vrcx_metadata(edited, changed.to_str().unwrap()));
     let before = fs::read(&changed)?;
-    let result = preview.execute(&stop, |_| {}, |path| refresh_entry(&cache, root, path));
+    let result = preview.execute(
+        &stop,
+        |_| {},
+        |path| refresh_entry(&cache, root, path).map_err(Into::into),
+    );
     assert_eq!(
         (result.written, result.failed, result.refresh_failed),
         (1, 1, false)
@@ -203,7 +207,7 @@ fn screenshot_backfill_scopes_history_and_isolates_failures() -> Result<()> {
 
 #[test]
 fn screenshot_backfill_rejects_outside_rows_and_invalid_metadata() -> Result<()> {
-    use vrcx_0_persistence::screenshot_cache::ScreenshotLibraryEntry;
+    use vrcx_0_outbound_adapters::screenshots::index_cache::ScreenshotLibraryEntry;
     let dir = tempfile::tempdir()?;
     let cache = MetadataCacheDb::new(&dir.path().join("index.db"))?;
     let folder = dir.path().join("album");
@@ -233,12 +237,9 @@ fn screenshot_backfill_rejects_outside_rows_and_invalid_metadata() -> Result<()>
     });
     cache.replace_library_entries(root, &HashSet::new(), &rows, false)?;
     let stop = AtomicBool::new(false);
-    let direct = source::indexed_files(&cache, root, &folder, false, &stop)?;
+    let direct = indexed_files(&cache, root, &folder, false, &stop)?;
     assert_eq!(direct.len(), 1);
-    assert_eq!(
-        source::indexed_files(&cache, root, &folder, true, &stop)?.len(),
-        2
-    );
+    assert_eq!(indexed_files(&cache, root, &folder, true, &stop)?.len(), 2);
     let (path, row) = &direct[0];
     assert!(matches!(
         Photo::inspect(path, row.as_ref(), &folder),
@@ -262,7 +263,7 @@ fn screenshot_backfill_rejects_outside_rows_and_invalid_metadata() -> Result<()>
         .to_string(),
     );
     cache.merge_nas_entries(root, &[shared], &HashSet::new())?;
-    let shared = source::indexed_files(&cache, root, &folder, false, &stop)?;
+    let shared = indexed_files(&cache, root, &folder, false, &stop)?;
     let photo = Photo::inspect(path, shared[0].1.as_ref(), &folder).unwrap();
     assert_eq!(
         (photo.author_id.as_str(), photo.world_id.as_str()),

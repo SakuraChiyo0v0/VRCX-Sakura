@@ -6,12 +6,12 @@ use vrcx_0_application_game::{
     screenshot_history_backfill, GameLogLocationQueries, ScreenshotHistoryBackfill,
 };
 use vrcx_0_core::screenshots::{ScreenshotBackfillPhase as Phase, ScreenshotBackfillProgress};
-use vrcx_0_media::screenshot_backfill::{Candidate, Skip};
+use vrcx_0_media::screenshot_backfill::Skip;
+use vrcx_0_outbound_adapters::screenshots::backfill::{indexed_files, refresh_entry, Photo};
 
 use crate::game_state_store::PersistenceGameStateStore;
 
 mod source;
-use source::Photo;
 
 #[derive(Clone, Default, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -76,16 +76,6 @@ impl Plan {
         self.report.remaining = self.report.eligible - self.report.written - self.report.failed;
         self.report
     }
-}
-
-fn refresh_entry(cache: &MetadataCacheDb, root: &str, path: &Path) -> Result<()> {
-    let stat = std::fs::metadata(path)?;
-    let entry = screenshot::screenshot_library_entry_from_path(root, path, &stat)
-        .filter(|entry| entry.metadata_json.is_some())
-        .ok_or_else(|| io::Error::other("could not read updated metadata"))?;
-    let _guard = cache.lock_library_index();
-    cache.replace_library_entries(root, &HashSet::new(), &[entry], false)?;
-    Ok(())
 }
 
 impl DesktopScreenshotRuntime {
@@ -166,7 +156,7 @@ impl DesktopScreenshotRuntime {
         let mut paths = Vec::new();
         if let Some((cache, root)) = index {
             on_progress(ScreenshotBackfillProgress::default());
-            paths = source::indexed_files(cache, root, &directory, include_subfolders, cancelled)?;
+            paths = indexed_files(cache, root, &directory, include_subfolders, cancelled)?;
             report.indexed = !paths.is_empty();
         }
         if !report.indexed {
