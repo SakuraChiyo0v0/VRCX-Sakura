@@ -20,7 +20,9 @@ export const TILE_LABEL =
 export const TILE_CHECK =
     'bg-primary text-primary-foreground ring-background flex size-5 items-center justify-center rounded-full shadow-sm ring-2';
 
-export const TILE_CHECK_ANCHOR = 'absolute end-1.5 top-1.5';
+// Keep the selection mark above positioned and animated previews.
+export const TILE_CHECK_ANCHOR =
+    'pointer-events-none absolute end-1.5 top-1.5 z-10';
 
 export const TILE_SELECT_TOGGLE =
     'group-has-[:focus-visible]/tile:opacity-100 pointer-fine:group-hover/tile:opacity-100 absolute top-2 left-2 z-20 opacity-0 transition-opacity';

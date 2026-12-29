@@ -1383,6 +1383,44 @@ fn an_external_scan_snapshot_cannot_reindex_a_removed_root() -> Result<()> {
 }
 
 #[test]
+fn screenshot_sync_adds_a_read_only_index_without_a_scan_target() -> Result<()> {
+    let dir = TestDir::new("local-first-screenshots");
+    let primary = path_string(&dir.path);
+    let nas = r"\\offline.invalid\VRChat\Photos";
+    let config = Arc::new(MemoryConfigStore::default());
+    let settings = dir.path.join("photo-sync.json");
+    let load = || {
+        ScreenshotDirectories::new(primary.clone(), config.clone())
+            .map(|dirs| dirs.with_photo_sync(&dir.path))
+    };
+    assert_eq!(load()?.archive_root(), primary);
+    for (local, remote) in [
+        ("other", nas),
+        (&primary, r"\\host\share\..\other"),
+        (&primary, nas),
+    ] {
+        std::fs::write(
+            &settings,
+            serde_json::json!({"localRoot":local, "nasRoot":remote}).to_string(),
+        )?;
+        let dirs = load()?;
+        assert_eq!(dirs.primary(), primary);
+        if local != primary || remote != nas {
+            assert_eq!(dirs.indexed_nas(), None);
+            continue;
+        }
+        let photo = Path::new(nas).join("2026-12").join("photo.png");
+        assert_eq!(dirs.paths(), [primary.clone(), nas.into()]);
+        assert_eq!(dirs.archive_root(), nas);
+        assert_eq!(dirs.indexed_root(&photo).as_deref(), Some(nas));
+        assert!(dirs.is_external_path(&photo, &photo));
+        assert!(dirs.with_external_root(nas, || ()).is_none());
+        assert!(dirs.external().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn external_folders_overlapping_the_primary_folder_yield_to_it() -> Result<()> {
     let dir = TestDir::new("overlapping-screenshot-roots");
     let primary = dir.path.join("new-primary");

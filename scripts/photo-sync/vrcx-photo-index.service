@@ -1,0 +1,18 @@
+[Unit]
+Description=Refresh the VRCX photo index on the NAS
+After=docker.service
+ConditionPathIsDirectory=/volume1/VRChat/Photos
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/vrcx-photo-index
+ExecStart=/usr/bin/python3 -B nas_index.py /volume1/VRChat/Photos "\\\\%H\\VRChat\\Photos" --apply
+TimeoutStartSec=180
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+MemoryMax=256M

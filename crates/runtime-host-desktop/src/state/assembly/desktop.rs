@@ -56,7 +56,8 @@ pub(crate) fn build_desktop_wiring(
     let screenshot_directories = ScreenshotDirectories::new(
         vrcx_0_host_desktop::vrchat_paths::vrchat_photos_location(),
         context.config_store(),
-    )?;
+    )?
+    .with_photo_sync(&builder.paths().app_data);
     let host_file_access =
         HostFileAccess::with_screenshot_directories(screenshot_directories.clone());
     register_desktop_file_access_grants(

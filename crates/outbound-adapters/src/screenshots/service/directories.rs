@@ -10,6 +10,7 @@ const EXTERNAL_DIRECTORIES_KEY: &str = "screenshotExternalDirectories";
 pub struct ScreenshotDirectories {
     primary: String,
     primary_forms: Arc<Vec<PathBuf>>,
+    indexed_nas: Option<String>,
     external: Arc<Mutex<Vec<String>>>,
     config: Arc<dyn ConfigStore>,
 }
@@ -31,6 +32,7 @@ impl ScreenshotDirectories {
         Ok(Self {
             primary,
             primary_forms: Arc::new(primary_forms),
+            indexed_nas: None,
             external: Arc::new(Mutex::new(external)),
             config,
         })
@@ -40,17 +42,57 @@ impl ScreenshotDirectories {
         &self.primary
     }
 
+    /// The uploader owns this mapping. Never stat the share to discover it.
+    pub fn with_photo_sync(mut self, base: &Path) -> Self {
+        let Ok(data) = std::fs::read(base.join("photo-sync.json")) else {
+            return self;
+        };
+        let Ok(settings) = serde_json::from_slice::<serde_json::Value>(&data) else {
+            return self;
+        };
+        if settings["localRoot"].as_str() == Some(&self.primary)
+            && Path::new(&self.primary).is_absolute()
+            && !self.primary.starts_with(r"\\")
+        {
+            self.indexed_nas = settings["nasRoot"]
+                .as_str()
+                .filter(|root| {
+                    let Some(unc) = root.strip_prefix(r"\\") else {
+                        return false;
+                    };
+                    unc.split('\\').count() >= 2
+                        && unc.split('\\').all(|part| {
+                            !matches!(part, "" | "." | "..") && !part.contains(['/', ':', '?', '*'])
+                        })
+                })
+                .map(str::to_owned);
+        }
+        self
+    }
+
+    pub fn indexed_nas(&self) -> Option<&str> {
+        self.indexed_nas.as_deref()
+    }
+
+    pub fn archive_root(&self) -> &str {
+        self.indexed_nas().unwrap_or(self.primary())
+    }
+
     pub fn paths(&self) -> Vec<String> {
         std::iter::once(self.primary.clone())
             .chain(self.active_external())
+            .chain(self.indexed_nas.clone())
             .collect()
     }
 
     fn overlaps_primary(&self, root: &str) -> bool {
         let root = Path::new(root);
-        self.primary_forms
-            .iter()
-            .any(|primary| paths_overlap(primary, root))
+        self.indexed_nas()
+            .is_some_and(|nas| paths_overlap(Path::new(nas), root))
+            || self
+                .primary_forms
+                .iter()
+                .any(|primary| paths_overlap(primary, root))
     }
 
     fn active_external(&self) -> Vec<String> {
@@ -77,7 +119,7 @@ impl ScreenshotDirectories {
         paths
             .into_iter()
             .map(|path| ScreenshotExternalDirectory {
-                online: std::fs::read_dir(&path).is_ok(),
+                online: !self.overlaps_primary(&path) && std::fs::read_dir(&path).is_ok(),
                 overlaps_primary: self.overlaps_primary(&path),
                 path,
             })
@@ -87,6 +129,7 @@ impl ScreenshotDirectories {
     pub fn external_containing(&self, path: &Path) -> Option<String> {
         self.active_external()
             .into_iter()
+            .chain(self.indexed_nas.clone())
             .find(|root| path_starts_with(path, Path::new(root)))
     }
 
@@ -106,10 +149,13 @@ impl ScreenshotDirectories {
     pub fn is_external_path(&self, requested: &Path, canonical: &Path) -> bool {
         let requested = display_path(requested);
         let canonical = display_path(canonical);
-        self.active_external().iter().any(|root| {
-            let root = Path::new(root);
-            path_starts_with(&requested, root) || path_starts_with(&canonical, root)
-        })
+        self.active_external()
+            .iter()
+            .chain(self.indexed_nas.iter())
+            .any(|root| {
+                let root = Path::new(root);
+                path_starts_with(&requested, root) || path_starts_with(&canonical, root)
+            })
     }
 
     pub fn add(&self, selected: &Path) -> Result<ScreenshotExternalDirectoryChange> {

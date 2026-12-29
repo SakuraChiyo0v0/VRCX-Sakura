@@ -80,7 +80,7 @@ pub struct DesktopScreenshotRuntime {
 
 impl DesktopScreenshotRuntime {
     pub fn is_network_photo_root(&self) -> bool {
-        self.directories.primary().starts_with(r"\\")
+        self.directories.archive_root().starts_with(r"\\")
     }
 
     pub(crate) fn archive_candidates(
@@ -464,6 +464,7 @@ impl DesktopScreenshotRuntime {
         sync: Option<Arc<crate::dataset_sync::DatasetSyncRuntime>>,
     ) -> ScreenshotLibraryScanStatus {
         let root = self.directories.primary().to_owned();
+        let local_first = self.directories.indexed_nas().is_some();
         let cache = self.cache.clone();
         screenshot::start_screenshot_library_scan(
             &self.cache,
@@ -478,6 +479,12 @@ impl DesktopScreenshotRuntime {
                     // A change to external folders does not invalidate the primary index.
                     return PrimaryScan::ExternalOnly;
                 };
+                if local_first {
+                    // Refresh remote rows on the independent archive worker, after the
+                    // local scan. Never wait for a NAS connection to scan local files.
+                    sync.invalidate_photo_checkpoint();
+                    return PrimaryScan::Files { force };
+                }
                 if force {
                     return PrimaryScan::Files { force };
                 }

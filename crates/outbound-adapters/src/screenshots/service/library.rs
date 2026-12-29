@@ -358,7 +358,8 @@ where
         };
         let mut errors = status.error.take().into_iter().collect::<Vec<_>>();
         for (index, root) in roots.iter().enumerate() {
-            if (index == 0 && indexed)
+            if directories.indexed_nas() == Some(root.as_str())
+                || (index == 0 && indexed)
                 || root.is_empty()
                 || (index > 0
                     && (directories.with_external_root(root, || ()).is_none()

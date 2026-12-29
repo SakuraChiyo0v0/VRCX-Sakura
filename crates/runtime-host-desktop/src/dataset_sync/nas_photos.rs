@@ -355,11 +355,18 @@ pub(super) struct Checkpoint {
 }
 
 impl DatasetSyncRuntime {
+    pub(crate) fn invalidate_photo_checkpoint(&self) {
+        *self
+            .photo_checkpoint
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     pub async fn nas_photo_status(
         &self,
         screenshots: &crate::DesktopScreenshotRuntime,
     ) -> Result<super::ArchiveStatus> {
-        let root = screenshots.directories().primary();
+        let root = screenshots.directories().archive_root();
         let key = source(root)?;
         let (_, b, r) = self.active()?;
         let count = if b.paused {
@@ -388,13 +395,19 @@ impl DatasetSyncRuntime {
         screenshots: &crate::DesktopScreenshotRuntime,
         active: impl Fn() -> bool,
     ) -> Result<Report> {
-        let root = screenshots.directories().primary();
-        let result = self.tick_existing_root(root, &active).await;
+        let dirs = screenshots.directories();
+        let root = dirs.archive_root();
+        let local = dirs.indexed_nas().map(|_| dirs.primary());
+        let result = if local.is_some() {
+            Ok(Report::default())
+        } else {
+            self.tick_existing_root(root, &active).await
+        };
         // A reader may have no permission to publish or no live SMB connection.
         // Still retrieve the last committed snapshot from another device.
         if active() && !screenshots.scan_status().running {
             if let Some(status) = self
-                .read_nas_index(root, screenshots.index_cache(), true, active)
+                .merge_photo_snapshot(root, local, screenshots.index_cache(), true, active)
                 .await?
             {
                 if status.changed > 0 || status.deleted > 0 {

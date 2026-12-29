@@ -88,6 +88,18 @@ impl DatasetSyncRuntime {
         background: bool,
         active: impl Fn() -> bool,
     ) -> Result<Option<ScreenshotLibraryScanStatus>> {
+        self.merge_photo_snapshot(root, None, cache, background, active)
+            .await
+    }
+
+    pub(super) async fn merge_photo_snapshot(
+        &self,
+        root: &str,
+        local: Option<&str>,
+        cache: &MetadataCacheDb,
+        background: bool,
+        active: impl Fn() -> bool,
+    ) -> Result<Option<ScreenshotLibraryScanStatus>> {
         let Ok(key) = source(root) else {
             return Ok(None);
         };
@@ -130,11 +142,24 @@ impl DatasetSyncRuntime {
                 entries.push(entry(root, &row).ok_or_else(invalid)?);
             }
         }
-        let missing = snapshot
+        let mut missing: HashSet<String> = snapshot
             .missing
             .iter()
             .filter_map(|p| photo_path(root, p).map(|(path, _, _)| path))
             .collect();
+        if let Some(local) = local.filter(|_| !entries.is_empty()) {
+            let states = cache.library_file_states(local);
+            entries.retain(|e| {
+                let path = format!("{local}{}", &e.path[root.len()..]);
+                let mirrored = states.get(&path).is_some_and(|s| {
+                    s.size_bytes == e.size_bytes && s.modified_at == e.modified_at
+                });
+                if mirrored {
+                    missing.insert(e.path.clone());
+                }
+                !mirrored
+            });
+        }
         self.check_profile(&b).await?;
         if !active() || !binding(&self.app_data).is_ok_and(|now| same_binding(&now, &b)) {
             return Err(invalid());
