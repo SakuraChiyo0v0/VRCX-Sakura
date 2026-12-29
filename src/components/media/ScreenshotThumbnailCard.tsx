@@ -129,6 +129,7 @@ export function useScreenshotThumbnailTitleMap(
 
 export function ScreenshotThumbnailCard({
     compact = false,
+    prefetch = false,
     fadeIn = true,
     external = false,
     item,
@@ -146,6 +147,7 @@ export function ScreenshotThumbnailCard({
     onToggleFavorite
 }: {
     compact?: boolean;
+    prefetch?: boolean;
     fadeIn?: boolean;
     external?: boolean;
     item: ScreenshotThumbnailItem;
@@ -165,7 +167,11 @@ export function ScreenshotThumbnailCard({
     const { i18n, t } = useTranslation();
     const shiftPressedRef = useRef(false);
     const { thumbnailUrl, loadState, onThumbnailError } =
-        useScreenshotThumbnailUrl(item.path, getScreenshotRevision(item));
+        useScreenshotThumbnailUrl(
+            item.path,
+            getScreenshotRevision(item),
+            prefetch
+        );
 
     const dateLabel = formatScreenshotDateTime(
         resolveScreenshotCapturedTime(item),

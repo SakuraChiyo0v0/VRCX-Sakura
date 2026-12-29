@@ -55,6 +55,7 @@ export function ScreenshotGridSectionHeader({
 
 const SelectableScreenshotTile = memo(function SelectableScreenshotTile({
     compact,
+    prefetch,
     item,
     title,
     selected,
@@ -66,6 +67,7 @@ const SelectableScreenshotTile = memo(function SelectableScreenshotTile({
     onToggleFavorite
 }: {
     compact: boolean;
+    prefetch: boolean;
     item: ScreenshotLibraryImage;
     title: string | undefined;
     selected: boolean;
@@ -80,6 +82,7 @@ const SelectableScreenshotTile = memo(function SelectableScreenshotTile({
     return (
         <ScreenshotThumbnailCard
             compact={compact}
+            prefetch={prefetch}
             fadeIn={false}
             external={external}
             item={item}
@@ -221,6 +224,7 @@ export function ScreenshotSelectableImageGrid({
                                         (item: ScreenshotLibraryImage) => (
                                             <SelectableScreenshotTile
                                                 key={item.path}
+                                                prefetch={row.prefetch}
                                                 external={Boolean(
                                                     screenshotExternalDirectoryForPath(
                                                         item.path,

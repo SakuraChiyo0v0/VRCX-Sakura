@@ -53,6 +53,7 @@ export function DialogScreenshotGrid({
                             {row.items.map((item: ScreenshotLibraryImage) => (
                                 <ScreenshotThumbnailCard
                                     key={item.path}
+                                    prefetch={row.prefetch}
                                     compact={hideWorldTitle}
                                     item={item}
                                     onOpen={

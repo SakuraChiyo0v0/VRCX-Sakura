@@ -90,6 +90,15 @@ impl ScreenshotDirectories {
             .find(|root| path_starts_with(path, Path::new(root)))
     }
 
+    /// Selects a root for exact index lookups without touching the share.
+    /// Reading the source file still requires canonical path validation.
+    pub fn indexed_root(&self, path: &Path) -> Option<String> {
+        self.external_containing(path).or_else(|| {
+            (!self.primary.is_empty() && path_starts_with(path, Path::new(&self.primary)))
+                .then(|| self.primary.clone())
+        })
+    }
+
     pub fn is_external_read_path(&self, canonical: &Path) -> bool {
         self.external_containing(&display_path(canonical)).is_some()
     }

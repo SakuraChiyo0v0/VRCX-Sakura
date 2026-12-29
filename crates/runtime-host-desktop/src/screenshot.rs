@@ -18,7 +18,7 @@ use vrcx_0_core::screenshots::{
 };
 use vrcx_0_media::screenshot_print::compose_screenshot_print;
 use vrcx_0_outbound_adapters::screenshots::{
-    self as screenshot, path_starts_with, print_file_stem, LocalScreenshotFavoriteStore,
+    self as screenshot, print_file_stem, LocalScreenshotFavoriteStore,
     LocalScreenshotLibraryAdapter, ScreenshotDirectories, ScreenshotExportOutcome,
     ScreenshotFolderTree, ScreenshotLibraryImage, ScreenshotLibraryScanStatus,
     ScreenshotShareService, ScreenshotTimeWindow, ScreenshotWindowImages,
@@ -472,12 +472,7 @@ impl DesktopScreenshotRuntime {
     }
 
     fn folder_root(&self, folder_path: &str) -> Option<String> {
-        let folder = Path::new(folder_path);
-        self.directories.external_containing(folder).or_else(|| {
-            let primary = self.directories.primary();
-            (!primary.is_empty() && path_starts_with(folder, Path::new(primary)))
-                .then(|| primary.to_owned())
-        })
+        self.directories.indexed_root(Path::new(folder_path))
     }
 
     pub fn folder_images(&self, folder_path: &str) -> Result<Vec<ScreenshotLibraryImage>> {
@@ -675,7 +670,7 @@ impl DesktopScreenshotRuntime {
 
     pub fn ensure_thumbnail(&self, path: &str) -> Result<String> {
         let file = Path::new(path);
-        if let Some(root) = self.directories.external_containing(file) {
+        if let Some(root) = self.directories.indexed_root(file) {
             if let Some(thumbnail) = screenshot::cached_screenshot_thumbnail(
                 path,
                 &self.paths.screenshot_thumbs,

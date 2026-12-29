@@ -186,22 +186,21 @@ export function useScreenshotGalleryGrid({
         [cardHeight, gridColumnCount, gridGap, items, sectionOf]
     );
 
+    const { scrollTop, viewportHeight } = viewportMetrics;
     const visibleRows = useMemo(() => {
-        const overscan = Math.max(
-            GALLERY_GRID_OVERSCAN_MIN,
-            viewportMetrics.viewportHeight
-        );
+        const overscan = Math.max(GALLERY_GRID_OVERSCAN_MIN, viewportHeight);
         return getVisibleKnownSizeRows({
             rows: positionedRows.rows,
-            scrollTop: viewportMetrics.scrollTop,
-            viewportHeight: viewportMetrics.viewportHeight,
+            scrollTop,
+            viewportHeight,
             overscan
-        });
-    }, [
-        positionedRows.rows,
-        viewportMetrics.scrollTop,
-        viewportMetrics.viewportHeight
-    ]);
+        }).map((row) => ({
+            ...row,
+            prefetch:
+                row.top + cardHeight <= scrollTop ||
+                row.top >= scrollTop + viewportHeight
+        }));
+    }, [cardHeight, positionedRows.rows, scrollTop, viewportHeight]);
 
     useEffect(() => {
         if (

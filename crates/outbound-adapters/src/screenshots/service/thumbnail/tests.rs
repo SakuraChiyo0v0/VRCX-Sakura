@@ -1207,6 +1207,47 @@ fn write_screenshots_zip_fails_when_the_target_cannot_be_created() -> Result<()>
 }
 
 #[test]
+fn primary_thumbnail_uses_local_index_until_scan_detects_a_change() -> Result<()> {
+    let dir = TestDir::new("primary-thumbnail");
+    let root = dir.path.join("photos");
+    let detached = dir.path.join("offline");
+    let thumbs = dir.path.join("thumbs");
+    std::fs::create_dir(&root)?;
+    let photo = root.join("VRChat_photo.png");
+    write_test_png(&photo)?;
+    let path = path_string(&photo);
+    let cache = MetadataCacheDb::new(&dir.path.join("metadataCache.db"))?;
+    let directories =
+        ScreenshotDirectories::new(path_string(&root), Arc::new(MemoryConfigStore::default()))?;
+    let scan =
+        || scan_screenshot_library_in(&root, &cache, Some(&thumbs), false, None, false, None);
+    let lookup = || {
+        let indexed_root = directories
+            .indexed_root(&photo)
+            .expect("active primary root");
+        cached_screenshot_thumbnail(&path, &thumbs, &cache, &indexed_root)
+    };
+    assert!(directories
+        .indexed_root(&dir.path.join("photos-old"))
+        .is_none());
+    assert_eq!(scan().indexed, 1);
+    let first = ensure_screenshot_thumbnail(&path, &thumbs, &cache, directories.primary())?;
+    std::fs::rename(&root, &detached)?;
+    assert_eq!(lookup()?.as_deref(), Some(first.as_str()));
+    std::fs::rename(&detached, &root)?;
+
+    write_test_png_with_size(&photo, 48, 32)?;
+    assert_eq!(scan().indexed, 1);
+    assert!(lookup()?.is_none());
+    let second = ensure_screenshot_thumbnail(&path, &thumbs, &cache, directories.primary())?;
+    assert_ne!(first, second);
+    assert_eq!(lookup()?.as_deref(), Some(second.as_str()));
+    std::fs::remove_file(second)?;
+    assert!(lookup()?.is_none());
+    Ok(())
+}
+
+#[test]
 fn external_library_preloads_jpeg_thumbnail_and_keeps_it_when_disconnected() -> Result<()> {
     let dir = TestDir::new("external-screenshot-library");
     let root = dir.path.join("archive");

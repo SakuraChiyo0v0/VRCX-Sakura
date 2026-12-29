@@ -102,7 +102,8 @@ it('keeps a scrollable filmstrip but only queues the current and nearby items', 
     );
     expect(mocks.request).toHaveBeenCalledExactlyOnceWith(
         '500.png',
-        '1:32000000'
+        '1:32000000',
+        false
     );
 
     const neighbor = container.querySelector('[data-path="501.png"]')!;
@@ -120,7 +121,11 @@ it('keeps a scrollable filmstrip but only queues the current and nearby items', 
         );
     updateVisibility(true);
     expect(mocks.request).toHaveBeenCalledTimes(2);
-    expect(mocks.request).toHaveBeenLastCalledWith('501.png', '1:32000000');
+    expect(mocks.request).toHaveBeenLastCalledWith(
+        '501.png',
+        '1:32000000',
+        false
+    );
     fireEvent.click(neighbor);
     expect(onSelect).toHaveBeenCalledWith('501.png');
 

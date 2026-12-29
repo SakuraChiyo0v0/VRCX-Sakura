@@ -34,13 +34,16 @@ function initialState(path: string, revision: string | number): ThumbnailState {
 
 export function useScreenshotThumbnailUrl(
     path: string,
-    revision: string | number = ''
+    revision: string | number = '',
+    prefetch = false
 ) {
     const [state, setState] = useState(() => initialState(path, revision));
     if (state.path !== path || state.revision !== revision) {
         setState(initialState(path, revision));
     }
 
+    // Shared blobs use a separate loader. A viewport change must not restart it.
+    const queuePrefetch = prefetch && !isSharedPhoto(path);
     useEffect(() => {
         if (state.loadState !== 'loading') {
             return undefined;
@@ -65,7 +68,11 @@ export function useScreenshotThumbnailUrl(
                 active = false;
             };
         }
-        const request = requestScreenshotThumbnail(state.path, state.revision);
+        const request = requestScreenshotThumbnail(
+            state.path,
+            state.revision,
+            queuePrefetch
+        );
         request.promise
             .then((thumbnailPath) => {
                 if (!active) {
@@ -92,7 +99,7 @@ export function useScreenshotThumbnailUrl(
             active = false;
             request.cancel();
         };
-    }, [state]);
+    }, [state, queuePrefetch]);
 
     useEffect(() => {
         if (isSharedPhoto(state.path) && state.thumbnailUrl) {

@@ -86,6 +86,21 @@ describe('screenshot thumbnail reuse', () => {
         expect(mocks.ensure).toHaveBeenCalledTimes(2);
     });
 
+    it('promotes a scrolled-in card without restarting an active request', async () => {
+        const pending = Promise.withResolvers<string>();
+        mocks.ensure.mockReturnValue(pending.promise);
+        const { result, rerender } = renderHook(
+            (prefetch) =>
+                useScreenshotThumbnailUrl('scroll.png', '1:20', prefetch),
+            { initialProps: true }
+        );
+        await waitFor(() => expect(mocks.ensure).toHaveBeenCalledTimes(1));
+        rerender(false);
+        await act(async () => pending.resolve('scroll.webp'));
+        expect(result.current.thumbnailUrl).toBe('vrcx-0-thumb://scroll.webp');
+        expect(mocks.ensure).toHaveBeenCalledTimes(1);
+    });
+
     it('rebuilds an evicted WebP once and stops on repeated image failures', async () => {
         rememberScreenshotThumbnailUrl(
             'gone.png',

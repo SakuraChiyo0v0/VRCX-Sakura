@@ -65,6 +65,58 @@ describe('screenshotThumbnailQueue', () => {
         await Promise.all(requests.slice(1).map((request) => request.promise));
     });
 
+    it('starts visible work before earlier overscan rows and limits prefetches', async () => {
+        const gate = deferred<string>();
+        mocks.ensureScreenshotThumbnail.mockReturnValue(gate.promise);
+        const background = ['a', 'b', 'c', 'd'].map((path) =>
+            requestScreenshotThumbnail(path, 'v1', true)
+        );
+        const visible = requestScreenshotThumbnail('visible');
+        await Promise.resolve();
+        expect(mocks.ensureScreenshotThumbnail.mock.calls.flat()).toEqual([
+            'visible',
+            'a'
+        ]);
+
+        const promoted = requestScreenshotThumbnail('d', 'v1');
+        expect(promoted.promise).toBe(background[3].promise);
+        expect(mocks.ensureScreenshotThumbnail).toHaveBeenLastCalledWith('d');
+        gate.resolve('done');
+        await Promise.all([visible, ...background].map((item) => item.promise));
+        expect(mocks.ensureScreenshotThumbnail.mock.calls.flat()).toEqual([
+            'visible',
+            'a',
+            'd',
+            'b',
+            'c'
+        ]);
+    });
+
+    it('drops stale prefetches and keeps shared work when a visible subscriber leaves', async () => {
+        const gate = deferred<string>();
+        mocks.ensureScreenshotThumbnail.mockReturnValue(gate.promise);
+        const active = Array.from(
+            { length: MAX_ACTIVE_THUMBNAIL_REQUESTS },
+            (_, i) => requestScreenshotThumbnail(`running-${i}`)
+        );
+        const stale = requestScreenshotThumbnail('stale', 1, true);
+        const cancellation = expect(stale.promise).rejects.toThrow('cancelled');
+        stale.cancel();
+        const background = requestScreenshotThumbnail('shared', 1, true);
+        const leaving = requestScreenshotThumbnail('shared', 1);
+        leaving.cancel();
+        leaving.cancel();
+        const next = requestScreenshotThumbnail('new viewport');
+        await cancellation;
+        gate.resolve('done');
+        await Promise.all(
+            [...active, next, background].map((item) => item.promise)
+        );
+        expect(
+            mocks.ensureScreenshotThumbnail.mock.calls.slice(active.length)
+        ).toEqual([['new viewport'], ['shared']]);
+    });
+
     it('coalesces subscribers for the same path without cancelling started work', async () => {
         const task = deferred<string>();
         mocks.ensureScreenshotThumbnail.mockReturnValue(task.promise);
