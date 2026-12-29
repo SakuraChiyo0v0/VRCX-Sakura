@@ -38,6 +38,8 @@ The standalone Sakura build disables anonymous usage reporting, including instal
 
 ## What Sakura adds
 
+**MCP write access (since 2.38.0-sakura.9)** is off by default in MCP server settings. When enabled, authenticated external clients can change favorites on the active VRChat account. The setting survives app and server restarts. Turn it off manually to revoke write access.
+
 | Feature                                                   | What it does                                                                                                                                                                                                                                       |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **NAS friend history collector**                          | Run the [headless collector](guides/nas-collector.md) on your NAS to record friend activity while all PCs are off. Check the status light in the desktop app.                                                                                      |

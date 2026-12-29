@@ -3570,7 +3570,7 @@
                         "other": "Libovolného klienta s podporou Streamable HTTP přidáte pomocí URL a hlavičky Authorization níže."
                     },
                     "allow_vrchat_writes": "Povolit zápis do účtu VRChat",
-                    "allow_vrchat_writes_description": "Umožní AI zapisovat oblíbené položky do vašeho skutečného účtu VRChat. Při každém spuštění serveru se nastavení vrátí na vypnuto.",
+                    "allow_vrchat_writes_description": "Umožní AI zapisovat oblíbené položky do vašeho skutečného účtu VRChat. Ve výchozím nastavení je tato možnost vypnutá. Po restartu se vaše volba zachová.",
                     "allow_lan_connections": "Povolit připojení z LAN",
                     "allow_lan_connections_description": "Umožní připojení dalším zařízením ve vaší lokální síti. V nedůvěryhodných sítích ponechte vypnuto.",
                     "port_label": "Port serveru",

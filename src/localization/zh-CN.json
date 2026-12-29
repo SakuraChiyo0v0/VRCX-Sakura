@@ -3836,7 +3836,7 @@
                         "other": "其他支持 Streamable HTTP 的客户端，按下面的地址和 Authorization 请求头添加即可。"
                     },
                     "allow_vrchat_writes": "允许写入到账号",
-                    "allow_vrchat_writes_description": "关闭时，有关 VRChat 的工具调用会被强制设置为预演模式（dry-run）。开启后才允许 AI 把收藏等数据真正写入你的账号。每次服务启动时，该选项都会重置为关闭。",
+                    "allow_vrchat_writes_description": "关闭时，有关 VRChat 的工具调用会被强制设置为预演模式（dry-run）。开启后才允许 AI 把收藏等数据真正写入你的账号。默认关闭。重启应用或 MCP 服务后会保留你的选择。",
                     "allow_lan_connections": "允许局域网连接",
                     "allow_lan_connections_description": "允许局域网内的其他设备连接。在不可信的网络中请保持关闭。",
                     "port_label": "服务器端口",

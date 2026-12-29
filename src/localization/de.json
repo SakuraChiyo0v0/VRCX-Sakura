@@ -3543,7 +3543,7 @@
                         "other": "Jeder Client mit Streamable-HTTP-Unterstützung lässt sich mit der URL und dem Authorization-Header unten hinzufügen."
                     },
                     "allow_vrchat_writes": "Schreibzugriffe auf VRChat-Konto erlauben",
-                    "allow_vrchat_writes_description": "Erlaubt der KI, Favoriten in dein echtes VRChat-Konto zu schreiben. Wird bei jedem Serverstart wieder deaktiviert.",
+                    "allow_vrchat_writes_description": "Erlaubt der KI, Favoriten in dein echtes VRChat-Konto zu schreiben. Standardmäßig deaktiviert. Die Einstellung bleibt nach einem Neustart erhalten.",
                     "allow_lan_connections": "LAN-Verbindungen erlauben",
                     "allow_lan_connections_description": "Erlaubt anderen Geräten im lokalen Netzwerk, sich zu verbinden. In nicht vertrauenswürdigen Netzwerken deaktiviert lassen.",
                     "port_label": "Server-Port",

@@ -212,9 +212,6 @@ impl McpServerController {
             return Ok(());
         }
 
-        self.runtime
-            .config
-            .set_bool(MCP_ALLOW_VRCHAT_WRITES_CONFIG_KEY, false)?;
         let port = self.configured_port()?;
         let token = self.ensure_token()?;
         let allow_lan_connections = self.configured_allow_lan_connections()?;

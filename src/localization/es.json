@@ -3547,7 +3547,7 @@
                         "other": "Cualquier cliente compatible con Streamable HTTP puede añadirse con la URL y la cabecera Authorization de abajo."
                     },
                     "allow_vrchat_writes": "Permitir cambios en la cuenta de VRChat",
-                    "allow_vrchat_writes_description": "Permite que la IA modifique los favoritos de tu cuenta real de VRChat. Se desactiva cada vez que se inicia el servidor.",
+                    "allow_vrchat_writes_description": "Permite que la IA modifique los favoritos de tu cuenta real de VRChat. Está desactivado por defecto. Tu elección se conserva al reiniciar.",
                     "allow_lan_connections": "Permitir conexiones LAN",
                     "allow_lan_connections_description": "Permite que otros dispositivos de la red local se conecten. Mantenlo desactivado en redes que no sean de confianza.",
                     "port_label": "Puerto del servidor",

@@ -3836,7 +3836,7 @@
                         "other": "其他支援 Streamable HTTP 的用戶端，依下方網址與 Authorization 標頭新增即可。"
                     },
                     "allow_vrchat_writes": "允許寫入 VRChat 帳號資料",
-                    "allow_vrchat_writes_description": "關閉時，所有寫入 VRChat 收藏的工具呼叫都會強制以模擬模式（Dry Run）執行。\n開啟後，AI 將可把收藏寫入你的實際 VRChat 帳號。\n每次伺服器啟動時，此選項都會重設為關閉。",
+                    "allow_vrchat_writes_description": "關閉時，所有寫入 VRChat 收藏的工具呼叫都會強制以模擬模式（Dry Run）執行。\n開啟後，AI 將可把收藏寫入你的實際 VRChat 帳號。\n預設關閉。重新啟動應用程式或 MCP 服務後會保留你的選擇。",
                     "allow_lan_connections": "允許區域網路連線",
                     "allow_lan_connections_description": "在所有 IPv4 介面上監聽，讓區域網路中的其他裝置可透過這台電腦的 IP 位址與 Bearer Token 連線。請勿在不受信任的網路中啟用此功能。",
                     "port_label": "伺服器埠",

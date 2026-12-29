@@ -3532,7 +3532,7 @@
                         "other": "Streamable HTTP に対応したクライアントなら、下の URL と Authorization ヘッダーで追加できます。"
                     },
                     "allow_vrchat_writes": "VRChat アカウントへの書き込みを許可",
-                    "allow_vrchat_writes_description": "AI が実際の VRChat アカウントにお気に入りを書き込めるようにします。サーバー起動時に毎回オフに戻ります。",
+                    "allow_vrchat_writes_description": "AI が実際の VRChat アカウントにお気に入りを書き込めるようにします。初期設定ではオフです。再起動後も設定は保持されます。",
                     "allow_lan_connections": "LAN 接続を許可",
                     "allow_lan_connections_description": "ローカルネットワーク上の他のデバイスからの接続を許可します。信頼できないネットワークではオフのままにしてください。",
                     "port_label": "サーバーポート",

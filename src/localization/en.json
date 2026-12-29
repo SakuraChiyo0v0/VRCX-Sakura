@@ -3844,7 +3844,7 @@
                         "other": "For any client that supports Streamable HTTP, add the URL and Authorization header below."
                     },
                     "allow_vrchat_writes": "Allow VRChat account writes",
-                    "allow_vrchat_writes_description": "Let AI write favorites to your real VRChat account. Resets to off each time the server starts.",
+                    "allow_vrchat_writes_description": "Let AI write favorites to your real VRChat account. Off by default. Your choice is saved across restarts.",
                     "allow_lan_connections": "Allow LAN connections",
                     "allow_lan_connections_description": "Allow other devices on your local network to connect. Keep off on untrusted networks.",
                     "port_label": "Server port",

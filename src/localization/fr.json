@@ -2980,7 +2980,7 @@
                     "enable": "Activer le serveur MCP",
                     "enable_description": "Démarre un serveur MCP protégé par un jeton sur l'hôte local.",
                     "allow_vrchat_writes": "Autoriser l'écriture sur le compte VRChat",
-                    "allow_vrchat_writes_description": "Permet à l'IA de modifier vos favoris sur votre compte VRChat. Est désactivé à chaque démarrage du serveur.",
+                    "allow_vrchat_writes_description": "Permet à l'IA de modifier vos favoris sur votre compte VRChat. Désactivé par défaut. Votre choix est conservé après le redémarrage.",
                     "allow_lan_connections": "Autoriser les connexions LAN",
                     "allow_lan_connections_description": "Permet aux autres appareils de votre réseau local de se connecter. Gardez le désactivé sur les réseaux publics.",
                     "port_label": "Port du serveur",

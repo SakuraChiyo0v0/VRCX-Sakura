@@ -19,7 +19,7 @@ fn set_configured_port(runtime: &McpRuntime, port: u16) {
 }
 
 #[tokio::test]
-async fn starting_resets_vrchat_writes_and_stopping_is_idempotent() {
+async fn starting_preserves_vrchat_writes_and_stopping_is_idempotent() {
     let (_dir, runtime) = test_runtime("controller-start-stop", "usr_owner").unwrap();
     set_configured_port(&runtime, unused_loopback_port());
     runtime
@@ -31,7 +31,7 @@ async fn starting_resets_vrchat_writes_and_stopping_is_idempotent() {
     let running = controller.set_enabled(true).await.unwrap();
     assert_eq!(running.state, McpServerState::Running);
     assert!(running.enabled);
-    assert!(!running.allow_vrchat_writes);
+    assert!(running.allow_vrchat_writes);
     assert!(!running.token.is_empty());
 
     let stopped = controller.set_enabled(false).await.unwrap();
@@ -40,6 +40,29 @@ async fn starting_resets_vrchat_writes_and_stopping_is_idempotent() {
     assert_eq!(stopped.token, running.token);
     let stopped_again = controller.set_enabled(false).await.unwrap();
     assert_eq!(stopped_again.state, McpServerState::Disabled);
+}
+
+#[tokio::test]
+async fn writes_default_off_and_follow_the_last_choice_across_restarts() {
+    let (_dir, runtime) = test_runtime("controller-write-choice", "usr_owner").unwrap();
+    set_configured_port(&runtime, unused_loopback_port());
+    let controller = McpServerController::new(runtime.clone());
+    assert!(
+        !controller
+            .set_enabled(true)
+            .await
+            .unwrap()
+            .allow_vrchat_writes
+    );
+    for enabled in [true, false] {
+        controller.set_allow_vrchat_writes(enabled).await.unwrap();
+        controller.stop_locked().await.unwrap();
+        let restarted = controller.start_from_config().await.unwrap();
+        assert_eq!(restarted.state, McpServerState::Running);
+        assert_eq!(restarted.allow_vrchat_writes, enabled);
+        assert_eq!(runtime.vrchat_writes_allowed(), enabled);
+    }
+    controller.set_enabled(false).await.unwrap();
 }
 
 #[tokio::test]
