@@ -10854,7 +10854,7 @@ export type ScreenshotPeopleMatch = 'all' | 'any';
 export type ScreenshotPhotoSync = {
     pending: number;
     failed: number;
-    stale: boolean;
+    stale?: boolean;
 };
 
 export type ScreenshotPrintInput = {
