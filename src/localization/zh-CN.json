@@ -7060,6 +7060,8 @@
             "forget_missing_favorites_confirm_description": "有 {count} 张收藏的文件已经不在原处。移除后，即使文件只是在暂时没接上的硬盘里，之后也不会再自动找回。",
             "empty_favorites": "还没有收藏",
             "empty_favorites_description": "给截图点上星标，就会出现在这里。",
+            "sync_status": "NAS 待传 {pending} · 异常 {failed}",
+            "sync_stale": "NAS 同步状态超过 5 分钟未更新",
             "scanning": "正在扫描截图",
             "image_count": "{count} 张图片",
             "feeling_lucky": "手气不错",

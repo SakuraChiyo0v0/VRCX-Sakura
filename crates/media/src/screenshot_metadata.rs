@@ -7,6 +7,9 @@ use vrcx_0_core::screenshots::{
 
 use crate::png;
 
+mod capture;
+pub use capture::{capture_ready, write_capture};
+
 pub fn read_text_metadata(path: &str) -> Vec<String> {
     let mut pf = match png::PngFile::open_read(path) {
         Ok(p) => p,
@@ -150,24 +153,14 @@ pub fn fill_capture_avatar(path: &str, user_id: &str, avatar_id: &str) -> bool {
     let Ok(mut source) = png::PngFile::open_read(path) else {
         return false;
     };
-    let Some((_, mut current)) = vrcx_description(&mut source) else {
+    let Some((chunk, mut current)) = vrcx_description(&mut source) else {
         return false;
     };
     if !fill_missing_avatar(&mut current, user_id, avatar_id) {
         return true;
     }
     drop(source);
-
-    edit_png_in_place(path, |pf| {
-        let Some((chunk, mut current)) = vrcx_description(pf) else {
-            return Ok(false);
-        };
-        if !fill_missing_avatar(&mut current, user_id, avatar_id) {
-            return Ok(true);
-        }
-        let description = png::generate_text_chunk("Description", &current.to_string());
-        pf.replace_chunk(&chunk, &description)
-    })
+    capture::replace_description(path, &chunk, &current.to_string()).is_ok()
 }
 
 pub fn has_vrcx_metadata(path: &str) -> bool {
@@ -359,7 +352,10 @@ mod tests {
         for chunk in chunks {
             bytes.extend_from_slice(&chunk.to_bytes());
         }
-        bytes.extend_from_slice(&chunk("IDAT", Vec::new()));
+        bytes.extend_from_slice(&chunk(
+            "IDAT",
+            vec![120, 156, 99, 96, 192, 9, 0, 0, 27, 0, 1],
+        ));
         bytes.extend_from_slice(&chunk("IEND", Vec::new()));
         bytes
     }

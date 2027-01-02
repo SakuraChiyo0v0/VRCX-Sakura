@@ -7045,6 +7045,8 @@
             "forget_missing_favorites_confirm_description": "有 {count} 張收藏的檔案已經不在原處。移除後，即使檔案只是在暫時沒接上的硬碟裡，之後也不會再自動找回。",
             "empty_favorites": "還沒有收藏",
             "empty_favorites_description": "幫截圖加上星號，就會出現在這裡。",
+            "sync_status": "NAS 待傳 {pending} · 異常 {failed}",
+            "sync_stale": "NAS 同步狀態超過 5 分鐘未更新",
             "scanning": "正在掃描螢幕截圖",
             "image_count": "{count} 張圖片",
             "feeling_lucky": "好手氣",

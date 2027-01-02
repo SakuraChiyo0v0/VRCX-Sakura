@@ -63,6 +63,56 @@ class Photos(unittest.TestCase):
         self.assertEqual(self.dest.read_bytes(), png("世界"))
         self.assertEqual(len(list(self.dest.parent.iterdir())), 2)
 
+    def test_budget_drains_backlog_and_audit_repairs_only_when_requested(self):
+        self.nas.mkdir()
+        other = self.file.with_name("VRChat_other.png")
+        other.write_bytes(png("two"))
+        os.utime(other, (time.time()-90,) * 2)
+        self.assertEqual(photo_sync.sync(self.local, self.nas, self.db, budget=1), (1, 0))
+        self.assertTrue(self.dest.exists())
+        self.assertEqual(self.upload(), (1, 0))
+        self.dest.unlink()
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(photo_sync.audit(self.local, self.nas, self.db)[0], 1)
+            self.assertEqual(self.upload(), (0, 0))
+            photo_sync.audit(self.local, self.nas, self.db, repair=True)
+        self.assertEqual(self.upload(), (1, 0))
+        self.assertTrue(self.dest.exists())
+
+    def test_retention_requires_matching_content_and_explicit_opt_in(self):
+        self.nas.mkdir()
+        os.utime(self.file, (time.time()-86400*9,) * 2)
+        self.upload()
+        def audit(cleanup):
+            return photo_sync.audit(self.local, self.nas, self.db, retain_days=7, cleanup=cleanup)
+        self.assertEqual(audit(False), (0, 1, 0))
+        data = self.file.read_bytes()
+        self.dest.write_bytes(b"x"*len(data))
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(audit(True), (1, 0, 0))
+        self.assertTrue(self.file.exists())
+        self.dest.write_bytes(data)
+        self.assertEqual(audit(True), (0, 1, 1))
+        self.assertFalse(self.file.exists())
+        self.assertEqual(self.dest.read_bytes(), data)
+
+    def test_failed_file_does_not_starve_other_photos(self):
+        self.nas.mkdir()
+        self.write(b"incomplete")
+        other = self.file.with_name("VRChat_next.png")
+        other.write_bytes(png("two"))
+        os.utime(other, (time.time()-90,) * 2)
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(photo_sync.sync(self.local, self.nas, self.db, batch=1), (0, 1))
+        self.assertEqual(photo_sync.sync(self.local, self.nas, self.db, batch=1), (1, 0))
+        self.assertTrue((self.dest.parent / other.name).exists())
+
+    def test_upload_status_only_contains_counts(self):
+        config = self.local / "photo-sync.json"
+        photo_sync.write_status(config, 2, 1)
+        self.assertEqual(json.loads((self.local / "photo-sync.status.json").read_text()),
+                         {"pending": 2, "failed": 1})
+
     def test_partial_and_unsettled(self):
         self.nas.mkdir()
         self.write(png("partial")[:-12])

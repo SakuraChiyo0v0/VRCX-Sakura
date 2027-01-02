@@ -6689,6 +6689,8 @@
             "forget_missing_favorites_confirm_description": "Počet oblíbených, jejichž soubory už nejsou na místě: {count}. Po odebrání je aplikace znovu automaticky nenajde, ani když jsou soubory na disku, který právě není připojený.",
             "empty_favorites": "Zatím žádné oblíbené",
             "empty_favorites_description": "Označte snímek hvězdičkou a objeví se tady.",
+            "sync_status": "NAS · čeká {pending} · chyby {failed}",
+            "sync_stale": "Stav synchronizace NAS je starší než 5 minut",
             "scanning": "Prohledávají se snímky obrazovky",
             "image_count": "{count} obrázků",
             "feeling_lucky": "Zkusím štěstí",

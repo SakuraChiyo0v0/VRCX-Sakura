@@ -614,3 +614,26 @@ fn history_backfill_skips_a_visit_without_players() {
         ScreenshotHistoryBackfill::NoHistory
     );
 }
+
+#[tokio::test]
+async fn burst_limits_blocking_work_and_drains_all_jobs() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let active = Arc::new(AtomicUsize::new(0));
+    let mut tasks = Vec::new();
+    for i in 0..12 {
+        let count = active.clone();
+        tasks.push(tokio::spawn(screenshot_work("test", move || {
+            assert!(count.fetch_add(1, Ordering::SeqCst) < 2);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            count.fetch_sub(1, Ordering::SeqCst);
+            i
+        })));
+    }
+    for (i, task) in tasks.into_iter().enumerate() {
+        assert_eq!(task.await.unwrap().unwrap(), i);
+    }
+    assert_eq!(active.load(Ordering::SeqCst), 0);
+}

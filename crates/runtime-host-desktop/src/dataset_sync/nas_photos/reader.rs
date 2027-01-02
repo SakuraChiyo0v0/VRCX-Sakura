@@ -1,6 +1,26 @@
 use super::*;
 use vrcx_0_core::screenshots::{PlayerDetail, ScreenshotMetadata};
 
+fn prefer_local(
+    root: &str,
+    local: &str,
+    cache: &MetadataCacheDb,
+    entries: &mut Vec<ScreenshotLibraryEntry>,
+    missing: &mut HashSet<String>,
+) {
+    let states = cache.library_file_states(local);
+    entries.retain(|e| {
+        let path = format!("{local}{}", &e.path[root.len()..]);
+        let mirrored = states
+            .get(&path)
+            .is_some_and(|s| s.size_bytes == e.size_bytes && s.modified_at == e.modified_at);
+        if mirrored {
+            missing.insert(e.path.clone());
+        }
+        !mirrored
+    });
+}
+
 fn photo_path(root: &str, relative: &str) -> Option<(String, String, String)> {
     let (dir, name) = relative.split_once('/')?;
     if !month(dir)
@@ -148,17 +168,7 @@ impl DatasetSyncRuntime {
             .filter_map(|p| photo_path(root, p).map(|(path, _, _)| path))
             .collect();
         if let Some(local) = local.filter(|_| !entries.is_empty()) {
-            let states = cache.library_file_states(local);
-            entries.retain(|e| {
-                let path = format!("{local}{}", &e.path[root.len()..]);
-                let mirrored = states.get(&path).is_some_and(|s| {
-                    s.size_bytes == e.size_bytes && s.modified_at == e.modified_at
-                });
-                if mirrored {
-                    missing.insert(e.path.clone());
-                }
-                !mirrored
-            });
+            prefer_local(root, local, cache, &mut entries, &mut missing);
         }
         self.check_profile(&b).await?;
         if !active() || !binding(&self.app_data).is_ok_and(|now| same_binding(&now, &b)) {
@@ -207,6 +217,36 @@ mod tests {
             "metadata_status":"parsed","width":10,"height":12,"note":"private"}),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn mirror_yields_to_local_until_version_changes_or_local_is_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = MetadataCacheDb::new(&dir.path().join("metadataCache.db")).unwrap();
+        let mut row = sample();
+        let local = r"D:\Photos";
+        let mut copy = row.clone();
+        copy.path = copy.path.replacen(ROOT, local, 1);
+        copy.scan_root = local.into();
+        copy.folder_path = copy.folder_path.replacen(ROOT, local, 1);
+        cache
+            .replace_library_entries(local, &HashSet::new(), &[copy], false)
+            .unwrap();
+        let visible = |item: &ScreenshotLibraryEntry| {
+            let mut entries = vec![item.clone()];
+            let mut missing = HashSet::new();
+            prefer_local(ROOT, local, &cache, &mut entries, &mut missing);
+            assert_eq!(entries.is_empty(), missing.contains(&item.path));
+            !entries.is_empty()
+        };
+        assert!(!visible(&row));
+        row.modified_at += 1;
+        assert!(visible(&row));
+        row.modified_at -= 1;
+        cache
+            .replace_library_entries(local, &HashSet::new(), &[], true)
+            .unwrap();
+        assert!(visible(&row));
     }
 
     #[test]

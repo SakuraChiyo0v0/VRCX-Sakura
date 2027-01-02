@@ -4,9 +4,9 @@ use super::paths::{
     sleep_before_next_screenshot_attempt, SCREENSHOT_CONTENT_FOLDERS, SCREENSHOT_READY_RETRY_COUNT,
 };
 use super::{
-    can_decode_image, delete_text_metadata, get_screenshot_metadata, has_vrcx_metadata,
-    is_png_file, read_image_dimensions, screenshot_image_content_type, write_vrcx_metadata, Error,
-    MetadataCacheDb, Path, PathBuf, Result,
+    delete_text_metadata, get_screenshot_metadata, has_vrcx_metadata, is_png_file,
+    read_image_dimensions, screenshot_image_content_type, Error, MetadataCacheDb, Path, PathBuf,
+    Result,
 };
 
 pub fn extra_screenshot_data(
@@ -178,12 +178,13 @@ pub fn add_screenshot_metadata(
     }
 
     let incoming = serde_json::from_str::<super::ScreenshotMetadata>(metadata_string).ok();
-    let mut current_path = original_path;
-    let mut renamed = false;
+    let current_path = original_path;
 
     for attempt in 0..SCREENSHOT_READY_RETRY_COUNT {
         let current_path_string = path_string(&current_path);
-        if !is_png_file(&current_path_string) || !can_decode_image(&current_path) {
+        if !is_png_file(&current_path_string)
+            || !vrcx_0_media::screenshot_metadata::capture_ready(&current_path)
+        {
             sleep_before_next_screenshot_attempt(attempt);
             continue;
         }
@@ -207,30 +208,23 @@ pub fn add_screenshot_metadata(
             continue;
         }
 
-        if change_filename && !renamed {
-            let Some(next_path) = screenshot_path_with_world_id(&current_path, world_id) else {
-                return String::new();
-            };
-
-            if next_path != current_path {
-                match std::fs::rename(&current_path, &next_path) {
-                    Ok(()) => {
-                        current_path = next_path;
-                    }
-                    Err(_) => {
-                        sleep_before_next_screenshot_attempt(attempt);
-                        continue;
+        match vrcx_0_media::screenshot_metadata::write_capture(&current_path, metadata_string) {
+            Ok(()) => {
+                if change_filename {
+                    if let Some(next) = screenshot_path_with_world_id(&current_path, world_id) {
+                        if !next.exists() && std::fs::rename(&current_path, &next).is_ok() {
+                            return path_string(&next);
+                        }
                     }
                 }
+                return current_path_string;
             }
-            renamed = true;
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                tracing::warn!(%error, "invalid screenshot, kept original");
+                return String::new();
+            }
+            Err(error) => tracing::debug!(%error, attempt, "screenshot update postponed"),
         }
-
-        let current_path_string = path_string(&current_path);
-        if write_vrcx_metadata(metadata_string, &current_path_string) {
-            return current_path_string;
-        }
-
         sleep_before_next_screenshot_attempt(attempt);
     }
 

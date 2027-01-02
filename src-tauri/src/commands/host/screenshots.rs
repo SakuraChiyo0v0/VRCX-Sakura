@@ -164,7 +164,7 @@ pub fn app__get_screenshot_library_status(
     state: State<'_, AppState>,
 ) -> Result<ScreenshotLibraryScanStatus, AppError> {
     require_host_capability(HostCapability::ScreenshotCache)?;
-    Ok(state.runtime_host().screenshots().scan_status())
+    Ok(state.runtime_host().screenshots().gallery_status())
 }
 
 #[tauri::command]

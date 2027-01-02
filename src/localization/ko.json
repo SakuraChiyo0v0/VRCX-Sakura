@@ -6673,6 +6673,8 @@
             "forget_missing_favorites_confirm_description": "즐겨찾기 중 {count}장은 원래 위치에 파일이 없습니다. 제거하면 지금 연결되지 않은 드라이브에 파일이 있더라도 나중에 자동으로 다시 찾지 않습니다.",
             "empty_favorites": "즐겨찾기가 없습니다",
             "empty_favorites_description": "스크린샷에 별표를 누르면 여기에 모입니다.",
+            "sync_status": "NAS · 대기 {pending} · 오류 {failed}",
+            "sync_stale": "NAS 동기화 상태가 5분 넘게 갱신되지 않았습니다",
             "scanning": "스크린샷 스캔 중",
             "image_count": "이미지 {count}장",
             "feeling_lucky": "랜덤으로 한 장",

@@ -292,8 +292,10 @@ function GalleryHarness({
     onDeleteSelection,
     onSelectFolder = () => undefined,
     favorites = noFavorites,
-    albums = noAlbums
+    albums = noAlbums,
+    syncStale
 }: {
+    syncStale?: boolean;
     folderTree?: typeof folderTree;
     externalDirectories?: ScreenshotExternalDirectory[];
     images: ScreenshotLibraryImage[];
@@ -314,7 +316,21 @@ function GalleryHarness({
             isImagesLoading={false}
             isTreeLoading={false}
             error=""
-            scanStatus={null}
+            scanStatus={
+                syncStale === undefined
+                    ? null
+                    : {
+                          running: false,
+                          scanned: 0,
+                          indexed: 0,
+                          changed: 0,
+                          skipped: 0,
+                          deleted: 0,
+                          error: null,
+                          lastScanAt: null,
+                          photoSync: { pending: 3, failed: 1, stale: syncStale }
+                      }
+            }
             selectedFolder={selectedFolder}
             onOpenImage={() => undefined}
             onRefresh={() => undefined}
@@ -365,6 +381,22 @@ describe('ScreenshotGalleryView selection', () => {
     afterEach(() => {
         cleanup();
         mocks.visibleRows = [];
+    });
+
+    it('distinguishes stale sync reports from current counts', () => {
+        const props = {
+            images: galleryImages,
+            selectedFolder: julyFolder,
+            onDeleteSelection: vi.fn()
+        };
+        const view = render(<GalleryHarness {...props} syncStale={false} />);
+        expect(
+            screen.getByText('dialog.screenshot_metadata.sync_status')
+        ).toBeTruthy();
+        view.rerender(<GalleryHarness {...props} syncStale />);
+        expect(
+            screen.getByText('dialog.screenshot_metadata.sync_stale')
+        ).toBeTruthy();
     });
 
     it('shows the selection bar once tiles are selected and hides it when cleared', () => {

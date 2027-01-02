@@ -78,6 +78,20 @@ pub struct DesktopScreenshotRuntime {
     share: ScreenshotShareService,
 }
 
+fn photo_sync_status(
+    base: &std::path::Path,
+) -> Option<vrcx_0_core::screenshots::ScreenshotPhotoSync> {
+    let path = base.join("photo-sync.status.json");
+    let info = std::fs::metadata(&path).ok()?;
+    if info.len() > 1024 {
+        return None;
+    }
+    let mut status: vrcx_0_core::screenshots::ScreenshotPhotoSync =
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    status.stale = info.modified().ok()?.elapsed().ok()?.as_secs() > 300;
+    Some(status)
+}
+
 impl DesktopScreenshotRuntime {
     pub fn is_network_photo_root(&self) -> bool {
         self.directories.archive_root().starts_with(r"\\")
@@ -361,6 +375,14 @@ impl DesktopScreenshotRuntime {
             world_id,
             change_filename,
         ))
+    }
+
+    pub fn gallery_status(&self) -> ScreenshotLibraryScanStatus {
+        let mut status = self.scan_status();
+        if self.directories.indexed_nas().is_some() {
+            status.photo_sync = photo_sync_status(&self.paths.app_data);
+        }
+        status
     }
 
     pub fn scan_status(&self) -> ScreenshotLibraryScanStatus {

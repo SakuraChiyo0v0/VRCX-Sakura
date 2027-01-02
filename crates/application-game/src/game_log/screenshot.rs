@@ -29,6 +29,31 @@ struct ScreenshotPlayer {
     display_name: String,
 }
 
+// FIFO permits live inside the blocking task, even when its caller is cancelled.
+// Do not occupy a worker or a permit during avatar observation.
+async fn screenshot_work<T: Send + 'static>(
+    stage: &'static str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let queued = std::time::Instant::now();
+    let permit = SLOTS.acquire().await.expect("static screenshot semaphore");
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let started = std::time::Instant::now();
+        let result = work();
+        tracing::debug!(
+            stage,
+            queue_ms = started.duration_since(queued).as_millis() as u64,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "screenshot processing"
+        );
+        result
+    })
+    .await
+    .map_err(|error| Error::Custom(format!("screenshot {stage} task: {error}")))
+}
+
 pub async fn handle_screenshot(
     store: &dyn crate::GameLogLocationQueries,
     config: &dyn ConfigStore,
@@ -83,7 +108,7 @@ pub async fn handle_screenshot(
         }
         if config.get_bool("screenshotHelper", true)? {
             let path = next_path.clone();
-            let written = tokio::task::spawn_blocking(move || -> Result<String> {
+            let written = screenshot_work("metadata", move || -> Result<String> {
                 let avatar_id = captured_at
                     .filter(|_| !defer_avatar)
                     .and_then(|time| host.screenshot_avatar_id(&author.user_id, time));
@@ -95,8 +120,7 @@ pub async fn handle_screenshot(
                     modify_filename,
                 ))
             })
-            .await
-            .map_err(|error| Error::Custom(format!("screenshot metadata task: {error}")))??;
+            .await??;
             if !written.is_empty() {
                 next_path = written;
                 deferred_capture = captured_at.filter(|_| defer_avatar);
@@ -105,7 +129,9 @@ pub async fn handle_screenshot(
     }
 
     if copy_to_clipboard {
-        copy_screenshot(host_actions.as_ref(), &next_path);
+        let host = std::sync::Arc::clone(&host_actions);
+        let path = next_path.clone();
+        screenshot_work("clipboard", move || copy_screenshot(host.as_ref(), &path)).await?;
     }
     if is_live {
         if deferred_capture.is_some() {
@@ -120,7 +146,7 @@ pub async fn handle_screenshot(
         }
         let path = next_path.clone();
         let user_id = author.user_id.clone();
-        let result = tokio::task::spawn_blocking(move || {
+        let result = screenshot_work("index", move || {
             if let Some(avatar) =
                 deferred_capture.and_then(|time| host_actions.screenshot_avatar_id(&user_id, time))
             {
@@ -128,8 +154,7 @@ pub async fn handle_screenshot(
             }
             host_actions.index_new_screenshot(&path)
         })
-        .await
-        .map_err(|error| Error::Custom(format!("screenshot index task: {error}")))?;
+        .await?;
         if let Err(error) = result {
             tracing::warn!(%error, "failed to index new screenshot");
         }

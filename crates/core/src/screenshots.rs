@@ -43,6 +43,16 @@ pub struct ScreenshotLibraryScanStatus {
     pub deleted: u32,
     pub error: Option<String>,
     pub last_scan_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo_sync: Option<ScreenshotPhotoSync>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct ScreenshotPhotoSync {
+    pub pending: u32,
+    pub failed: u32,
+    #[serde(default)]
+    pub stale: bool,
 }
 
 #[derive(

@@ -238,9 +238,36 @@ export function useScreenshotGalleryController({
         [routeFolder, storedGalleryFolder, t]
     );
 
+    const hasPhotoSync = Boolean(scanStatus?.photoSync);
+    useEffect(() => {
+        if (!isGalleryMode || !hasPhotoSync) return;
+        let active = true;
+        const timer = window.setInterval(() => {
+            void commands
+                .appGetScreenshotLibraryStatus()
+                .then(({ photoSync }) => {
+                    if (active && photoSync) {
+                        setScanStatus(
+                            (previous) => previous && { ...previous, photoSync }
+                        );
+                    }
+                })
+                .catch((error: unknown) =>
+                    console.warn('Photo sync status unavailable', error)
+                );
+        }, 60000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
+    }, [isGalleryMode, hasPhotoSync]);
+
     const applyScanStatus = useCallback(
         (status: ScreenshotLibraryScanStatus) => {
-            setScanStatus(status);
+            setScanStatus((previous) => ({
+                ...status,
+                photoSync: status.photoSync ?? previous?.photoSync
+            }));
             setGalleryScanError(status.error || '');
             if (status.running) {
                 galleryScanActiveRef.current = true;

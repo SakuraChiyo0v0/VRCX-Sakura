@@ -10832,6 +10832,7 @@ export type ScreenshotLibraryScanStatus = {
     deleted: number;
     error: string | null;
     lastScanAt: string | null;
+    photoSync?: ScreenshotPhotoSync | null;
 };
 
 export type ScreenshotMetadata = {
@@ -10849,6 +10850,12 @@ export type ScreenshotMetadata = {
 };
 
 export type ScreenshotPeopleMatch = 'all' | 'any';
+
+export type ScreenshotPhotoSync = {
+    pending: number;
+    failed: number;
+    stale: boolean;
+};
 
 export type ScreenshotPrintInput = {
     path: string;

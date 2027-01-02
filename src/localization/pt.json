@@ -6651,6 +6651,8 @@
             "forget_missing_favorites_confirm_description": "{count} favoritos apontam para arquivos que não estão mais lá. Depois de removidos, eles não serão encontrados automaticamente de novo, mesmo que os arquivos estejam em uma unidade desconectada no momento.",
             "empty_favorites": "Nenhum favorito ainda",
             "empty_favorites_description": "Marque uma captura com a estrela para guardá-la aqui.",
+            "sync_status": "NAS · {pending} pendentes · {failed} erros",
+            "sync_stale": "Estado da sincronização NAS há mais de 5 minutos sem atualização",
             "scanning": "Verificando capturas de tela",
             "image_count": "{count} imagens",
             "feeling_lucky": "Estou com sorte",

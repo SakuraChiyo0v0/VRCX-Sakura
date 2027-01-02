@@ -6649,6 +6649,8 @@
             "forget_missing_favorites_confirm_description": "{count} Favoriten verweisen auf Dateien, die nicht mehr da sind. Nach dem Entfernen werden sie nicht mehr automatisch wiedergefunden, auch wenn die Dateien auf einem gerade nicht angeschlossenen Laufwerk liegen.",
             "empty_favorites": "Noch keine Favoriten",
             "empty_favorites_description": "Markiere einen Screenshot mit einem Stern, um ihn hier zu sammeln.",
+            "sync_status": "NAS · {pending} ausstehend · {failed} Fehler",
+            "sync_stale": "NAS-Status seit über 5 Minuten unverändert",
             "scanning": "Screenshots werden gescannt",
             "image_count": "{count} Bilder",
             "feeling_lucky": "Auf gut Glück!",

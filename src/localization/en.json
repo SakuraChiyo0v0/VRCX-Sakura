@@ -7077,6 +7077,8 @@
             "forget_missing_favorites_confirm_description": "{count} favorites point to files that are no longer there. After removal they won't be found again, even if the files are on a drive that isn't connected right now.",
             "empty_favorites": "No favorites yet",
             "empty_favorites_description": "Star a screenshot to keep it here.",
+            "sync_status": "NAS · {pending} pending · {failed} errors",
+            "sync_stale": "NAS sync status is over 5 minutes old",
             "scanning": "Scanning screenshots",
             "image_count": "{count} images",
             "feeling_lucky": "I'm Feeling Lucky",

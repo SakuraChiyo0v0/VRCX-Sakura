@@ -832,6 +832,24 @@ export function ScreenshotGalleryView({
                         </Button>
                     </HintTooltip>
                 </div>
+                {scanStatus?.photoSync ? (
+                    <div
+                        className={cn(
+                            'px-1 pb-2 text-xs',
+                            scanStatus.photoSync.failed ||
+                                scanStatus.photoSync.stale
+                                ? 'text-destructive'
+                                : 'text-muted-foreground'
+                        )}
+                    >
+                        {scanStatus.photoSync.stale
+                            ? t('dialog.screenshot_metadata.sync_stale')
+                            : t('dialog.screenshot_metadata.sync_status', {
+                                  pending: scanStatus.photoSync.pending,
+                                  failed: scanStatus.photoSync.failed
+                              })}
+                    </div>
+                ) : null}
                 <nav
                     aria-label={t('dialog.screenshot_metadata.folders')}
                     className="min-h-0 flex-1 overflow-auto p-1"

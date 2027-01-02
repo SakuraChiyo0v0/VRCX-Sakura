@@ -13,6 +13,8 @@ fast_image_resize = { version = "6.0.0", features = [
     "rayon"
 ] }
 hex = "0.4"
+png = "0.18"
+tempfile = "3"
 image = { workspace = true }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 sha2 = "0.11"

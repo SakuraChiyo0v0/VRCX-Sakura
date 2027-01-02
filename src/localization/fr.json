@@ -5975,6 +5975,8 @@
             "forget_missing_favorites_confirm_description": "{count} favoris pointent vers des fichiers qui ne sont plus là. Après suppression, ils ne seront plus trouvables, même si les fichiers sont sur un lecteur qui n'est pas connecté en ce moment.",
             "empty_favorites": "Aucun favori pour le moment",
             "empty_favorites_description": "Ajoutez une capture d'écran à vos favoris pour l'ajouter ici.",
+            "sync_status": "NAS · {pending} en attente · {failed} erreurs",
+            "sync_stale": "État de synchronisation NAS datant de plus de 5 min",
             "scanning": "Analyse des captures d'écran",
             "image_count": "{count} images",
             "feeling_lucky": "J'ai de la chance",

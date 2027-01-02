@@ -6731,6 +6731,8 @@
             "forget_missing_favorites_confirm_description": "お気に入りのうち {count} 枚は、元の場所にファイルがありません。外すと、いま接続していないドライブにファイルがあっても、あとから自動で見つけ直すことはできません。",
             "empty_favorites": "お気に入りはまだありません",
             "empty_favorites_description": "スクリーンショットに星を付けると、ここに表示されます。",
+            "sync_status": "NAS · 待機 {pending} · エラー {failed}",
+            "sync_stale": "NAS 同期状態は 5 分以上前のものです",
             "scanning": "スクリーンショットをスキャン中",
             "image_count": "{count} 枚",
             "feeling_lucky": "おまかせで1枚",
